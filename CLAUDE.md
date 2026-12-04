@@ -1,0 +1,120 @@
+# Project Illusion
+
+An ambient optical illusion app that runs on localhost and loops forever on a second monitor.
+Background: [docs/PRD.md](docs/PRD.md), [docs/TECH_SPEC.md](docs/TECH_SPEC.md) and
+[docs/architecture.md](docs/architecture.md).
+
+## Repo map
+
+Planned layout. Nothing is built yet.
+
+- `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
+  `objects/`, `backgrounds/`, `input/`, `quality/`, `persistence/`, `test/`.
+- `packages/schema` - settings types and zod validation.
+- `packages/geometry` - impossible shape data, pure.
+- `packages/quality` - quality decision logic, pure.
+- `packages/colour` - theme colour calculation, pure.
+- `services/system-helper` - Vite plugin that reads CPU, memory and power on macOS and Windows.
+- `e2e` - Playwright specs. `scripts` - start and check scripts.
+- `docs` - PRD, tech spec, architecture, one doc per feature, plans.
+
+No React and no Zustand.
+
+## Feature docs
+
+- `docs/features/<feature>.md` is the source of truth for each feature, and
+  `docs/architecture.md` for cross-cutting rules and the feature index.
+- Read the feature docs a task touches before starting, and follow them.
+- A change to a feature's behaviour, data, flows, files or tests updates its doc in the same PR.
+- A new feature adds a doc from the template in `docs/features/README.md` and a row in the index.
+- When code and doc disagree, fix the one that is wrong in the same PR.
+
+## Commands
+
+To be created in M1.
+
+```sh
+pnpm install
+pnpm dev             # development server
+pnpm start           # build if the source changed, serve, open the browser [--port N] [--no-browser]
+pnpm typecheck       # also: lint, format:check, test, test:coverage, build, bundle-check
+pnpm docs-check
+pnpm version-check   # add `--base origin/main` to compare
+pnpm paths-check
+pnpm test:scripts
+pnpm e2e
+pnpm check           # everything, in CI order
+```
+
+## Security
+
+- Bind `127.0.0.1` only. The system helper rejects any other Host header.
+- The helper is read-only: one `GET` endpoint, no parameters, no CORS.
+- Run OS commands without a shell, with fixed arguments.
+- No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
+- No external network calls.
+- Test hooks exist only in the e2e build.
+
+## Calls and storage
+
+- No N+1 work: no repeated reads, requests or commands inside loops.
+- One system reading per update interval, never overlapping, none while the tab is hidden.
+- No per-frame allocations and no storage writes in the frame loop.
+- Settings are one `localStorage` entry, validated on every read.
+
+## Package boundaries
+
+`packages/*` are pure: no DOM, no Node APIs, no Three.js, no storage, no clock. Time is passed in.
+Only `services/system-helper` reads the operating system. Only `persistence/` touches
+`localStorage`. Backgrounds read `InputSource`, never DOM events.
+
+## Testing
+
+- Vitest, with tests next to the code. 90% line coverage gate on `packages/*`.
+- Playwright for acceptance checks. Never hard-code a browser path.
+- Scripts and tests run unchanged on macOS and Windows.
+
+## Versioning
+
+Every merged change bumps `VERSION` and adds a dated entry to `CHANGELOG.md`. No "Unreleased"
+section. A feature raises the minor number; a fix, docs or chore change raises the patch number.
+Stay on `0.x` until the owner explicitly says to release `1.0.0`.
+
+## Commits, branches and pull requests
+
+- Commits are authored by the owner with the Git name and email already configured. Never change
+  that configuration.
+- No AI attribution anywhere: no co-author trailers, session links or "generated with" text in
+  commits, PR text, code or docs.
+- Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`). No markdown in
+  commit messages.
+- Branch names: `type/short-title-in-kebab-case`, where type is `feat`, `fix`, `doc` or `chore`.
+- No tickets and no ticket section.
+- Do not push and do not open a pull request. Write the PR title and body for the owner to copy.
+
+PR body:
+
+```
+# Overview
+[Brief summary of the PR]
+
+# Change
+- [x] [Specific change made]
+
+Note: [Essential context or deployment notes only]
+```
+
+## Agent workflow
+
+Follow for every task, in order, without skipping:
+
+1. Tracer (Haiku): explore, map dependencies, return a context brief.
+2. Coder (Sonnet): implement and test from the brief. The lead never writes the first implementation.
+3. Audit (lead): line-by-line review for repeated work, inefficient loops, redundant calls,
+   performance, security and rule breaks. Send itemised corrections back until it passes.
+4. Hand-off (lead): after approval only, write the PR text. Do not push or open the PR.
+
+Keep to the task. Flag unrelated debt briefly without rewriting it. If an instruction is ambiguous,
+ask, with a recommended answer. On an unexpected blocker, stop and tell the owner.
+
+Update this file only on milestones or core architecture changes.

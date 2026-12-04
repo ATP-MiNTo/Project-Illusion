@@ -1,0 +1,39 @@
+# Settings
+
+Status: Not built. PRD: [5.7](../PRD.md#57-behaviour). Spec: [5](../TECH_SPEC.md#5-settings). Related: [app-shell.md](app-shell.md).
+
+## Purpose
+
+Remember the owner's choices.
+
+## Data model
+
+The table in TECH_SPEC section 5.
+
+## Code map
+
+Planned: `packages/schema/`, `apps/web/src/store/`, `apps/web/src/persistence/`.
+
+## Key flows
+
+Load and validate at start; save on change. With reduce motion on, the session starts with both
+layers stopped without changing the saved `objectSpeed` and `backgroundSpeed`.
+
+## Outside calls
+
+None.
+
+## Rules and invariants
+
+Storage errors never stop the app. A bad field falls back alone; an invalid `spin` becomes `cw`. A
+saved speed of 0 is valid. Saving another setting never writes the reduced-motion stop over a saved
+speed. No writes in the frame loop.
+
+## Tests
+
+Unit: defaults, bad values (including speeds and `spin`), speed 0 kept, reduced motion not
+overwriting speeds, throwing storage.
+
+## Known gaps and decisions
+
+Settings belong to one address, so keep the port stable.

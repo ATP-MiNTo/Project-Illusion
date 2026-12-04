@@ -1,0 +1,233 @@
+# Project Illusion: Product Requirements Document
+
+Companion documents: [TECH_SPEC.md](TECH_SPEC.md), [architecture.md](architecture.md).
+
+## 1. Overview
+
+Project Illusion is a localhost page left open in a browser tab, usually on an external monitor, as
+a living alternative to a static wallpaper. It shows one 3D optical illusion object over an optical
+illusion background, loops forever, and keeps the screen awake while visible.
+
+## 2. Goals
+
+- A calm, moving display that can run all day.
+- Illusions that stay convincing.
+- Low enough resource use to run beside real work, adjusting itself when the computer is busy.
+- One command to start on macOS and Windows.
+- Easy to add objects, backgrounds and input sources later.
+
+## 3. Non-Goals (v1)
+
+- Sound (see [plans/sound.md](plans/sound.md)).
+- Phones and tablets.
+- Hosting, accounts or sync.
+- Capturing keyboard or cursor input from other applications.
+- Offline install.
+
+## 4. User and Environment
+
+One user, the owner. A laptop with an external monitor, on macOS or Windows. The app starts from a
+terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often has no focus.
+
+## 5. Functional Requirements
+
+### 5.1 Layout and menu
+
+Full-screen background, one object centred, burger button top left. The button expands with a
+transition into a larger panel. The product name is "Project Illusion".
+
+Panel contents, in exactly this order:
+
+1. Header row: close button "X" on the left; logo (a small endless triangle, spinning slowly) and
+   "Project Illusion"; fullscreen icon button (four rounded corner brackets) on the right
+2. Separator line
+3. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
+   the object; while it is hidden a plain eye reveals it
+4. Object picker (one scrolling row)
+5. Size slider (50% to 150%)
+6. Colour: 4 presets, hue slider, strength slider. It sits in the Object section but applies to the
+   whole app
+7. Motion slider for the object
+8. Rotation button: one button that switches between clockwise and counter-clockwise on each click
+9. Separator line
+10. "Background" heading and background picker (8, in two lines)
+11. Motion slider for the background
+12. Separator line
+13. "Performance": "Quality" label with the current quality beside it, then the quality slider;
+    "Update interval" label with the current interval beside it, then the interval slider (both
+    interval lines only when quality is Auto)
+14. Bottom of the panel: CPU and memory figures, auto-hide menu button toggle (default off), and a
+    footer with wake lock status and app version
+
+The panel closes on Esc, outside click or the close button, and scrolls if the window is short.
+
+While the panel is open, the object moves to the centre of the part of the window that the panel
+does not cover, with a transition matching the panel's, and fits inside that area. It returns to
+the window centre when the panel closes. The background stays full window.
+
+Motion sliders: the object and the background each have their own speed, 0 to 2x in steps of 0.25,
+default 1x. Fully left (0) stops that layer completely, including its cursor and key reactions.
+
+### 5.2 Objects
+
+Seven objects in picker order. All have thickness, shading and shadow, never flat.
+
+| Object | Motion |
+|---|---|
+| Endless (Penrose) triangle (default) | Spins like a wheel in the screen plane |
+| Impossible cube | Fixed view, soft float, light travels the edges |
+| Impossible trident | Fixed view, soft float, light runs along the prongs |
+| Mobius strip | Turns freely in 3D, a ball travels the surface |
+| Impossible (Penrose) square, diamond orientation | Spins like a wheel |
+| Impossible (Penrose) pentagon | Spins like a wheel |
+| Impossible rhombus, shallow isometric frame | Fixed view, soft float |
+
+The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
+counter-clockwise. A change of direction continues from the current angle, so the shape never
+jumps. The Rotation button is disabled for the other objects, and the chosen direction is kept.
+Direction does not affect backgrounds.
+
+The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
+attaches it to the build session. It is not stored in the repo because it carries a stock image
+watermark.
+
+### 5.3 Backgrounds
+
+Eight illusions, drawn in code and dimmed so the object stands out (the Fraser spiral is the one
+exception). Each loops seamlessly, moves with no input and reacts to the cursor, unless its motion
+slider is at 0.
+
+| Background | Idle motion | Cursor | Keyboard |
+|---|---|---|---|
+| Hypnotic tunnel | Rings travel inward | Moves the vanishing point | Ring pulse |
+| Warped grid | Slow wobble | Bulges the grid | Ripple per key |
+| Moire rings | Second ring set drifts | Offsets the second set | None |
+| Op-art waves | Waves roll | Bends the waves | None |
+| Cafe wall | Neighbouring rows slide opposite ways | Shifts row offset nearby | None |
+| Scintillating grid | Grid drifts | Brightens nearby intersections | Soft pulse at one intersection |
+| Zollner lines | Hatching travels | Changes hatch angle nearby | None |
+| Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Ring pulse |
+
+Motion must keep each illusion working.
+
+The Fraser spiral is truly concentric circles of separate tilted arc dashes, alternately black and
+white, on a flat middle tone, that read as a spiral. It has no checker underlay and no carrier
+ring. The dashes stay pure black and white; only the middle tone follows the colour theme, so this
+background is not dimmed. Exact shape and motion: [backgrounds](features/backgrounds.md).
+
+### 5.4 Pickers
+
+- Thumbnails are static 3D renders until hovered or focused.
+- On hover: a short moving preview, the tile grows slightly and neighbours shrink to match. This is
+  a quiet easter egg, so keep it subtle.
+- Selection and keyboard focus are visible.
+- Object row only: new objects go at the end; an arrow shows on a side only when objects are hidden
+  there; it scrolls by arrow, cursor drag, trackpad or wheel; a drag never selects; focus and
+  selection scroll into view; the hover effect is not clipped.
+
+### 5.5 Colour
+
+- Presets: Midnight, Ember, Lagoon, Graphite.
+- Hue (0 to 360) and strength (grey to vivid) sliders apply live to object, background and accent.
+  The Fraser spiral takes them on its middle tone only, which is mid grey (`#999`) at strength 0.
+- A preset moves both sliders to its values. Graphite starts grey.
+- Contrast stays readable at every setting.
+
+### 5.6 Quality
+
+- Slider with a dot thumb and stops `Auto`, `Max`, `High`, `Medium`, `Low`. Default Auto, shown as
+  for example `Auto (High)`.
+- Update interval slider with a dot thumb and stops `5`, `15`, `25`, `50`, `100` seconds, default
+  15. Hidden unless quality is Auto.
+- Max is sharper and has no frame cap. It is allowed only on mains power: otherwise it is greyed
+  out and the slider passes over it. A machine with no battery counts as mains. Unplugging while on
+  Max runs High and returns to Max on plug in.
+- Auto follows system CPU use, memory use and the app's own frame timing.
+
+Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
+
+### 5.7 Behaviour
+
+- The screen stays awake while the page is visible.
+- Fullscreen from the icon button in the panel header.
+- Keyboard reactions need window focus; cursor reactions need the pointer over the page. Input must
+  be designed so more sources can be added.
+- With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
+- Settings are remembered.
+- The screen also stays awake while both motion sliders are at 0.
+- With the system "reduce motion" setting on, the object and background start stopped for that
+  session. Saved speeds are not overwritten until the user moves a slider. The object moves for the
+  panel without a transition.
+
+## 6. Non-Functional Requirements
+
+### 6.1 Performance
+
+- 60 fps at 1080p and 1440p on an integrated GPU at High.
+- Memory stays flat over 8 hours.
+
+### 6.2 Security and privacy
+
+- Local only. No external calls and no data collection.
+- The system helper is read-only and reachable only from the same computer.
+
+### 6.3 Reliability
+
+- A missing helper, refused wake lock or refused fullscreen never breaks the page.
+- Recover from a lost graphics context.
+
+### 6.4 Accessibility and safety
+
+- The menu works by keyboard.
+- Nothing flashes more than three times per second, including at 2x speed.
+
+## 7. Risks and Open Items
+
+| Risk | Response |
+|---|---|
+| Realistic shadows or depth expose an impossible join | Build the triangle first and get the owner's approval |
+| Eight animated backgrounds cost too much | Measure each; quality levels reduce detail |
+| Memory and power readings differ between macOS and Windows | Test the helper on both |
+| The browser or power saver releases the wake lock | Show its status and request again |
+
+Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet confirmed by use.
+
+## 8. Milestones
+
+| Milestone | Content | Done when |
+|---|---|---|
+| M1 | Workspace, scripts, CI, frame loop, endless triangle | The illusion holds through a full spin and the owner approves the look |
+| M2 | Menu, transition, object recentring, fullscreen, wake lock, settings | The screen stays awake past the OS sleep timeout on both systems; the object stays clear of the open panel |
+| M3 | Other six objects, scrolling object row | Each illusion approved by eye; arrows and drag work |
+| M4 | Eight backgrounds and input | Seamless loops and reactions; the Fraser spiral and cafe wall approved by eye |
+| M5 | Motion sliders, rotation, colour, size and hide, auto-hide, hover previews | All controls persist; a slider at 0 freezes its layer; a direction change never makes the shape jump |
+| M6 | System helper, quality levels, hardening | Readings and Max gating work on both systems; no oscillation; 8 hour run passes |
+
+## 9. Success Criteria
+
+- The owner leaves it running on the second monitor for a working day without it stuttering,
+  sleeping or getting in the way.
+- Every illusion reads as intended.
+
+## 10. Decisions Log
+
+| Decision | Choice |
+|---|---|
+| Meaning of "illusion" | Optical illusions |
+| Triangle motion | Wheel spin in the screen plane |
+| Other view-dependent shapes | Float; cube and trident do not turn |
+| Penrose stairs | Removed |
+| Backgrounds | All eight animated |
+| Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
+| Rotation | One button, clockwise or counter-clockwise, for the three spinning shapes |
+| Panel order | Object (with colour), Background, Performance |
+| Object while the panel is open | Moves to the centre of the uncovered area |
+| Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
+| Cafe wall motion | Neighbouring rows slide opposite ways |
+| Colour | Presets plus hue and strength sliders |
+| Stack | Vite, TypeScript, Three.js, no React |
+| Platforms | Desktop, macOS and Windows |
+| Resource readings | Local helper, since a web page cannot read them |
+| Frame timing in Auto | Reacts within seconds regardless of the interval |
+| Sound | Not before 1.0 |
+| Versioning | Bump on every merge; 1.0.0 only on the owner's word |
