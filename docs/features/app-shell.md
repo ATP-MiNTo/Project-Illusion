@@ -18,17 +18,22 @@ Planned: `apps/web/src/app/`, `scripts/start.sh`, `start.command`, `start.cmd`.
 
 ## Key flows
 
-1. Click the burger button: the panel expands from it with a transition, and the object moves to the
+1. M2 lays out the whole panel in its fixed order. Rows whose features are not built yet are
+   disabled placeholders until their milestone: object picker (M3), background picker (M4), size,
+   colour, motion, rotation, hide and auto-hide (M5), Performance and CPU and memory figures (M6).
+   Placeholders are real disabled controls or plain text, with accessible names. They do nothing and
+   save nothing.
+2. Click the burger button: the panel expands from it with a transition, and the object moves to the
    centre of the uncovered part of the window with a matching transition.
-2. Esc, outside click or the close button "X" closes it, returns focus to the burger button, and the
+3. Esc, outside click or the close button "X" closes it, returns focus to the burger button, and the
    object moves back to the window centre.
-3. Show or hide: the eye-with-slash button on the "Object" row hides the object; while hidden the
+4. Show or hide: the eye-with-slash button on the "Object" row hides the object; while hidden the
    button shows a plain eye that reveals it.
-4. Moving a motion slider sets that layer's speed; 0 freezes it.
-5. The Rotation button switches `spin` between clockwise and counter-clockwise and shows the current
+5. Moving a motion slider sets that layer's speed; 0 freezes it.
+6. The Rotation button switches `spin` between clockwise and counter-clockwise and shows the current
    direction.
-6. The fullscreen icon button in the header enters or leaves fullscreen.
-7. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
+7. The fullscreen icon button in the header enters or leaves fullscreen.
+8. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
 
 ## Outside calls
 
@@ -38,10 +43,11 @@ None.
 
 The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). Closed panel controls
 are not focusable. The panel scrolls when the window is short. The Rotation button is disabled for
-objects that do not spin. The interval label and slider show only when quality is Auto. The
-background stays full window when the object moves. Icon buttons have accessible names. With reduce
-motion on, skip the panel transition, move the object without one, keep the logo still, and start
-both layers stopped as in [TECH_SPEC section 10](../TECH_SPEC.md#10-front-end).
+objects that do not spin. The interval label and slider show only when quality is Auto; the saved
+interval still applies in manual modes. The background stays full window when the object moves. Icon
+buttons have accessible names. With reduce motion on, skip the panel transition, move the object
+without one, keep the logo still, and start both layers stopped as in [TECH_SPEC section
+10](../TECH_SPEC.md#10-front-end).
 
 ## Tests
 

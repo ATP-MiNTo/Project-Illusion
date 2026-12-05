@@ -18,10 +18,13 @@ Planned: `packages/geometry/`, `apps/web/src/objects/`, `apps/web/src/viewport/`
 
 ## Key flows
 
-1. Selecting an object disposes the old one, creates the new one and saves the choice.
-2. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen.
-3. A change of `spin` reverses a spinning shape from its current angle.
-4. Opening the panel moves the object to the centre of the uncovered area; closing moves it back.
+1. `packages/geometry` returns plain data only: vertex and face arrays, plus render-order or split
+   hints for the join. It has no Three.js. `apps/web/src/objects` turns that data into Three.js
+   meshes.
+2. Selecting an object disposes the old one, creates the new one and saves the choice.
+3. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen.
+4. A change of `spin` reverses a spinning shape from its current angle.
+5. Opening the panel moves the object to the centre of the uncovered area; closing moves it back.
 
 ## Outside calls
 

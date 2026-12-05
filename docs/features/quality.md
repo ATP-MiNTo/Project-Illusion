@@ -19,7 +19,8 @@ Planned: `packages/quality/`, `apps/web/src/quality/`.
 
 1. Frame samples and readings feed the governor.
 2. A level change adjusts frame cap, render scale and detail.
-3. Power state greys or restores Max.
+3. Power state greys or restores Max. Manual Max is allowed only on mains. On battery or unknown
+   power it runs High and shows why, and returns to Max when mains is confirmed.
 
 ## Outside calls
 
@@ -28,8 +29,8 @@ Planned: `packages/quality/`, `apps/web/src/quality/`.
 ## Rules and invariants
 
 See TECH_SPEC section 6. Frame samples are ignored while both motion speeds are 0. The interval
-slider shows only in Auto. The quality slider skips a
-greyed Max by pointer and keyboard.
+slider shows only in Auto, but the page polls at the saved `interval` in every mode, manual
+included. The quality slider skips a greyed Max by pointer and keyboard.
 
 ## Tests
 

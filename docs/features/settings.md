@@ -16,7 +16,9 @@ Planned: `packages/schema/`, `apps/web/src/store/`, `apps/web/src/persistence/`.
 
 ## Key flows
 
-Load and validate at start; save on change. With reduce motion on, the session starts with both
+Load at start and validate on every read. Sliders save on release (the `change` event at drag end),
+not on every `input` event. Buttons and other controls save on click. A drag still updates the
+picture live without writing storage. With reduce motion on, the session starts with both
 layers stopped without changing the saved `objectSpeed` and `backgroundSpeed`.
 
 ## Outside calls

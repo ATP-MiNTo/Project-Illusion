@@ -73,7 +73,8 @@ sequenceDiagram
 
 ### Storage
 
-- One `localStorage` entry, written on change only.
+- One `localStorage` entry, written when a setting changes: sliders on release, other controls on
+  click. Never during a drag or in the frame loop.
 
 ### Security
 

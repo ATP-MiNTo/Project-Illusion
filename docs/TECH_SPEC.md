@@ -50,7 +50,9 @@ and opens the browser. Options: `--port N`, `--no-browser`. `pnpm start` runs it
 ## 5. Settings
 
 One versioned `localStorage` entry. Zod validates each field and a bad field falls back to its
-default without discarding the rest.
+default without discarding the rest. Every read from storage is validated. Sliders save on release
+(the `change` event at drag end), not on `input`; buttons and other controls save on click. A drag
+previews live without a storage write.
 
 | Field | Values | Default |
 |---|---|---|
@@ -98,7 +100,9 @@ Auto from system CPU:
   or level change.
 - Before the first reading, and when the helper is unreachable, Auto starts at High and never goes
   above it.
-- Manual levels ignore CPU, memory and frame timing. Max still obeys power.
+- Manual levels ignore CPU, memory and frame timing. Manual Max is allowed only on mains power. On
+  battery or unknown power it runs High and shows why, and returns to Max when mains is confirmed.
+  Unknown counts as not mains.
 
 Render scale is separate from device pixel ratio, so a level change does not cause a resize every
 frame. At a given motion setting, real-time animation speed is the same at every level.
@@ -106,8 +110,10 @@ frame. At a given motion setting, real-time animation speed is the same at every
 ## 7. Objects and rendering
 
 - One `WebGLRenderer` for the whole app, orthographic camera.
-- Impossible shapes are built in `packages/geometry` for one designed view. The join uses a split
-  mesh or explicit render order.
+- Impossible shapes are designed in `packages/geometry` for one view. It returns plain data only:
+  vertex and face arrays, plus render-order or split hints for the join. It has no Three.js.
+  `apps/web/src/objects` turns that data into Three.js meshes, using a split mesh or explicit render
+  order for the join.
 - Use per-face shading and a soft drop shadow, not real-time shadow maps, which can expose the join.
 - Wheel spin rotates about the view axis only. Float is vertical movement or in-plane tilt only.
 - Every spinning shape fits the view at all angles.
@@ -156,7 +162,8 @@ Do not use `os.loadavg()`: it is always zero on Windows. Concurrent requests sha
 Cache power for 15 s. No battery means `mains`.
 
 The page asks once per interval, in every quality mode (manual modes need it for the figures and
-Max gating), never overlapping, and not while hidden. Where the browser Battery Status API exists,
+Max gating), never overlapping, and not while hidden. The interval is the saved `interval` setting,
+also in manual modes, where the slider is hidden. Where the browser Battery Status API exists,
 use its events too, so unplugging applies at once.
 
 ## 10. Front end
@@ -171,7 +178,8 @@ use its events too, so unplugging applies at once.
 - Sliders are native range inputs; the quality and interval sliders have labelled stops and a dot
   thumb.
 - Reduced motion: both layers run at an effective speed of 0 for the session, and their sliders show
-  0. Moving a slider releases that layer and saves its new value. Until then the saved speed is kept.
+  0. Moving a slider releases that layer, and its new value saves on release. Until then the saved
+  speed is kept.
 - The menu button hides only when auto-hide is on and the panel is closed.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is.
@@ -185,7 +193,8 @@ use its events too, so unplugging applies at once.
   saved samples.
 - Playwright: start-up, menu and its order, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
-  errors, object row, Max greyed on battery with a fake helper, helper unreachable.
+  errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
+  unreachable.
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Manual: illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, 8 hour run, flash check.

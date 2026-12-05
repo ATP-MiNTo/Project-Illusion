@@ -16,8 +16,8 @@ Planned: `packages/colour/`, `apps/web/src/app/`.
 
 ## Key flows
 
-1. Dragging a slider updates the theme live, also while motion is stopped.
-2. Releasing it saves and rebuilds thumbnails.
+1. Dragging a slider updates the theme live, also while motion is stopped, with no storage write.
+2. Releasing it (the `change` event) saves and rebuilds thumbnails.
 3. Picking a preset moves both sliders.
 
 ## Outside calls
