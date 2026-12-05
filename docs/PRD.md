@@ -55,9 +55,13 @@ Panel contents, in exactly this order:
 12. Separator line
 13. "Performance": "Quality" label with the current quality beside it, then the quality slider;
     "Update interval" label with the current interval beside it, then the interval slider (both
-    interval lines only when quality is Auto)
+    interval lines only when quality is Auto; the saved interval still applies in manual modes)
 14. Bottom of the panel: CPU and memory figures, auto-hide menu button toggle (default off), and a
     footer with wake lock status and app version
+
+Until a feature's milestone (section 8), its row shows as a disabled placeholder: the object picker
+(M3), the background picker (M4), size, colour, motion sliders, rotation, hide and auto-hide (M5),
+and Performance with the CPU and memory figures (M6).
 
 The panel closes on Esc, outside click or the close button, and scrolls if the window is short.
 
@@ -138,10 +142,11 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
 - Slider with a dot thumb and stops `Auto`, `Max`, `High`, `Medium`, `Low`. Default Auto, shown as
   for example `Auto (High)`.
 - Update interval slider with a dot thumb and stops `5`, `15`, `25`, `50`, `100` seconds, default
-  15. Hidden unless quality is Auto.
-- Max is sharper and has no frame cap. It is allowed only on mains power: otherwise it is greyed
-  out and the slider passes over it. A machine with no battery counts as mains. Unplugging while on
-  Max runs High and returns to Max on plug in.
+  15. Hidden unless quality is Auto. The saved interval still sets the helper poll in manual modes.
+- Max is sharper and has no frame cap. It is allowed only on mains power: on battery or unknown
+  power it is greyed out and the slider passes over it. A machine with no battery counts as mains.
+  If Max is chosen and power is battery or unknown, it runs High, shows why, and returns to Max when
+  mains is confirmed. Unplugging while on Max does the same.
 - Auto follows system CPU use, memory use and the app's own frame timing.
 
 Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
@@ -153,11 +158,11 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 - Keyboard reactions need window focus; cursor reactions need the pointer over the page. Input must
   be designed so more sources can be added.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
-- Settings are remembered.
+- Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
 - The screen also stays awake while both motion sliders are at 0.
 - With the system "reduce motion" setting on, the object and background start stopped for that
-  session. Saved speeds are not overwritten until the user moves a slider. The object moves for the
-  panel without a transition.
+  session. Saved speeds are not overwritten until the user moves a slider and releases it. The
+  object moves for the panel without a transition.
 
 ## 6. Non-Functional Requirements
 
@@ -197,7 +202,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Milestone | Content | Done when |
 |---|---|---|
 | M1 | Workspace, scripts, CI, frame loop, endless triangle | The illusion holds through a full spin and the owner approves the look |
-| M2 | Menu, transition, object recentring, fullscreen, wake lock, settings | The screen stays awake past the OS sleep timeout on both systems; the object stays clear of the open panel |
+| M2 | Full menu in its fixed order with working header, transition, object recentring, fullscreen, wake lock and settings; sections not yet built are disabled placeholders | The screen stays awake past the OS sleep timeout on both systems; the object stays clear of the open panel |
 | M3 | Other six objects, scrolling object row | Each illusion approved by eye; arrows and drag work |
 | M4 | Eight backgrounds and input | Seamless loops and reactions; the Fraser spiral and cafe wall approved by eye |
 | M5 | Motion sliders, rotation, colour, size and hide, auto-hide, hover previews | All controls persist; a slider at 0 freezes its layer; a direction change never makes the shape jump |
