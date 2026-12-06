@@ -131,7 +131,7 @@ frame. At a given motion setting, real-time animation speed is the same at every
   animates. Rebuild them when a colour drag ends.
 - The frame loop is time-based, clamps large deltas, and applies the frame cap. Each layer's time
   advances by the delta times its own speed. A layer at speed 0 is frozen: it takes no time, cursor
-  or key input, and key pulses sent meanwhile are dropped.
+  or key input, and key presses sent meanwhile are dropped, not played later.
 - With both speeds at 0, the picture is still redrawn when something visible changes (selection,
   colour, size, visibility, quality level, window size, panel position, restored graphics context).
 - Dispose geometry, materials, textures and render targets on every switch.
@@ -174,8 +174,9 @@ use its events too, so unplugging applies at once.
 - Plain DOM and CSS. A small store with subscribe and selectors.
 - Registries list objects and backgrounds. Each implements `create`, `update(dt, input, theme)` and
   `dispose`. Adding one changes no core or UI code.
-- `InputSource` gives pointer position, pointer presence and key pulses. Ignore keys used on the
-  menu and modified shortcuts.
+- `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
+  position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
+  menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
 - The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu). Icon buttons are real
   buttons with accessible names. The header logo needs no second graphics context.
 - Sliders are native range inputs; the quality and interval sliders have labelled stops and a dot

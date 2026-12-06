@@ -1,6 +1,8 @@
-import { Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3 } from 'three';
+import { Mesh, PlaneGeometry, ShaderMaterial, Vector2 } from 'three';
 import type { IUniform } from 'three';
 import type { InputSource } from '../input/input-source.ts';
+import { MAX_INSTANCES, ReactionStack } from './reactions.ts';
+import type { ReactionSpec } from './reactions.ts';
 import type { BackgroundEnv, BackgroundInstance } from './types.ts';
 
 const VERTEX = /* glsl */ `
@@ -17,7 +19,11 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform vec2 uPointer;
 uniform float uPresence;
-uniform vec3 uPulse[4];
+// Key effects: x, y, age in scaled seconds (-1 is free), w a per-instance value.
+uniform vec4 uKey[${MAX_INSTANCES}];
+uniform float uLife;
+// A phase offset the CPU drives for the effects that speed a pattern up.
+uniform float uPhase;
 uniform float uDetail;
 uniform vec3 uBgDark;
 uniform vec3 uBgMid;
@@ -28,22 +34,13 @@ uniform vec3 uFraserMid;
 float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)); }
 `;
 
-export type PulseKind = 'none' | 'centre' | 'random' | 'custom';
-
 export interface ShaderBackgroundOptions {
   readonly fragment: string;
   /** Seconds of one seamless loop at 1x. */
   readonly period: number;
-  readonly pulses: PulseKind;
-  /** Seconds a pulse lives. */
-  readonly pulseLife?: number;
-  /** For `custom` pulses: writes where the pulse starts. */
-  readonly placePulse?: (slot: Vector3, time: number, width: number, height: number) => void;
+  /** What a key press does. */
+  readonly reaction: ReactionSpec;
 }
-
-const SLOTS = 4;
-/** Two pulses are at least this far apart, in scaled seconds: at 2x that is 3 per second at most. */
-const MIN_PULSE_GAP = 0.7;
 
 /** Draws one fragment shader over the whole window. All state is preallocated. */
 export class ShaderBackground implements BackgroundInstance {
@@ -57,18 +54,15 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uPointer: IUniform<Vector2> = { value: new Vector2(0.5, 0.5) };
   private readonly uPresence: IUniform<number> = { value: 0 };
   private readonly uDetail: IUniform<number> = { value: 2 };
-  private readonly pulses: Vector3[] = [];
+  private readonly uLife: IUniform<number> = { value: 1 };
+  private readonly uPhase: IUniform<number> = { value: 0 };
+  private readonly reactions: ReactionStack;
   private time = 0;
-  private sincePulse = MIN_PULSE_GAP;
-  private cssWidth = 1;
-  private cssHeight = 1;
 
-  constructor(
-    env: BackgroundEnv,
-    private readonly options: ShaderBackgroundOptions,
-  ) {
+  constructor(env: BackgroundEnv, options: ShaderBackgroundOptions) {
     this.period = options.period;
-    for (let i = 0; i < SLOTS; i += 1) this.pulses.push(new Vector3(0.5, 0.5, -1));
+    this.reactions = new ReactionStack(options.reaction);
+    this.uLife.value = this.reactions.life;
     const t = env.theme;
     this.material = new ShaderMaterial({
       vertexShader: VERTEX,
@@ -80,7 +74,9 @@ export class ShaderBackground implements BackgroundInstance {
         uDpr: this.uDpr,
         uPointer: this.uPointer,
         uPresence: this.uPresence,
-        uPulse: { value: this.pulses },
+        uKey: { value: this.reactions.slots },
+        uLife: this.uLife,
+        uPhase: this.uPhase,
         uDetail: this.uDetail,
         uBgDark: { value: t.bgDark },
         uBgMid: { value: t.bgMid },
@@ -96,8 +92,8 @@ export class ShaderBackground implements BackgroundInstance {
   }
 
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void {
-    this.cssWidth = cssWidth;
-    this.cssHeight = cssHeight;
+    this.reactions.setSize(cssWidth, cssHeight);
+    this.uLife.value = this.reactions.life;
     this.uDpr.value = pixelRatio;
     this.uRes.value.set(cssWidth * pixelRatio, cssHeight * pixelRatio);
   }
@@ -122,36 +118,8 @@ export class ShaderBackground implements BackgroundInstance {
     const presence = input.present ? 1 : 0;
     this.uPresence.value += (presence - this.uPresence.value) * (1 - Math.exp(-dt * 3));
 
-    const life = this.options.pulseLife ?? 2.6;
-    const pulses = this.pulses;
-    // An indexed loop on purpose: for-of would allocate an iterator on every frame.
-    // eslint-disable-next-line @typescript-eslint/prefer-for-of
-    for (let i = 0; i < pulses.length; i += 1) {
-      const p = pulses[i];
-      if (p && p.z >= 0) {
-        p.z += dt;
-        if (p.z > life) p.z = -1;
-      }
-    }
-    this.sincePulse += dt;
-    if (input.pulses > 0 && this.options.pulses !== 'none' && this.sincePulse >= MIN_PULSE_GAP) {
-      this.spawnPulse();
-    }
-  }
-
-  private spawnPulse(): void {
-    for (const p of this.pulses) {
-      if (p.z >= 0) continue;
-      this.sincePulse = 0;
-      p.z = 0;
-      if (this.options.pulses === 'random') {
-        p.x = 0.2 + Math.random() * 0.6;
-        p.y = 0.2 + Math.random() * 0.6;
-      } else if (this.options.pulses === 'custom') {
-        this.options.placePulse?.(p, this.time, this.cssWidth, this.cssHeight);
-      }
-      return;
-    }
+    this.reactions.update(dt, this.time, input);
+    this.uPhase.value = this.reactions.phase;
   }
 
   dispose(): void {

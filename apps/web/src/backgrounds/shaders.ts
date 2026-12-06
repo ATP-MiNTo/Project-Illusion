@@ -1,4 +1,23 @@
-/** Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts. */
+/**
+ * Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts,
+ * which declares the key effect uniforms: `uKey[8]` (x, y, age in scaled seconds with -1 for a free
+ * slot, and a per-instance value in w), `uLife` and `uPhase`. A shader skips free slots at once.
+ */
+
+/** Pixels between the rings of the moire sets. */
+export const MOIRE_SPACING = 9;
+/** Pixels per tile of the cafe wall. */
+export const CAFE_TILE = 52;
+/** Zollner lines: the tilt of the lines in radians and the distance between them in pixels. */
+export const ZOLLNER_ANGLE = 0.5236;
+export const ZOLLNER_SPACING = 88;
+/**
+ * Op-art waves: how fast a crest rolls in pixels per scaled second, how far off screen it starts,
+ * and how wide it is.
+ */
+export const WAVES_CREST_SPEED = 520;
+export const WAVES_CREST_MARGIN = 420;
+export const WAVES_CREST_WIDTH = 280;
 
 export const SCINT_CELL = 64;
 /** Grid cells the scintillating grid drifts per loop, across and down. */
@@ -13,7 +32,8 @@ void main() {
   float r = length((p - c) / scale);
   float depth = log(r + 0.03);
   // 16 rings pass per loop, so the loop is seamless. Rings move towards the vanishing point.
-  float w = 3.2 * depth + 16.0 * (uTime / uPeriod);
+  // uPhase is the speed burst: whole rings the CPU has added, wrapped at one ring.
+  float w = 3.2 * depth + 16.0 * (uTime / uPeriod) + uPhase;
   float band = cos(TAU * w);
   float e = fwidth(band) * 0.8 * aaw() + 0.002;
   float b = smoothstep(-e, e, band);
@@ -21,15 +41,6 @@ void main() {
   float edge = 1.0 - smoothstep(0.0, e * 2.5 + 0.02, abs(band));
   col = mix(col, uBgLine, edge * 0.5);
   col = mix(uBgDark * 0.5, col, smoothstep(0.02, 0.5, r));
-  for (int i = 0; i < 4; i++) {
-    float age = uPulse[i].z;
-    if (age >= 0.0) {
-      float head = log(1.8 * exp(-1.2 * age) + 0.03);
-      float dd = depth - head;
-      float g = exp(-dd * dd / 0.012) * smoothstep(2.6, 1.6, age);
-      col += uBgAccent * g * 0.6;
-    }
-  }
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -51,18 +62,15 @@ void main() {
   vec2 dm = q - m;
   float wm = uPresence * exp(-dot(dm, dm) / (2.0 * 150.0 * 150.0));
   q = m + dm * (1.0 - 0.5 * wm);
-  // One ripple per key.
-  for (int i = 0; i < 4; i++) {
-    float age = uPulse[i].z;
-    if (age >= 0.0) {
-      vec2 o = uPulse[i].xy * R;
-      vec2 dd = q - o;
-      float dist = length(dd);
-      float front = age * 240.0;
-      float k = (dist - front) / 70.0;
-      float amp = exp(-k * k) * (1.0 - age / 3.0) * 16.0;
-      q += dd / max(dist, 1.0) * amp * cos(k * 3.0);
-    }
+  // One ripple per running key, from where the key sits on the keyboard.
+  for (int i = 0; i < 8; i++) {
+    vec4 K = uKey[i];
+    if (K.z < 0.0) continue;
+    vec2 dd = q - K.xy * R;
+    float dist = length(dd);
+    float k = (dist - K.z * 240.0) / 70.0;
+    float amp = exp(-k * k) * (1.0 - K.z / uLife) * 16.0;
+    q += dd / max(dist, 1.0) * amp * cos(k * 3.0);
   }
   vec2 f = abs(fract(q / cell + 0.5) - 0.5) * cell;
   float d = min(f.x, f.y);
@@ -86,13 +94,25 @@ void main() {
   vec2 c1 = R * 0.5;
   // The second set drifts round a small circle, once per loop, and follows the cursor.
   vec2 c2 = c1 + vec2(cos(ph), sin(ph)) * R.y * 0.04 + (uPointer - 0.5) * R * 0.25 * uPresence;
-  float lam = 9.0;
+  float lam = ${MOIRE_SPACING.toFixed(1)};
   float d1 = abs(fract(length(p - c1) / lam + 0.5) - 0.5) * lam;
-  float d2 = abs(fract(length(p - c2) / lam + 0.5) - 0.5) * lam;
+  float r2 = length(p - c2);
+  float n2 = floor(r2 / lam + 0.5);
+  float d2 = abs(r2 - n2 * lam);
   float aa = aaw();
   float w = 1.15;
   float m1 = 1.0 - smoothstep(w - aa * 0.5, w + aa, d1);
   float m2 = 1.0 - smoothstep(w - aa * 0.5, w + aa, d2);
+  // A key pulls one ring of the second set inward and lets it back. w holds the ring number.
+  for (int i = 0; i < 8; i++) {
+    vec4 K = uKey[i];
+    if (K.z < 0.0) continue;
+    float t = K.z / uLife;
+    float s = sin(3.14159265 * t);
+    float dr = abs(r2 - (K.w * lam - lam * 1.4 * s * s));
+    if (n2 == K.w) m2 = 0.0;
+    m2 = max(m2, 1.0 - smoothstep(w - aa * 0.5, w + aa, dr));
+  }
   vec3 col = uBgDark;
   col += uBgMid * m1 * 1.1;
   col += uBgMid * m2 * 1.1;
@@ -111,6 +131,18 @@ void main() {
   y += 26.0 * sin(p.x * 0.0105 + ph * 2.0);
   y += 14.0 * sin(p.x * 0.023 - ph * 3.0 + 1.3);
   if (uDetail > 1.5) y += 6.0 * sin(p.y * 0.02 + p.x * 0.01 + ph * 4.0);
+  // A key sends one stronger crest across the screen. w is +1 for left to right, -1 for the
+  // other way.
+  float crest = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 K = uKey[i];
+    if (K.z < 0.0) continue;
+    float travel = K.z * ${WAVES_CREST_SPEED.toFixed(1)};
+    float cx = K.w > 0.0 ? -${WAVES_CREST_MARGIN.toFixed(1)} + travel : R.x + ${WAVES_CREST_MARGIN.toFixed(1)} - travel;
+    float dx = (p.x - cx - K.w * (p.y - R.y * 0.5) * 0.2) / ${WAVES_CREST_WIDTH.toFixed(1)};
+    crest += exp(-dx * dx);
+  }
+  y -= 38.0 * crest;
   // The cursor bends the waves around it.
   vec2 dm = p - m;
   float wm = uPresence * exp(-dot(dm, dm) / (2.0 * 170.0 * 170.0));
@@ -131,7 +163,7 @@ void main() {
   vec2 R = uRes / uDpr;
   vec2 p = gl_FragCoord.xy / uDpr;
   vec2 m = uPointer * R;
-  float T = 52.0;
+  float T = ${CAFE_TILE.toFixed(1)};
   // The mortar is a tenth of a tile high and mid grey, between the dark and light tiles.
   float mortarW = T * 0.1;
   float row = floor(p.y / T);
@@ -143,6 +175,13 @@ void main() {
   // The cursor shifts the rows nearby.
   float k = (rowC - m.y) / (T * 2.2);
   shift += dir * uPresence * exp(-k * k) * T * 0.8;
+  // A key slides one row half a tile and eases it back. w holds the row number.
+  for (int i = 0; i < 8; i++) {
+    vec4 K = uKey[i];
+    if (K.z < 0.0 || K.w != row) continue;
+    float s = sin(3.14159265 * K.z / uLife);
+    shift += dir * T * 0.5 * s * s;
+  }
   float base = odd * T * 0.5;
   float u = (p.x - shift - base) / T;
   float v = sin(3.14159265 * u);
@@ -159,6 +198,10 @@ void main() {
 `;
 
 export const SCINTILLATING = /* glsl */ `
+float hash21(vec2 v) {
+  return fract(sin(dot(v, vec2(127.1, 311.7))) * 43758.5453);
+}
+
 void main() {
   vec2 R = uRes / uDpr;
   vec2 p = gl_FragCoord.xy / uDpr;
@@ -181,12 +224,18 @@ void main() {
   float near = uPresence * exp(-dot(dn, dn) / (2.0 * 140.0 * 140.0));
   // Light discs on grey bars on a dark field: the dark dots then seem to flicker.
   vec3 dotCol = uBgLine * (1.25 + near * 0.6);
+  // A key lights a small cluster of nearby intersections, one after another. x and y name the
+  // middle intersection and w seeds which of its neighbours join and when.
   float glow = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float age = uPulse[i].z;
-    if (age >= 0.0 && uPulse[i].x == node.x && uPulse[i].y == node.y) {
-      glow += exp(-age * 1.2) * smoothstep(0.0, 0.2, age);
-    }
+  for (int i = 0; i < 8; i++) {
+    vec4 K = uKey[i];
+    if (K.z < 0.0) continue;
+    vec2 d = node - K.xy;
+    if (abs(d.x) > 2.0 || abs(d.y) > 2.0) continue;
+    bool joins = d == vec2(0.0) || hash21(d + K.w) < 0.17;
+    if (!joins) continue;
+    float a = K.z - hash21(d.yx + K.w * 1.7 + 3.1) * 1.0;
+    glow += exp(-max(a, 0.0) * 1.5) * smoothstep(0.0, 0.25, a);
   }
   dotCol += uBgAccent * glow * 0.9;
   vec3 col = uBgDark;
@@ -201,12 +250,12 @@ void main() {
   vec2 R = uRes / uDpr;
   vec2 p = gl_FragCoord.xy / uDpr;
   vec2 m = uPointer * R;
-  float ang = 0.5236;
+  float ang = ${ZOLLNER_ANGLE.toFixed(4)};
   vec2 c = p - R * 0.5;
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(ca * c.x + sa * c.y, -sa * c.x + ca * c.y);
-  float S = 88.0;
+  float S = ${ZOLLNER_SPACING.toFixed(1)};
   float H = 22.0;
   float i = floor(q.y / S + 0.5);
   float vl = q.y - i * S;
@@ -221,6 +270,15 @@ void main() {
   vec2 dm = p - m;
   float w = uPresence * exp(-dot(dm, dm) / (2.0 * 220.0 * 220.0));
   float th = par * (0.78 + w * 0.7);
+  // A key flips the hatching of one band, easing the angle through, holds it, and eases it back.
+  // w holds the band number.
+  for (int n = 0; n < 8; n++) {
+    vec4 K = uKey[n];
+    if (K.z < 0.0 || K.w != i) continue;
+    float t = K.z / uLife;
+    float flip = smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.7, 1.0, t));
+    th *= 1.0 - 2.0 * flip;
+  }
   float ct = cos(th);
   float st = sin(th);
   float tick = 0.0;
@@ -264,20 +322,14 @@ void main() {
   float rk = r0 * exp(k * L);
 
   vec3 mid = uFraserMid;
-  for (int i = 0; i < 4; i++) {
-    float age = uPulse[i].z;
-    if (age >= 0.0) {
-      float front = age * 0.4 * min(R.x, R.y);
-      float x = (dist - front) / (0.05 * min(R.x, R.y));
-      mid += vec3(0.1) * exp(-x * x) * (1.0 - age / 3.0);
-    }
-  }
   vec3 col = mid;
 
   if (rk >= MIN_RADIUS && dist > 0.5) {
     float S = TAU / DASHES;
     // Neighbouring rings turn opposite ways, two full turns per loop. Each ring is 9 degrees on.
-    float rot = (mod(k, 2.0) < 0.5 ? 1.0 : -1.0) * (uTime / uPeriod) * 2.0 * TAU;
+    // uPhase is the spin kick: an angle the CPU adds, wrapped at one black and white pair of
+    // dashes.
+    float rot = (mod(k, 2.0) < 0.5 ? 1.0 : -1.0) * ((uTime / uPeriod) * 2.0 * TAU + uPhase);
     float a = (atan(d.y, d.x) - rot - k * (TAU / 40.0)) / S;
     float j = floor(a);
     float ar = (a - j - 0.5) * S;
