@@ -6,7 +6,7 @@ Background: [docs/PRD.md](docs/PRD.md), [docs/TECH_SPEC.md](docs/TECH_SPEC.md) a
 
 ## Repo map
 
-Planned layout. Nothing is built yet.
+Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
   `objects/`, `backgrounds/`, `input/`, `quality/`, `persistence/`, `test/`.
@@ -15,7 +15,7 @@ Planned layout. Nothing is built yet.
 - `packages/quality` - quality decision logic, pure.
 - `packages/colour` - theme colour calculation, pure.
 - `services/system-helper` - Vite plugin that reads CPU, memory and power on macOS and Windows.
-- `e2e` - Playwright specs. `scripts` - start and check scripts.
+- `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
 
 No React and no Zustand.
@@ -31,20 +31,18 @@ No React and no Zustand.
 
 ## Commands
 
-To be created in M1.
-
 ```sh
 pnpm install
 pnpm dev             # development server
 pnpm start           # build if the source changed, serve, open the browser [--port N] [--no-browser]
-pnpm typecheck       # also: lint, format:check, test, test:coverage, build, bundle-check
+pnpm typecheck       # also: lint, format:check, build, bundle-check
 pnpm docs-check
 pnpm version-check   # add `--base origin/main` to compare
 pnpm paths-check
-pnpm test:scripts
-pnpm e2e
 pnpm check           # everything, in CI order
 ```
+
+Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scripts`, `e2e`.
 
 ## Security
 
@@ -69,6 +67,8 @@ Only `services/system-helper` reads the operating system. Only `persistence/` to
 `localStorage`. Backgrounds read `InputSource`, never DOM events.
 
 ## Testing
+
+Tests are deferred by the owner and not written yet; the rules below are the plan.
 
 - Vitest, with tests next to the code. 90% line coverage gate on `packages/*`.
 - Playwright for acceptance checks. Never hard-code a browser path.

@@ -1,0 +1,33 @@
+{
+  "name": "project-illusion",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "start": "node scripts/start.mjs",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "bundle-check": "node scripts/check-bundle.mjs",
+    "docs-check": "node scripts/check-docs.mjs",
+    "version-check": "node scripts/check-version.mjs",
+    "paths-check": "node scripts/check-paths.mjs",
+    "check": "pnpm paths-check && pnpm typecheck && pnpm lint && pnpm format:check && pnpm build && pnpm bundle-check && pnpm docs-check && pnpm version-check"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.7",
+    "eslint": "10.15.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.3.8"
+  }
+}

@@ -6,6 +6,27 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- The app, milestones M1 to M6 together: Vite and TypeScript workspace, one Three.js renderer, the
+  frame loop, and the full menu in its fixed order with fullscreen, wake lock and saved settings.
+- Seven objects: endless triangle, impossible cube, trident, Mobius strip, square, pentagon and
+  rhombus, with shading, soft shadows, wheel spin, float and a travelling light.
+- Eight animated backgrounds as shaders, including the Fraser spiral and the cafe wall, with cursor
+  and key reactions through one `InputSource`.
+- Pickers with cached 3D thumbnails and one live hover preview; colour presets, hue and strength.
+- System helper (`GET /api/system`), quality levels with an Auto governor, power-gated Max.
+- Start scripts for macOS and Windows, check scripts (docs, version, paths, bundle) and CI.
+
+### Changed
+
+- Every panel row is live, because M1 to M6 were built together; no disabled placeholder rows.
+- Feature docs describe the built code. Tests are deferred by the owner and listed as planned.
+- Placeholders awaiting the owner: preset colours, the background dim amount, the square, pentagon
+  and rhombus topology, and the loop periods of backgrounds without a stated period.
+
 ## [0.1.1] - 2026-12-05
 
 ### Changed

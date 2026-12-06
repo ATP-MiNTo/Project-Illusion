@@ -61,7 +61,8 @@ Panel contents, in exactly this order:
 
 Until a feature's milestone (section 8), its row shows as a disabled placeholder: the object picker
 (M3), the background picker (M4), size, colour, motion sliders, rotation, hide and auto-hide (M5),
-and Performance with the CPU and memory figures (M6).
+and Performance with the CPU and memory figures (M6). Version 0.2.0 built M1 to M6 together, so
+every row is live and none is a placeholder.
 
 The panel closes on Esc, outside click or the close button, and scrolls if the window is short.
 

@@ -86,22 +86,23 @@ sequenceDiagram
 
 ## Testing layers
 
-Unit tests for pure packages and parsers, component-level tests for the menu, Playwright for
-acceptance checks.
+Planned: unit tests for pure packages and parsers, component-level tests for the menu, Playwright
+for acceptance checks. None are written yet (deferred by the owner, see
+[features/testing.md](features/testing.md)).
 
 ## Feature index
 
 | Feature | Doc | Status |
 | --- | --- | --- |
-| App shell and menu | [features/app-shell.md](features/app-shell.md) | Not built |
-| Objects | [features/objects.md](features/objects.md) | Not built |
-| Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Not built |
-| Pickers | [features/pickers.md](features/pickers.md) | Not built |
-| Colour | [features/colour.md](features/colour.md) | Not built |
-| Quality | [features/quality.md](features/quality.md) | Not built |
-| System helper | [features/system-helper.md](features/system-helper.md) | Not built |
-| Input | [features/input.md](features/input.md) | Not built |
-| Settings | [features/settings.md](features/settings.md) | Not built |
-| Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Not built |
-| Versioning | [features/versioning.md](features/versioning.md) | Not built |
-| Testing and CI | [features/testing.md](features/testing.md) | Not built |
+| App shell and menu | [features/app-shell.md](features/app-shell.md) | Built |
+| Objects | [features/objects.md](features/objects.md) | Built |
+| Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Built |
+| Pickers | [features/pickers.md](features/pickers.md) | Built |
+| Colour | [features/colour.md](features/colour.md) | Built |
+| Quality | [features/quality.md](features/quality.md) | Built |
+| System helper | [features/system-helper.md](features/system-helper.md) | Built |
+| Input | [features/input.md](features/input.md) | Built |
+| Settings | [features/settings.md](features/settings.md) | Built |
+| Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |
+| Versioning | [features/versioning.md](features/versioning.md) | Built |
+| Testing and CI | [features/testing.md](features/testing.md) | Partial |
