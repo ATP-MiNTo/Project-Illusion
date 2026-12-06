@@ -104,14 +104,17 @@ slider is at 0.
 
 | Background | Idle motion | Cursor | Keyboard |
 |---|---|---|---|
-| Hypnotic tunnel | Rings travel inward | Moves the vanishing point | Ring pulse |
-| Warped grid | Slow wobble | Bulges the grid | Ripple per key |
-| Moire rings | Second ring set drifts | Offsets the second set | None |
-| Op-art waves | Waves roll | Bends the waves | None |
-| Cafe wall | Neighbouring rows slide opposite ways | Shifts row offset nearby | None |
-| Scintillating grid | Grid drifts | Brightens nearby intersections | Soft pulse at one intersection |
-| Zollner lines | Hatching travels | Changes hatch angle nearby | None |
-| Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Ring pulse |
+| Hypnotic tunnel | Rings travel inward | Moves the vanishing point | Speed burst: rings rush inward, then ease back |
+| Warped grid | Slow wobble | Bulges the grid | Ripple at the key's place on the keyboard |
+| Moire rings | Second ring set drifts | Offsets the second set | One ring of the second set shrinks inward, then expands back |
+| Op-art waves | Waves roll | Bends the waves | Travelling crest: one stronger crest rolls across |
+| Cafe wall | Neighbouring rows slide opposite ways | Shifts row offset nearby | Row nudge: one random row slides half a tile and eases back |
+| Scintillating grid | Grid drifts | Brightens nearby intersections | Sparkle burst: a small cluster of intersections glows softly |
+| Zollner lines | Hatching travels | Changes hatch angle nearby | Hatch flip: one band's hatching eases to the other direction and back |
+| Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Spin kick: neighbouring rings turn faster for a moment, then ease back |
+
+Key effects stack: a new press adds an instance and never resets or restarts a running one, and at
+most 8 run at once per background. A press while all 8 are busy is dropped.
 
 Motion must keep each illusion working.
 
