@@ -1,0 +1,15 @@
+{
+  "name": "@pi/web",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@pi/colour": "workspace:*",
+    "@pi/geometry": "workspace:*",
+    "@pi/quality": "workspace:*",
+    "@pi/schema": "workspace:*",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.186.0"
+  }
+}

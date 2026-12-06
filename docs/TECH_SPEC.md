@@ -22,7 +22,10 @@ reports system CPU, memory and power.
 | Prettier | 3.10.1 |
 | Zod | pin the current 4.x at M1 |
 
-Pin exact versions. If two do not work together, stop and tell the owner.
+Pin exact versions. If two do not work together, stop and tell the owner. Vitest and Playwright are
+not installed in 0.2.0, because tests are deferred (see section 11). Also pinned: `@types/three`
+0.186.0 (the 0.186.1 types are not published), `typescript-eslint` 8.74.0, `@eslint/js` 10.0.1,
+`globals` 17.15.0, `@types/node` 22.20.7 and Zod 4.6.7.
 
 TypeScript: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, bundler resolution.
 Prettier: `singleQuote`, `printWidth` 100, `trailingComma` all. ESLint flat config with
@@ -196,6 +199,7 @@ use its events too, so unplugging applies at once.
   errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
   unreachable.
 - Test hooks only in the e2e build (`vite build --mode e2e`).
+- Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
 - Manual: illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, 8 hour run, flash check.
 
@@ -207,6 +211,9 @@ On pull requests:
 - `e2e`: Playwright Chromium, with failure output uploaded.
 - `docs`: script tests, docs-check, `version-check --base origin/<base>`.
 - `helper`: system helper tests on macOS and Windows runners.
+
+In 0.2.0 only `checks` (without `test:coverage`) and `docs` (without script tests) exist; the `e2e`
+and `helper` jobs wait for the tests.
 
 ## 13. Versioning and changelog
 

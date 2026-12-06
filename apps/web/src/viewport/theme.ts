@@ -1,0 +1,39 @@
+import { Color } from 'three';
+import type { Rgb, Theme } from '@pi/colour';
+
+/**
+ * Theme colours as Three.js colours, changed in place so shader uniforms that hold these objects
+ * follow without rebuilding anything. `version` counts changes.
+ */
+export class RenderTheme {
+  readonly top = new Color();
+  readonly left = new Color();
+  readonly right = new Color();
+  readonly dark = new Color();
+  readonly highlight = new Color();
+  readonly bgDark = new Color();
+  readonly bgMid = new Color();
+  readonly bgLine = new Color();
+  readonly bgAccent = new Color();
+  readonly fraserMid = new Color();
+  /** Shade colours in the order of the shader's shade index: top, left, right, dark. */
+  readonly shades: readonly Color[] = [this.top, this.left, this.right, this.dark];
+  version = 0;
+
+  set(theme: Theme): void {
+    const put = (c: Color, v: Rgb): void => {
+      c.setRGB(v[0], v[1], v[2]);
+    };
+    put(this.top, theme.top);
+    put(this.left, theme.left);
+    put(this.right, theme.right);
+    put(this.dark, theme.dark);
+    put(this.highlight, theme.highlight);
+    put(this.bgDark, theme.bgDark);
+    put(this.bgMid, theme.bgMid);
+    put(this.bgLine, theme.bgLine);
+    put(this.bgAccent, theme.bgAccent);
+    put(this.fraserMid, theme.fraserMid);
+    this.version += 1;
+  }
+}

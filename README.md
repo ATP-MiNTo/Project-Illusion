@@ -4,7 +4,9 @@ A page of optical illusions to leave open on a second monitor. One 3D illusion o
 moving illusion background, and the screen stays awake while the page is visible. The object and the
 background each have a motion slider that can stop them.
 
-Status: planned, not built.
+Status: built (milestones M1 to M6). Tests are not written yet. Preset colours, the dim amount, the
+square, pentagon and rhombus drawings and some loop periods are placeholders for the owner to
+confirm; they are listed in the feature docs.
 
 ## Requirements
 
@@ -14,12 +16,14 @@ Status: planned, not built.
 
 ## Run the app
 
-Available after milestone M1.
-
 ```sh
 pnpm install
 pnpm start
 ```
+
+Other commands: `pnpm dev` (development server), `pnpm check` (every check, in CI order),
+`pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, `pnpm bundle-check`,
+`pnpm docs-check`, `pnpm version-check` and `pnpm paths-check`.
 
 You can also use `scripts/start.sh`, `scripts/start.command` (macOS) or `scripts/start.cmd`
 (Windows). Options: `--port N`, `--no-browser`. The default address is `http://127.0.0.1:5173`.
@@ -31,4 +35,5 @@ Always open the same address. Saved settings belong to that address.
 - [Product requirements](docs/PRD.md)
 - [Technical specification](docs/TECH_SPEC.md)
 - [Architecture and feature index](docs/architecture.md)
+- [Feature docs](docs/features/README.md)
 - [Changelog](CHANGELOG.md)

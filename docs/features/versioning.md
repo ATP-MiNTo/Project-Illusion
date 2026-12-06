@@ -1,6 +1,6 @@
 # Versioning
 
-Status: Not built. PRD: [10](../PRD.md#10-decisions-log). Spec: [13](../TECH_SPEC.md#13-versioning-and-changelog). Related: [testing.md](testing.md).
+Status: Built. PRD: [10](../PRD.md#10-decisions-log). Spec: [13](../TECH_SPEC.md#13-versioning-and-changelog). Related: [testing.md](testing.md).
 
 ## Purpose
 
@@ -12,11 +12,13 @@ One version, shown in the menu and recorded in the changelog.
 
 ## Code map
 
-Planned: `scripts/check-version.mjs` and its test, Vite `define` for the footer.
+[check-version.mjs](../../scripts/check-version.mjs); the Vite `define` in
+[vite.config.ts](../../vite.config.ts) that gives the panel footer `__APP_VERSION__`.
 
 ## Key flows
 
-Each change: bump `VERSION`, add a dated entry, run `pnpm version-check`.
+Each change: bump `VERSION`, add a dated entry, run `pnpm version-check` (with `--base origin/main`
+to compare with the base branch).
 
 ## Outside calls
 
@@ -29,8 +31,8 @@ owner says `1.0.0`.
 
 ## Tests
 
-Script tests with `node --test`.
+Planned: script tests with `node --test`. Not written yet (deferred by the owner).
 
 ## Known gaps and decisions
 
-Both documents exist; the check script does not yet.
+None.

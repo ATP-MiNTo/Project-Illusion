@@ -1,0 +1,192 @@
+import {
+  CALM_MS,
+  CPU_LIMITS,
+  FAILED_LIFT_MS,
+  IGNORE_AFTER_CHANGE_MS,
+  IGNORE_AFTER_DISTURB_MS,
+  LEVELS,
+  LEVEL_ORDER,
+  MAX_CALM_MS,
+  MEMORY_LIMIT,
+  OVERLOAD_MS,
+  RAISE_MARGIN,
+  RAISE_READINGS,
+} from './levels.ts';
+import type { Level, Power, PressureState, QualityMode } from './levels.ts';
+
+const HIGH = 1;
+const LOWEST = 3;
+
+function indexForCpu(cpu: number, margin: number): number {
+  if (cpu < CPU_LIMITS[0] - margin) return 0;
+  if (cpu < CPU_LIMITS[1] - margin) return 1;
+  if (cpu < CPU_LIMITS[2] - margin) return 2;
+  return 3;
+}
+
+function targetIndex(cpu: number | null, memory: number | null, margin: number): number {
+  const base = cpu === null ? HIGH : indexForCpu(cpu, margin);
+  const penalty = memory !== null && memory > MEMORY_LIMIT - margin ? 1 : 0;
+  return Math.min(LOWEST, base + penalty);
+}
+
+/**
+ * Decides the quality level in use. Pure: time is passed in, nothing is allocated per frame.
+ * Mutable on purpose, because frame samples arrive every frame.
+ */
+export class QualityGovernor {
+  private mode: QualityMode = 'auto';
+  private power: Power = 'unknown';
+  private cpuKnown = false;
+  private readingIndex = HIGH;
+  private raiseStreak = 0;
+  private pressure: PressureState = 'nominal';
+  private frameOffset = 0;
+  private overloadMs = 0;
+  private calmMs = 0;
+  private waitMs = CALM_MS;
+  private ignoreUntil = 0;
+  private liftedAt = -Infinity;
+  private current: Level = 'high';
+  private degraded = false;
+
+  constructor() {
+    this.recompute();
+  }
+
+  /** The level in use. */
+  get level(): Level {
+    return this.current;
+  }
+
+  /** Max is allowed only on mains power. */
+  get maxAllowed(): boolean {
+    return this.power === 'mains';
+  }
+
+  /** Manual Max is chosen but runs High until mains power is confirmed. */
+  get maxDegraded(): boolean {
+    return this.degraded;
+  }
+
+  get powerState(): Power {
+    return this.power;
+  }
+
+  /** Returns true when the level in use or the degraded flag changed. */
+  setMode(mode: QualityMode): boolean {
+    this.mode = mode;
+    return this.recompute();
+  }
+
+  /** Returns true when the level in use or the degraded flag changed. */
+  setReading(cpu: number | null, memory: number | null, power: Power): boolean {
+    this.power = power;
+    this.cpuKnown = cpu !== null;
+    const target = targetIndex(cpu, memory, 0);
+    if (target > this.readingIndex) {
+      this.readingIndex = target;
+      this.raiseStreak = 0;
+    } else if (target < this.readingIndex) {
+      const raiseTarget = targetIndex(cpu, memory, RAISE_MARGIN);
+      if (raiseTarget < this.readingIndex) {
+        this.raiseStreak += 1;
+        if (this.raiseStreak >= RAISE_READINGS) {
+          this.readingIndex -= 1;
+          this.raiseStreak = 0;
+        }
+      } else {
+        this.raiseStreak = 0;
+      }
+    } else {
+      this.raiseStreak = 0;
+    }
+    return this.recompute();
+  }
+
+  /** Compute Pressure state, where the browser has it. */
+  setPressure(state: PressureState): boolean {
+    this.pressure = state;
+    return this.recompute();
+  }
+
+  /** Call after a resize, a tab return or a level change: frame samples are ignored for a while. */
+  disturb(nowMs: number): void {
+    this.ignoreUntil = nowMs + IGNORE_AFTER_DISTURB_MS;
+    this.overloadMs = 0;
+    this.calmMs = 0;
+  }
+
+  /**
+   * One frame sample: the time since the previous rendered frame. The caller does not send
+   * samples while hidden or while both speeds are 0. Returns true when the level changed.
+   */
+  frameSample(dtMs: number, nowMs: number): boolean {
+    if (this.mode !== 'auto') return false;
+    if (nowMs < this.ignoreUntil) {
+      this.overloadMs = 0;
+      return false;
+    }
+    const cap = LEVELS[this.current].frameCap;
+    const budget = cap > 0 ? 1000 / cap : 1000 / 55;
+    if (dtMs > budget * 1.5) {
+      this.calmMs = 0;
+      this.overloadMs += dtMs;
+      if (this.overloadMs >= OVERLOAD_MS) {
+        this.overloadMs = 0;
+        if (nowMs - this.liftedAt < FAILED_LIFT_MS) {
+          this.waitMs = Math.min(this.waitMs * 2, MAX_CALM_MS);
+        }
+        // Already at the lowest level: the offset stays put, so recovery is not made longer.
+        if (this.baseIndex() + this.frameOffset < LOWEST) this.frameOffset += 1;
+        this.ignoreUntil = nowMs + IGNORE_AFTER_CHANGE_MS;
+        return this.recompute();
+      }
+      return false;
+    }
+    this.overloadMs = 0;
+    if (this.frameOffset > 0) {
+      this.calmMs += dtMs;
+      if (this.calmMs >= this.waitMs) {
+        this.calmMs = 0;
+        this.frameOffset -= 1;
+        this.liftedAt = nowMs;
+        if (this.frameOffset === 0) this.waitMs = CALM_MS;
+        this.ignoreUntil = nowMs + IGNORE_AFTER_CHANGE_MS;
+        return this.recompute();
+      }
+    }
+    return false;
+  }
+
+  /** The level index the readings alone ask for. */
+  private baseIndex(): number {
+    let index = this.readingIndex;
+    if (!this.cpuKnown) index = Math.max(index, HIGH);
+    if (index === 0 && this.power !== 'mains') index = HIGH;
+    return index;
+  }
+
+  private recompute(): boolean {
+    let next: Level;
+    let degraded = false;
+    if (this.mode === 'auto') {
+      // Readings may have lowered the base: keep base plus offset within the lowest level.
+      this.frameOffset = Math.min(this.frameOffset, LOWEST - this.baseIndex());
+      const index = this.baseIndex() + this.frameOffset;
+      let result = index;
+      if (this.pressure === 'serious') result = Math.max(result, 2);
+      if (this.pressure === 'critical') result = LOWEST;
+      next = LEVEL_ORDER[result] ?? 'low';
+    } else if (this.mode === 'max' && this.power !== 'mains') {
+      next = 'high';
+      degraded = true;
+    } else {
+      next = this.mode;
+    }
+    const changed = next !== this.current || degraded !== this.degraded;
+    this.current = next;
+    this.degraded = degraded;
+    return changed;
+  }
+}
