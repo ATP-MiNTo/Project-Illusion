@@ -1,3 +1,8 @@
+import { KEY_LAYOUT } from './key-layout.ts';
+
+/** Most key presses that wait for the next frame. Later ones are dropped. */
+export const MAX_PENDING_KEYS = 8;
+
 /**
  * One normalised view of cursor and keyboard. Positions run 0 to 1 from the top-left of the page.
  * Backgrounds read this and never DOM events, so more sources can be added later.
@@ -6,9 +11,13 @@ export interface InputSource {
   x: number;
   y: number;
   present: boolean;
-  /** Key presses since the frame loop last cleared the count. Key content is never kept. */
-  pulses: number;
-  clearPulses(): void;
+  /** Key presses waiting since the frame loop last cleared them, at most `MAX_PENDING_KEYS`. */
+  readonly keyCount: number;
+  /** Horizontal position of pending press `i`, 0 to 1 from the left. Only a layout position. */
+  keyX(i: number): number;
+  /** Vertical position of pending press `i`, 0 to 1 from the top. Only a layout position. */
+  keyY(i: number): number;
+  clearKeys(): void;
 }
 
 /** A source that never reacts. Used for thumbnails. */
@@ -16,21 +25,43 @@ export class NullInput implements InputSource {
   x = 0.5;
   y = 0.5;
   present = false;
-  pulses = 0;
-  clearPulses(): void {
-    this.pulses = 0;
+  readonly keyCount = 0;
+  keyX(): number {
+    return 0.5;
+  }
+  keyY(): number {
+    return 0.5;
+  }
+  clearKeys(): void {
+    // Nothing is ever pending.
   }
 }
 
-const MAX_PENDING_PULSES = 8;
-const MENU_KEYS = new Set(['Tab', 'Escape', 'Enter', ' ', 'Shift', 'Control', 'Alt', 'Meta']);
+const MENU_KEYS = new Set(['Tab', 'Escape', 'Enter', 'Shift', 'Control', 'Alt', 'Meta']);
 
 /** Cursor and keyboard events of the page. */
 export class DomInputSource implements InputSource {
   x = 0.5;
   y = 0.5;
   present = false;
-  pulses = 0;
+  private count = 0;
+  private readonly keys = new Float32Array(MAX_PENDING_KEYS * 2);
+
+  get keyCount(): number {
+    return this.count;
+  }
+
+  keyX(i: number): number {
+    return this.keys[i * 2] ?? 0.5;
+  }
+
+  keyY(i: number): number {
+    return this.keys[i * 2 + 1] ?? 0.5;
+  }
+
+  clearKeys(): void {
+    this.count = 0;
+  }
 
   private readonly onMove = (e: PointerEvent): void => {
     this.x = Math.min(1, Math.max(0, e.clientX / Math.max(1, window.innerWidth)));
@@ -42,21 +73,28 @@ export class DomInputSource implements InputSource {
     this.present = false;
   };
 
+  /** Keyboard reactions need window focus, so presses still waiting are dropped on blur. */
+  private readonly onBlur = (): void => {
+    this.present = false;
+    this.count = 0;
+  };
+
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || MENU_KEYS.has(e.key)) return;
     const target = e.target;
     if (target instanceof Element && target.closest('[data-menu]')) return;
-    if (this.pulses < MAX_PENDING_PULSES) this.pulses += 1;
+    if (this.count >= MAX_PENDING_KEYS) return;
+    // Only the position on the layout is kept. Keys that are not on it get a random point.
+    const at = KEY_LAYOUT.get(e.code);
+    this.keys[this.count * 2] = at ? at.x : 0.1 + Math.random() * 0.8;
+    this.keys[this.count * 2 + 1] = at ? at.y : 0.1 + Math.random() * 0.8;
+    this.count += 1;
   };
 
   attach(): void {
     window.addEventListener('pointermove', this.onMove, { passive: true });
     document.documentElement.addEventListener('pointerleave', this.onLeave);
-    window.addEventListener('blur', this.onLeave);
+    window.addEventListener('blur', this.onBlur);
     window.addEventListener('keydown', this.onKey);
-  }
-
-  clearPulses(): void {
-    this.pulses = 0;
   }
 }

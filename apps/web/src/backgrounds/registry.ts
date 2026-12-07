@@ -3,65 +3,132 @@ import { ShaderBackground } from './base.ts';
 import type { ShaderBackgroundOptions } from './base.ts';
 import {
   CAFE,
+  CAFE_TILE,
   FRASER,
   GRID,
   MOIRE,
+  MOIRE_SPACING,
   SCINT_CELL,
   SCINT_DRIFT,
   SCINTILLATING,
   TUNNEL,
   WAVES,
+  WAVES_CREST_MARGIN,
+  WAVES_CREST_SPEED,
   ZOLLNER,
+  ZOLLNER_ANGLE,
+  ZOLLNER_SPACING,
 } from './shaders.ts';
 import type { BackgroundEntry, BackgroundEnv } from './types.ts';
 
 // PLACEHOLDER(owner): loop periods other than the cafe wall and the Fraser spiral were not given.
 // They are 60 s at 1x, and each effect moves a whole number of its pattern repeats per loop.
 const DEFAULT_PERIOD = 60;
+const TAU = Math.PI * 2;
 
 function entry(id: BackgroundId, label: string, options: ShaderBackgroundOptions): BackgroundEntry {
   return { id, label, create: (env: BackgroundEnv) => new ShaderBackground(env, options) };
 }
 
+const randomInt = (min: number, max: number): number =>
+  min + Math.floor(Math.random() * (max - min + 1));
+
 /** Backgrounds in picker order. Adding one here changes no other code. */
 export const BACKGROUNDS: readonly BackgroundEntry[] = [
+  // Speed burst: the rings rush inward and ease back. At most 1.2 extra rings a second keeps the
+  // total under the 1.5 a second that stays inside the flash rule at 2x.
   entry('tunnel', 'Hypnotic tunnel', {
     fragment: TUNNEL,
     period: DEFAULT_PERIOD,
-    pulses: 'centre',
-    pulseLife: 2.6,
+    reaction: { life: 2.4, phase: { wrap: 1, rate: 1, limit: 1.2 } },
   }),
+  // Ripple at the key's place on the keyboard.
   entry('grid', 'Warped grid', {
     fragment: GRID,
     period: DEFAULT_PERIOD,
-    pulses: 'random',
-    pulseLife: 3,
+    reaction: {
+      life: 3,
+      place: (slot, ctx) => {
+        slot.x = ctx.keyX;
+        slot.y = ctx.keyY;
+      },
+    },
   }),
-  entry('moire', 'Moire rings', { fragment: MOIRE, period: DEFAULT_PERIOD, pulses: 'none' }),
-  entry('waves', 'Op-art waves', { fragment: WAVES, period: DEFAULT_PERIOD, pulses: 'none' }),
-  entry('cafe', 'Cafe wall', { fragment: CAFE, period: 120, pulses: 'none' }),
+  // One ring of the second set shrinks inward and expands back. w is the ring number.
+  entry('moire', 'Moire rings', {
+    fragment: MOIRE,
+    period: DEFAULT_PERIOD,
+    reaction: {
+      life: 2.2,
+      place: (slot, ctx) => {
+        slot.w = randomInt(3, Math.max(4, Math.floor((ctx.height * 0.5) / MOIRE_SPACING)));
+      },
+    },
+  }),
+  // One stronger crest rolls across the screen. w is the direction. It lives as long as the
+  // crossing takes, which depends on the window width.
+  entry('waves', 'Op-art waves', {
+    fragment: WAVES,
+    period: DEFAULT_PERIOD,
+    reaction: {
+      life: (width) => (width + 2 * WAVES_CREST_MARGIN) / WAVES_CREST_SPEED,
+      place: (slot) => {
+        slot.w = Math.random() < 0.5 ? 1 : -1;
+      },
+    },
+  }),
+  // One row slides half a tile and eases back. w is the row number, counted from the bottom.
+  entry('cafe', 'Cafe wall', {
+    fragment: CAFE,
+    period: 120,
+    reaction: {
+      life: 2.4,
+      place: (slot, ctx) => {
+        slot.w = randomInt(0, Math.max(0, Math.ceil(ctx.height / CAFE_TILE) - 1));
+      },
+    },
+  }),
+  // Sparkle burst: a cluster around one intersection, which is the one flash, so a 0.7 s gap
+  // keeps it at 3 a second at 2x. x and y name the intersection and w seeds the cluster.
   entry('scintillating', 'Scintillating grid', {
     fragment: SCINTILLATING,
     period: DEFAULT_PERIOD,
-    pulses: 'custom',
-    pulseLife: 2.5,
-    placePulse: (slot, time, width, height) => {
-      // The pulse sits at one intersection, named by its grid index.
-      const px = width * (0.2 + Math.random() * 0.6);
-      const py = height * (0.2 + Math.random() * 0.6);
-      const loop = time / DEFAULT_PERIOD;
-      const dx = SCINT_DRIFT[0] * SCINT_CELL * loop;
-      const dy = SCINT_DRIFT[1] * SCINT_CELL * loop;
-      slot.x = Math.round((px + dx) / SCINT_CELL);
-      slot.y = Math.round((height - py + dy) / SCINT_CELL);
+    reaction: {
+      life: 3.5,
+      gap: 0.7,
+      place: (slot, ctx) => {
+        const px = ctx.width * (0.2 + Math.random() * 0.6);
+        const py = ctx.height * (0.2 + Math.random() * 0.6);
+        const loop = ctx.time / DEFAULT_PERIOD;
+        slot.x = Math.round((px + SCINT_DRIFT[0] * SCINT_CELL * loop) / SCINT_CELL);
+        slot.y = Math.round((py + SCINT_DRIFT[1] * SCINT_CELL * loop) / SCINT_CELL);
+        slot.w = Math.random() * 64;
+      },
     },
   }),
-  entry('zollner', 'Zollner lines', { fragment: ZOLLNER, period: DEFAULT_PERIOD, pulses: 'none' }),
+  // Hatch flip: one band's hatching eases to the other direction and back. w is the band number.
+  entry('zollner', 'Zollner lines', {
+    fragment: ZOLLNER,
+    period: DEFAULT_PERIOD,
+    reaction: {
+      life: 2.6,
+      place: (slot, ctx) => {
+        const reach = Math.floor(
+          (Math.sin(ZOLLNER_ANGLE) * ctx.width + Math.cos(ZOLLNER_ANGLE) * ctx.height) /
+            2 /
+            ZOLLNER_SPACING,
+        );
+        slot.w = randomInt(-reach, reach);
+      },
+    },
+  }),
+  // Spin kick: neighbouring rings turn faster for a moment. The offset wraps at one black and
+  // white pair of dashes, a tenth of a turn. At most 0.84 rad/s on top of the idle
+  // turn keeps the dashes inside the flash rule at 2x. The dashes stay black and white.
   entry('fraser', 'Fraser spiral', {
     fragment: FRASER,
     period: 120,
-    pulses: 'centre',
-    pulseLife: 3,
+    reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
   }),
 ];
 

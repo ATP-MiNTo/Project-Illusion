@@ -17,8 +17,9 @@ export interface LoopHooks {
 
 /**
  * The one frame loop. Time based, with a clamped delta and a frame cap. Each layer's time advances
- * by the delta times its own speed; a layer at 0 is frozen and takes no input. With both speeds
- * at 0 the picture is redrawn only when something visible changed.
+ * by the delta times its own speed; a layer at 0 is frozen and takes no input, and key presses
+ * that nobody read are dropped. With both speeds at 0 the picture is redrawn only when something
+ * visible changed.
  */
 export class FrameLoop {
   private raf = 0;
@@ -93,7 +94,11 @@ export class FrameLoop {
     const animating = objectSpeed > 0 || backgroundSpeed > 0;
 
     const previewing = this.hooks.stepPreview(dt);
-    if (!animating && !this.dirty && !moving) return;
+    if (!animating && !this.dirty && !moving) {
+      // Nothing updates, so key presses are dropped now rather than played when motion resumes.
+      this.input.clearKeys();
+      return;
+    }
     this.dirty = false;
 
     if (moving) this.placement.step(dtMs);
@@ -101,7 +106,9 @@ export class FrameLoop {
       this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1);
     }
     if (backgroundSpeed > 0) this.stage.updateBackground(dt * backgroundSpeed, this.input);
-    this.input.clearPulses();
+    // Presses are for this frame only. A background at speed 0 was not updated, so they are
+    // dropped.
+    this.input.clearKeys();
     this.stage.place(this.placement);
     this.viewport.render(!s.hidden);
     if (animating && !previewing) this.hooks.onFrameSample(elapsed, now);
