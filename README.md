@@ -30,6 +30,10 @@ You can also use `scripts/start.sh`, `scripts/start.command` (macOS) or `scripts
 
 Always open the same address. Saved settings belong to that address.
 
+[HomeBase](https://github.com/ATP-MiNTo/Homebase) can also update and start the app in one click:
+clone it into HomeBase's apps folder and approve it there. It reads [homebase.json](homebase.json)
+and opens the app at `http://illusion.localhost:4300`, which keeps its own saved settings.
+
 ## Documents
 
 - [Product requirements](docs/PRD.md)

@@ -6,6 +6,14 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `homebase.json`, so HomeBase can list, update and start the app at
+  `http://illusion.localhost:4300`. The start scripts already met the protocol (`--port N`,
+  `--no-browser`, build only on change, no git).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

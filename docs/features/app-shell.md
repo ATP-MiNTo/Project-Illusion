@@ -5,13 +5,19 @@ Status: Built. PRD: [5.1](../PRD.md#51-layout-and-menu). Spec: [10](../TECH_SPEC
 ## Purpose
 
 The full-screen view, the burger button, the panel it expands into, the object's position beside the
-open panel, plus launch scripts.
+open panel, plus launch scripts and the [homebase.json](../../homebase.json) that lets
+[HomeBase](https://github.com/ATP-MiNTo/Homebase) list, update and start the app.
 
 ## Data model
 
 `autoHide`, `objectSpeed`, `backgroundSpeed`, `spin`, `size`, `hidden` from settings. Whether the
 panel is open, and the reduced-motion holds on each layer, are runtime state in
 [state.ts](../../apps/web/src/store/state.ts).
+
+[homebase.json](../../homebase.json): HomeBase app protocol 1, id `illusion` (opens at
+`http://illusion.localhost:4300` through HomeBase), branch `main`, the start command for macOS and
+Linux (`sh scripts/start.sh`) and for Windows (`cmd /c scripts\start.cmd`), health path `/`, Node 22
+and pnpm 10. Never change the id: the address, and with it the saved settings, change with it.
 
 ## Code map
 
@@ -47,6 +53,9 @@ panel is open, and the reduced-motion holds on each layer, are runtime state in
    changed (kept in `.start-cache`), serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
    (Node runs `npm_execpath`); only without it on Windows is `pnpm.cmd` used, with fixed arguments.
+10. HomeBase runs the start command from `homebase.json` with `--port N --no-browser`, after its own
+    `git fetch` (the scripts never run git), and opens the app itself. Its proxy sends
+    `Host: 127.0.0.1:N`, which Vite and the system helper's Host check both accept.
 
 ## Outside calls
 
