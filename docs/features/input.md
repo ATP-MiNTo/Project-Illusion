@@ -8,18 +8,31 @@ One normalised view of cursor and keyboard that can take more sources later.
 
 ## Data model
 
-`{ x, y, present, pulses }`, with positions from 0 to 1 from the top-left.
+`{ x, y, present, keyCount, keyX(i), keyY(i), clearKeys() }`, with positions from 0 to 1 from the
+top-left. `keyX(i)` and `keyY(i)` are where pending press `i` sits on a physical keyboard layout.
+At most 8 presses are pending, kept in one preallocated `Float32Array`, so a press allocates
+nothing.
+
+Key layout: [key-layout.ts](../../apps/web/src/input/key-layout.ts) maps `KeyboardEvent.code`
+(the physical key, so it does not depend on the keyboard language) to a point on a staggered
+keyboard of 15 key units across and 5 rows: digits, QWERTY, home, bottom letters and the space bar.
+Row centres are at y 0.1, 0.3, 0.5, 0.7 and 0.9; x is the key's centre over the 15 units. It is
+built once. Numpad, arrows and function keys are not mapped: they get a random point from 0.1 to
+0.9 on both axes.
 
 ## Code map
 
 [input-source.ts](../../apps/web/src/input/input-source.ts): the `InputSource` interface, the DOM
 source and a null source for thumbnails.
+[key-layout.ts](../../apps/web/src/input/key-layout.ts): the key code to layout position table.
 
 ## Key flows
 
-Page events update the source; backgrounds read it each frame. The frame loop clears the pulse count
-after each frame. A background at speed 0 is not updated, so it does not react, and pulses sent
-meanwhile are dropped rather than played later.
+Page events update the source; backgrounds read it each frame and start one effect per pending
+press. The frame loop clears the pending presses after every tick that does not return early on the
+frame cap, including a tick that skips drawing because both speeds are 0. A background at speed 0
+is not updated, so it does not react, and presses sent meanwhile are dropped rather than played
+later. Pending presses are also cleared when the window loses focus.
 
 ## Outside calls
 
@@ -27,14 +40,19 @@ None.
 
 ## Rules and invariants
 
-Key content is never stored or sent, only a pulse count (capped at 8 pending). Ignore menu keys
-(Tab, Escape, Enter, Space, modifiers), modified shortcuts, key repeat, and keys pressed inside the
-menu. Cursor presence ends when the pointer leaves the page or the window loses focus.
+Key content is never stored or sent: only a layout position is kept for each press, and the key
+code is dropped as soon as it is mapped. At most 8 presses are pending; more are dropped. They are
+cleared on window blur and whenever the background does not update. Ignore menu keys (Tab, Escape,
+Enter, modifiers), modified shortcuts, key repeat, and keys pressed inside the menu. The space bar
+reacts, because a space inside the menu is already ignored. Cursor presence ends when the pointer
+leaves the page or the window loses focus.
 
 ## Tests
 
-Planned: unit for normalisation, ignored keys, no reaction or replay while stopped. Tests are not
-written yet (deferred by the owner).
+Planned: unit for normalisation, ignored keys, the layout table (every code maps inside 0 to 1, rows
+and neighbours in order, unknown codes get a point in range), pending cap of 8, no allocation per
+press, cleared on blur, and no reaction or replay while stopped (including with both speeds at 0).
+Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions
 

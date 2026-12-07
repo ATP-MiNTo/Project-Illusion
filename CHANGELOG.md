@@ -6,13 +6,37 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
-## [0.3.0] - 2026-12-07
+## [0.3.1] - 2026-12-07
 
 ### Added
 
 - `homebase.json`, so HomeBase can list, update and start the app at
   `http://illusion.localhost:4300`. The start scripts already met the protocol (`--port N`,
   `--no-browser`, build only on change, no git).
+## [0.3.0] - 2026-12-06
+
+### Added
+
+- A key reaction on every background: speed burst (tunnel), ripple at the key's place on the
+  keyboard (warped grid), one ring shrinking and returning (moire rings), a travelling crest (op-art
+  waves), a row nudge (cafe wall), a sparkle burst (scintillating grid), a hatch flip (Zollner
+  lines) and a spin kick (Fraser spiral).
+- Key effects stack: a press adds an instance and never resets running ones, up to 8 at once per
+  background; a press while all 8 are busy is dropped.
+- A keyboard layout table that turns the physical key into a position. Only the position is kept.
+
+### Changed
+
+- `InputSource` gives a short list of pending key positions instead of a press count.
+- Every pending press in a frame is handled, not one per frame. Only the scintillating grid keeps
+  the 0.7 s gap between starts, because it is the one effect that flashes.
+- The Fraser spiral's middle tone is no longer brightened by keys; the dashes stay black and white.
+- The space bar now triggers key effects. Presses with no mapped key get a random position.
+
+### Fixed
+
+- Key presses sent while both speeds were 0 were kept and played when motion resumed. They are now
+  dropped, and pending presses are also cleared when the window loses focus.
 
 ## [0.2.0] - 2026-12-05
 
