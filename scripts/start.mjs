@@ -107,7 +107,7 @@ const built = existsSync(join(root, 'dist', 'index.html'));
 
 if (hash !== previous || !built) {
   console.log('Source changed. Installing and building...');
-  pnpm(['install', '--frozen-lockfile']);
+  pnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false']);
   pnpm(['build']);
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(hashFile, hash);
