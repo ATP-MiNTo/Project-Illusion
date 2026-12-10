@@ -5,6 +5,8 @@ import type { MediaAction } from './types.ts';
 export const MEDIA_PATH = '/api/media';
 export const AUDIO_PATH = '/api/audio';
 export const AUDIO_STREAM_PATH = '/api/audio/stream';
+export const NOTIFY_API_PATH = '/api/notify';
+export const NOTIFY_STREAM_PATH = '/api/notify/stream';
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -20,7 +22,9 @@ export type Route =
   | { readonly kind: 'state' }
   | { readonly kind: 'action'; action: MediaAction }
   | { readonly kind: 'audio' }
-  | { readonly kind: 'audio-stream' };
+  | { readonly kind: 'audio-stream' }
+  | { readonly kind: 'notify' }
+  | { readonly kind: 'notify-stream' };
 
 export type Verdict =
   | { readonly ok: true; readonly route: Route }
@@ -41,14 +45,22 @@ export function isAudioPath(url: string | undefined): boolean {
   return path === AUDIO_PATH || path.startsWith(`${AUDIO_PATH}/`);
 }
 
+/** True when the request is for a path under `/api/notify`, whatever else is wrong with it. */
+export function isNotifyApiPath(url: string | undefined): boolean {
+  const path = (url ?? '').split('?')[0] ?? '';
+  return path === NOTIFY_API_PATH || path.startsWith(`${NOTIFY_API_PATH}/`);
+}
+
 function single(value: string | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
 /**
- * Zero-trust checks for every media and audio request, in a fixed order, failing closed:
- * path, Host, method, query, client header, Origin, Sec-Fetch-Site, body.
- * The audio paths are read-only GETs and get exactly the checks of the media state GET.
+ * Zero-trust checks for every page request to the helper's media, audio and notice routes, in a
+ * fixed order, failing closed: path, Host, method, query, client header, Origin, Sec-Fetch-Site,
+ * body. The audio and notice paths are read-only GETs and get exactly the checks of the media
+ * state GET. (HomeBase's `POST /homebase/notify` is not a page request and has its own checks in
+ * `notify/webhook-guard.ts`.)
  */
 export function checkRequest(req: GuardInput): Verdict {
   const url = req.url ?? '';
@@ -67,6 +79,10 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'audio' };
   } else if (path === AUDIO_STREAM_PATH) {
     route = { kind: 'audio-stream' };
+  } else if (path === NOTIFY_API_PATH) {
+    route = { kind: 'notify' };
+  } else if (path === NOTIFY_STREAM_PATH) {
+    route = { kind: 'notify-stream' };
   } else {
     return deny(404);
   }

@@ -5,6 +5,8 @@ import { loadSettings, saveSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
 import { MediaController } from '../media/media-controller.ts';
 import { MediaPoller } from '../media/media-poller.ts';
+import { NotifyController } from '../notify/notify-controller.ts';
+import { NoticeReactions } from '../notify/reactions.ts';
 import { SoundController } from '../sound/sound-controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
@@ -23,6 +25,7 @@ import { computeTarget, freeLeft } from './layout.ts';
 import type { Target } from './layout.ts';
 import { createMusicBubble } from './music-bubble.ts';
 import type { MusicBubble } from './music-bubble.ts';
+import { createNoticeToast } from './notice-toast.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
 
@@ -349,6 +352,28 @@ export function startApp(root: HTMLElement): void {
   );
   mediaPoller.start();
   sound.start();
+
+  // Notices from HomeBase: a toast, and a short reaction in the background. Timers and store
+  // changes only; nothing here runs in the frame loop.
+  const toast = createNoticeToast();
+  root.append(toast.root, toast.liveRegion);
+  const reactions = new NoticeReactions(input, () => {
+    loop.markDirty();
+  });
+  const notify = new NotifyController(store, (notice) => {
+    toast.show(notice);
+    if (store.get().notificationReactions) reactions.play(notice.type);
+  });
+  store.subscribe(
+    (s) => s.notifications,
+    (on) => {
+      if (!on) {
+        toast.clear();
+        reactions.cancel();
+      }
+    },
+  );
+  notify.start();
 
   new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
   const bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);

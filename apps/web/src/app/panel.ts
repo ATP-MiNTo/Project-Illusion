@@ -165,6 +165,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'soundHueObject'
     | 'soundPulseBackground'
     | 'soundHueBackground'
+    | 'notifications'
+    | 'notificationReactions'
     | 'cubeSpin'
     | 'floating'
     | 'whiteDwarf'
@@ -613,6 +615,25 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   });
   const mediaStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  // Notifications: from HomeBase, shown as a toast at the top right.
+  const notificationsRow = createSwitch(
+    'notifications',
+    'Show notifications',
+    'notifications',
+    'Show notifications',
+  );
+  notificationsRow.root.classList.add('switch-head');
+  const notificationReactionsRow = createSwitch(
+    'notification-reactions',
+    'Notification reactions',
+    'notificationReactions',
+  );
+  const notifyStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  const notifyCollapse = el(
+    'div',
+    { class: 'collapse' },
+    el('div', { class: 'collapse-inner' }, notificationReactionsRow.root, notifyStatus),
+  );
   // The rest of the Music group collapses while the bubble is off.
   const musicCollapse = el(
     'div',
@@ -718,6 +739,22 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         showBubbleRow.root,
       ),
       musicCollapse,
+    ),
+    el('hr', { class: 'separator' }),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'notifications-heading' } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', {
+          class: 'section-title',
+          text: 'Notifications',
+          attrs: { id: 'notifications-heading' },
+        }),
+        notificationsRow.root,
+      ),
+      notifyCollapse,
     ),
     el('hr', { class: 'separator' }),
     group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
@@ -849,6 +886,27 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           : s.mediaApp
             ? `Playing from ${s.mediaApp}`
             : 'Playing';
+    },
+    { immediate: true },
+  );
+  // The notification controls fold away with the Show switch, like Music.
+  store.subscribe(
+    (s) => s.notifications,
+    (on) => {
+      notifyCollapse.classList.toggle('is-collapsed', !on);
+      notifyCollapse.toggleAttribute('inert', !on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => `${String(s.notifications)}|${String(s.notifyAvailable)}|${String(s.notifyConnected)}`,
+    () => {
+      const s = store.get();
+      notifyStatus.textContent = !s.notifications
+        ? 'Off'
+        : s.notifyConnected
+          ? 'Connected'
+          : 'Waiting for HomeBase';
     },
     { immediate: true },
   );

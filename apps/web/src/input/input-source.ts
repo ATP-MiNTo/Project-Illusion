@@ -23,6 +23,11 @@ export interface InputSource {
    * unless sound beats are on.
    */
   pushBeat(x: number, y: number): void;
+  /**
+   * A notice reaction: queues a reaction at (x, y) like a key press would. Not gated by any
+   * setting; the caller decides whether notices react.
+   */
+  pushNotice(x: number, y: number): void;
 }
 
 /** A source that never reacts. Used for thumbnails. */
@@ -41,6 +46,9 @@ export class NullInput implements InputSource {
     // Nothing is ever pending.
   }
   pushBeat(): void {
+    // Thumbnails never react.
+  }
+  pushNotice(): void {
     // Thumbnails never react.
   }
 }
@@ -92,7 +100,12 @@ export class DomInputSource implements InputSource {
   }
 
   pushBeat(x: number, y: number): void {
-    if (!this.beatsOn || this.count >= MAX_PENDING_KEYS) return;
+    if (!this.beatsOn) return;
+    this.pushNotice(x, y);
+  }
+
+  pushNotice(x: number, y: number): void {
+    if (this.count >= MAX_PENDING_KEYS) return;
     this.keys[this.count * 2] = x;
     this.keys[this.count * 2 + 1] = y;
     this.count += 1;

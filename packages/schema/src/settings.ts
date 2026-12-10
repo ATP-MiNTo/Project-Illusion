@@ -73,6 +73,8 @@ export interface Settings {
   soundHueObject: boolean;
   soundPulseBackground: boolean;
   soundHueBackground: boolean;
+  notifications: boolean;
+  notificationReactions: boolean;
   hidden: boolean;
   autoHide: boolean;
   showBubble: boolean;
@@ -118,6 +120,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   soundHueObject: false,
   soundPulseBackground: false,
   soundHueBackground: false,
+  notifications: true,
+  notificationReactions: true,
   hidden: false,
   autoHide: false,
   showBubble: true,
@@ -161,6 +165,8 @@ const fieldSchemas = {
   soundHueObject: z.boolean(),
   soundPulseBackground: z.boolean(),
   soundHueBackground: z.boolean(),
+  notifications: z.boolean(),
+  notificationReactions: z.boolean(),
   hidden: z.boolean(),
   autoHide: z.boolean(),
   showBubble: z.boolean(),
@@ -252,6 +258,8 @@ export function parseSettings(raw: unknown): Settings {
     soundHueObject: field(source, 'soundHueObject', d.soundHueObject),
     soundPulseBackground: field(source, 'soundPulseBackground', d.soundPulseBackground),
     soundHueBackground: field(source, 'soundHueBackground', d.soundHueBackground),
+    notifications: field(source, 'notifications', d.notifications),
+    notificationReactions: field(source, 'notificationReactions', d.notificationReactions),
     hidden: field(source, 'hidden', d.hidden),
     autoHide: field(source, 'autoHide', d.autoHide),
     showBubble: field(source, 'showBubble', d.showBubble),

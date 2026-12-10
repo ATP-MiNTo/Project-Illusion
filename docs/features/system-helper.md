@@ -1,6 +1,6 @@
 # System helper
 
-Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [quality.md](quality.md), [music-bubble.md](music-bubble.md), [sound.md](sound.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [quality.md](quality.md), [music-bubble.md](music-bubble.md), [sound.md](sound.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -15,6 +15,10 @@ computer, so it is zero trust.
 `GET /api/media`: `{ available, active, playing, title, artist, app, position, duration, canSeek }`
 (see [TECH_SPEC 9](../TECH_SPEC.md#9-system-helper-api)). `POST /api/media/<action>` with action
 `play`, `pause`, `toggle`, `next`, `previous` or `restart`: 204 or `{"ok":false}`.
+
+`GET /api/notify`: `{ available }` (a HomeBase token is set). `GET /api/notify/stream`: one notice per
+line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, answered 202, 200
+(seen before) or an error with `{"error":"..."}` (see [notifications.md](notifications.md)).
 
 `GET /api/audio`: `{ available, reason }`. `GET /api/audio/stream`: newline-delimited
 `{"l","b","t"}`, about 30 a second (see [sound.md](sound.md)).
@@ -37,6 +41,8 @@ computer, so it is zero trust.
 - [media/macos.ts](../../services/system-helper/src/media/macos.ts): the fixed `osascript` scripts.
 - [media/service.ts](../../services/system-helper/src/media/service.ts): picks the backend by system.
 
+- The notice routes, the webhook and the hub are in the `src/notify/` folder, listed in
+  [notifications.md](notifications.md). `checkRequest` also guards the two `/api/notify` paths.
 - The audio routes, capture child and capture programs are listed in [sound.md](sound.md).
   [media/guard.ts](../../services/system-helper/src/media/guard.ts) is shared: `checkRequest` guards
   the media and the audio paths. [line-splitter.ts](../../services/system-helper/src/line-splitter.ts)
@@ -66,7 +72,7 @@ computer, so it is zero trust.
 
 ## Outside calls
 
-No network. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
+No network. Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
 `-x Music` (exit 0 means running, so no app is launched and no "where is" prompt appears), then
 `/usr/bin/osascript` with fixed scripts for the running apps (macOS asks once per app to allow
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a
@@ -100,6 +106,17 @@ to 200 characters. Nothing about the media is logged. Media executables are star
 No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
+Two kinds of request reach the helper. Page requests (`/api/system`, `/api/media`, `/api/audio`,
+`/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
+it does not use `checkRequest` and has its own checks, in order, failing closed, with short fixed
+JSON errors and no `Access-Control-*` header: path exactly (sub-path 404), single Host (403), POST
+only (405 with `Allow: POST`), no query (400), token set (503), no `Origin` or `Sec-Fetch-Site`
+(403), `application/json` (415), no `Transfer-Encoding` and a `Content-Length` of 1 to 65536
+(400, 411, 413), rate limit of 10 a second with burst 30 (429), a body read of at most the stated
+length within 2 s, timestamp within 300 s and HMAC-SHA256 signature (401), the envelope (422). It
+is the only route that takes a body. The token is read once from `HOMEBASE_HUB_TOKEN` and never
+logged. Details: [notifications.md](notifications.md).
+
 Audio is zero trust like media: `/api/audio` and `/api/audio/stream` get exactly the checks of a
 media state `GET`, never an `Access-Control-*` header, and a failed check starts nothing. At most one
 stream and one audio child; the child stops within 2 s after the last stream closes and when the
@@ -116,6 +133,8 @@ tests for the media routes: wrong Host, missing header, foreign `Origin`, `POST`
 `Access-Control-*` header, and the rate limit. Plus text cleaning, the line splitter cap, child
 output validation and the process lifetime with a fake child. Tests are not written yet (deferred
 by the owner).
+
+Notification tests are planned in [notifications.md](notifications.md).
 
 Audio tests are planned in [sound.md](sound.md): guard tests for the two audio paths, the line
 parser, the stream limit, backpressure, the child lifetime with a fake child and the macOS hash

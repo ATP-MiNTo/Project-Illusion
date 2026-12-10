@@ -5,7 +5,8 @@ Status: Built. PRD: [5.1](../PRD.md#51-layout-and-menu). Spec: [10](../TECH_SPEC
 ## Purpose
 
 The full-screen view, the burger button, the panel it expands into, the object's position beside the
-open panel, plus launch scripts.
+open panel, plus launch scripts and the [homebase.json](../../homebase.json) that lets
+[HomeBase](https://github.com/ATP-MiNTo/Homebase) list, update and start the app.
 
 ## Data model
 
@@ -17,7 +18,14 @@ open panel, plus launch scripts.
 edit (`colourLayer`: `object`, `background` or `both`, not saved, `both` on every load), and the reduced-motion holds on
 each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColourHeld`), are runtime state in
 [state.ts](../../apps/web/src/store/state.ts), as are `soundAvailable`, `soundReason` and
-`soundListening` (see [sound.md](sound.md)).
+`soundListening` (see [sound.md](sound.md)), and `notifyAvailable` and `notifyConnected` (see
+[notifications.md](notifications.md)); `notifications` and `notificationReactions` are settings.
+
+[homebase.json](../../homebase.json) at the repo root is the manifest HomeBase reads (protocol 1):
+id `illusion` (HomeBase opens the app at `http://illusion.localhost:4300`), name, branch `main`,
+start commands `sh scripts/start.sh` and `cmd /c scripts\start.cmd`, health path `/`, Node 22 and
+pnpm 10, and the `notifications` block described in [notifications.md](notifications.md). Never
+change the id: the address, and with it the saved settings, changes with it.
 
 ## Code map
 
@@ -81,6 +89,14 @@ each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColou
    changed (kept in `.start-cache`), serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
    (Node runs `npm_execpath`); only without it on Windows is `pnpm.cmd` used, with fixed arguments.
+11. HomeBase runs the start command with `--port N --no-browser` after its own git fetch (the
+    scripts never run git) and opens the app itself. Its proxy sends `Host: 127.0.0.1:N`, which Vite
+    and the helper's Host check accept.
+
+Notifications (0.8.0): page 2 has a Notifications group after Music, before Performance, with a
+"Show notifications" switch at the right of the heading; "Notification reactions" and a status line
+("Off", "Waiting for HomeBase" or "Connected") fold away with it (see [notifications.md](notifications.md)).
+`app.ts` creates the `NotifyController`, the notice toast and the reactions.
 
 Sound (0.7.0): page 2 Reactions has "Sound level" and "Sound frequency" switches after Keyboard, and
 a status line under them: "Not available on this system", "Needs System Audio Recording
@@ -120,6 +136,8 @@ motion), keyboard use, show and hide, motion sliders including 4x and 8x and the
 stops, note, saved speed kept), rotation button enabled and disabled, direction button labels per
 background and disabled on the warped grid, reaction switches, object position open and closed, reduced
 motion, auto-hide. Tests are not written yet (deferred by the owner).
+
+Planned (notifications): the group's switches and status line, the collapse going inert. Not written yet.
 
 Planned (sound): the switches disabled with each reason, the status line, the four per-layer
 sound colour switches (disabled and named), the stream opening only while needed. Not written yet.

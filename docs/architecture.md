@@ -15,9 +15,10 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
   end
   OS[macOS or Windows<br/>system readings, media player and system audio]
+  HB[HomeBase<br/>local app, forwards PRDashboards notices]
 
   UI --> STORE --> LOOP
   UI -- panel open or closed --> LOOP
@@ -29,6 +30,8 @@ flowchart LR
   H -- title, artist, position --> UI
   H -- loudness, bass, treble --> IN
   H --> OS
+  HB -- signed notice --> H
+  H -- notice lines --> UI
 ```
 
 ## Frame flow
@@ -104,6 +107,27 @@ sequenceDiagram
   S-->>H: abort when not needed, the child stops within 2 s
 ```
 
+## Notification flow
+
+```mermaid
+sequenceDiagram
+  participant B as HomeBase
+  participant H as System helper
+  participant U as Hub
+  participant N as Notify controller
+  participant T as Toast and reactions
+
+  B->>H: POST /homebase/notify (signed, at most 64 KiB)
+  H->>H: path, Host, method, query, token, no Origin, type, length, rate limit
+  H->>H: read bounded body, timestamp, HMAC, then parse and validate
+  H-->>B: 202 (200 when the id was seen)
+  H->>U: clean notice (older than 10 minutes: accepted, not shown)
+  N->>H: GET /api/notify (once), then GET /api/notify/stream (only while on, available, visible)
+  H->>H: zero-trust page checks, one stream at a time
+  U-->>N: buffered notices not yet sent, then live ones, {} every 25 s
+  N->>T: toast (8 s, queue of 5) and reaction presses (timers, markDirty)
+```
+
 ## Cross-cutting rules
 
 ### Calls and performance
@@ -123,10 +147,14 @@ sequenceDiagram
 - Loopback only. No external calls. See TECH_SPEC section 8.
 - The helper is zero trust: it reads the system, the media player and the system audio (as numbers
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
-  the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Every
-  `/api/media` and `/api/audio` request passes the path, Host, method, query,
-  `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are rate
-  limited, and no CORS header is ever sent. No request input reaches a command line.
+  the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
+  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/notify`) pass the path, Host, method,
+  query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are
+  rate limited, and no CORS header is ever sent. HomeBase's `POST /homebase/notify` is the one other
+  kind of request: it is not from the page, so it has its own ordered checks (path, Host, method,
+  query, token, no `Origin` or `Sec-Fetch-Site`, JSON type, bounded length, rate limit, bounded read,
+  timestamp, HMAC signature, then the envelope) and is the only route that takes a body (at most 64
+  KiB, signed). No request input reaches a command line.
 
 ### Package boundaries
 
@@ -152,6 +180,7 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | System helper | [features/system-helper.md](features/system-helper.md) | Built |
 | Music bubble | [features/music-bubble.md](features/music-bubble.md) | Built |
 | Sound | [features/sound.md](features/sound.md) | Built |
+| Notifications | [features/notifications.md](features/notifications.md) | Built |
 | Input | [features/input.md](features/input.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |

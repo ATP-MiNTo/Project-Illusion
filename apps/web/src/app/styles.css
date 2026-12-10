@@ -16,6 +16,8 @@
   --s-dark: #575757;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur: 320ms;
+  --notice-alert: #ff6b6b;
+  --notice-ok: #4ade80;
 }
 
 * {
@@ -1003,6 +1005,125 @@ button {
 .bubble-btn svg {
   width: 20px;
   height: 20px;
+}
+
+/* Screen-reader only: the notice announcement, never visible */
+.notice-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Notice toast: a pill like the music bubble, top right, one at a time */
+.notice {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 40px));
+  min-height: 44px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 22px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.4s ease;
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice.is-fading {
+  opacity: 0;
+}
+
+.notice[data-type='ci.failed'] {
+  border-left-color: var(--notice-alert);
+}
+
+.notice[data-type='pr.merged'] {
+  border-left-color: var(--notice-ok);
+}
+
+/* Out of the way of a music bubble in the top right corner. */
+body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
+  top: 68px;
+}
+
+.notice-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.notice-text {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.notice-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.notice-body {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 0.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.notice-body[hidden] {
+  display: none;
+}
+
+.notice-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.notice-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.notice-close svg {
+  width: 18px;
+  height: 18px;
 }
 
 .segmented-wrap {
