@@ -5,6 +5,7 @@ import { loadSettings, saveSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
 import { MediaController } from '../media/media-controller.ts';
 import { MediaPoller } from '../media/media-poller.ts';
+import { SoundController } from '../sound/sound-controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
 import type { AppState } from '../store/state.ts';
@@ -255,6 +256,13 @@ export function startApp(root: HTMLElement): void {
     { immediate: true },
   );
   store.subscribe(
+    (s) => s.soundFrequency,
+    (on) => {
+      input.setBeatsEnabled(on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
     (s) => s.keyboardReactions,
     (on) => {
       input.setKeyboardEnabled(on);
@@ -284,7 +292,8 @@ export function startApp(root: HTMLElement): void {
 
   // Loop, quality and the background services.
   const quality = new QualityController(store, viewport, stage);
-  const loop = new FrameLoop(store, viewport, stage, placement, input, {
+  const sound = new SoundController(store);
+  const loop = new FrameLoop(store, viewport, stage, placement, input, sound, {
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
@@ -339,6 +348,7 @@ export function startApp(root: HTMLElement): void {
     { immediate: true },
   );
   mediaPoller.start();
+  sound.start();
 
   new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
   const bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);

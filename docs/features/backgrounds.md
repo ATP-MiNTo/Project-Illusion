@@ -38,6 +38,13 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 | Reference ring radius | 45.7/632 of the window's shorter side |
 | Smallest ring | None inside 4 px radius |
 
+Sound (0.7.0, see [sound.md](sound.md)): each registry entry has a `sound` mode in its options and a
+`beat` in its entry. `sound: 'time'` (tunnel, moire, cafe, Zollner, Fraser) advances the pattern
+clock by `dt x (1 + 0.75 x sound)`. `sound: 'shader'` reads `uSound`: grid wobble x(1 + 0.8 x
+sound), waves heights x(1 + 0.6 x sound), scintillating discs `+ 0.35 x sound` brightness. `beat` is
+`bass` for all but the scintillating grid (`treble`). `BackgroundFrame.sound` is the smoothed
+loudness, 0 while Sound level is off; the background eases it again (about 0.5 s) so nothing jumps.
+
 ## Code map
 
 - [registry.ts](../../apps/web/src/backgrounds/registry.ts): the list, periods and each background's
@@ -160,6 +167,12 @@ presses do not brighten it.
 Backgrounds read `InputSource` only, and an ESLint rule bans DOM event listeners in this folder.
 Everything the update touches is allocated once.
 
+Sound: a background at speed 0 is not updated, so it ignores sound level and beats. Beats come in
+through `InputSource.pushBeat` and use the same reaction stack as key presses: the cap of 8 running
+instances and the scintillating grid's 0.7 s real-time gap still apply, and the beat detector allows
+at most 2 beats a second. The `time` mode still wraps the clock at the period, so the loop stays
+seamless. The sound adds no allocation per frame.
+
 ## Tests
 
 Planned: unit tests that `fxSetup` indices are whole numbers that change only at pattern edges (by
@@ -175,6 +188,10 @@ speed 0 drops presses instead of replaying them, and the phase offset stays insi
 flash and frame cost checks (frame time with 8 running effects against idle, on every background);
 owner approves the Fraser spiral and cafe wall by eye. Tests are not written yet (deferred by the
 owner).
+
+Planned (sound): the time multiplier (1 at silence, 1.75 at full loudness, still wrapped), `uSound`
+set only for `shader` backgrounds, no reaction at speed 0, a beat starts the reaction and the
+scintillating grid reacts to treble only. Not written yet.
 
 ## Known gaps and decisions
 

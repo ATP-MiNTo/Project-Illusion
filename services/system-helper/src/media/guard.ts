@@ -3,6 +3,8 @@ import { isMediaAction } from './types.ts';
 import type { MediaAction } from './types.ts';
 
 export const MEDIA_PATH = '/api/media';
+export const AUDIO_PATH = '/api/audio';
+export const AUDIO_STREAM_PATH = '/api/audio/stream';
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -14,7 +16,11 @@ export interface GuardInput {
   readonly port: number | undefined;
 }
 
-export type Route = { readonly kind: 'state' } | { readonly kind: 'action'; action: MediaAction };
+export type Route =
+  | { readonly kind: 'state' }
+  | { readonly kind: 'action'; action: MediaAction }
+  | { readonly kind: 'audio' }
+  | { readonly kind: 'audio-stream' };
 
 export type Verdict =
   | { readonly ok: true; readonly route: Route }
@@ -29,20 +35,27 @@ export function isMediaPath(url: string | undefined): boolean {
   return path === MEDIA_PATH || path.startsWith(`${MEDIA_PATH}/`);
 }
 
+/** True when the request is for a path under `/api/audio`, whatever else is wrong with it. */
+export function isAudioPath(url: string | undefined): boolean {
+  const path = (url ?? '').split('?')[0] ?? '';
+  return path === AUDIO_PATH || path.startsWith(`${AUDIO_PATH}/`);
+}
+
 function single(value: string | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
 /**
- * Zero-trust checks for every media request, in a fixed order, failing closed:
+ * Zero-trust checks for every media and audio request, in a fixed order, failing closed:
  * path, Host, method, query, client header, Origin, Sec-Fetch-Site, body.
+ * The audio paths are read-only GETs and get exactly the checks of the media state GET.
  */
-export function checkMediaRequest(req: GuardInput): Verdict {
+export function checkRequest(req: GuardInput): Verdict {
   const url = req.url ?? '';
   const queryAt = url.indexOf('?');
   const path = queryAt === -1 ? url : url.slice(0, queryAt);
 
-  // 1. Path: exactly the state path or one allow-listed action.
+  // 1. Path: exactly one of the allow-listed paths.
   let route: Route;
   if (path === MEDIA_PATH) {
     route = { kind: 'state' };
@@ -50,9 +63,14 @@ export function checkMediaRequest(req: GuardInput): Verdict {
     const name = path.slice(MEDIA_PATH.length + 1);
     if (!isMediaAction(name)) return deny(404);
     route = { kind: 'action', action: name };
+  } else if (path === AUDIO_PATH) {
+    route = { kind: 'audio' };
+  } else if (path === AUDIO_STREAM_PATH) {
+    route = { kind: 'audio-stream' };
   } else {
     return deny(404);
   }
+  const readOnly = route.kind !== 'action';
 
   // 2. Host: this machine's loopback name with the served port. One Host header only.
   const hostCount = req.rawHeaders
@@ -60,8 +78,8 @@ export function checkMediaRequest(req: GuardInput): Verdict {
     : 1;
   if (hostCount !== 1 || !isAllowedHost(single(req.headers.host), req.port)) return deny(403);
 
-  // 3. Method: GET for the state, POST for an action. OPTIONS is refused like the rest.
-  const wanted = route.kind === 'state' ? 'GET' : 'POST';
+  // 3. Method: GET for a read, POST for an action. OPTIONS is refused like the rest.
+  const wanted = readOnly ? 'GET' : 'POST';
   if (req.method !== wanted) return deny(405, wanted);
 
   // 4. No query string.
@@ -73,7 +91,7 @@ export function checkMediaRequest(req: GuardInput): Verdict {
   // 6. Origin: this page only. A POST must carry one.
   const origin = req.headers.origin;
   if (origin === undefined) {
-    if (route.kind === 'action') return deny(403);
+    if (!readOnly) return deny(403);
   } else {
     const port = req.port;
     if (port === undefined) return deny(403);
@@ -89,7 +107,7 @@ export function checkMediaRequest(req: GuardInput): Verdict {
   const site = req.headers['sec-fetch-site'];
   if (site !== undefined) {
     const value = single(site);
-    if (value !== 'same-origin' && !(route.kind === 'state' && value === 'none')) {
+    if (value !== 'same-origin' && !(readOnly && value === 'none')) {
       return deny(403);
     }
   }

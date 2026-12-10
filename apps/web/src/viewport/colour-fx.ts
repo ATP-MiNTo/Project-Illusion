@@ -9,9 +9,17 @@ export const BREATHE_SPEED_CAP = 4;
 export const RAINBOW_SECONDS = 60;
 /** The hue never moves faster than this many degrees a second. */
 export const HUE_RATE_CAP = 60;
+/** Most the Sound hue shift moves from the base colour, in degrees either way. */
+export const SOUND_HUE_RANGE = 40;
+/** Strength Sound pulse starts from at silence; it rises to 1 at full loudness. */
+export const LEVEL_STRENGTH_MIN = 0.45;
 /** How fast a change of mode eases in, per second. */
 const EASE_RATE = 8;
 const SETTLED = 0.002;
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
 
 /** One Breathe clock step at `speed`, capped at 4x. */
 function advanceBreathe(clock: number, dt: number, speed: number): number {
@@ -38,6 +46,18 @@ export interface ColourSettings {
   /** Effective colour speed of each layer: 0 while held. */
   speedObject: number;
   speedBackground: number;
+  /** The per-layer sound switches: Sound pulse follows loudness, Sound hue follows bass and treble. */
+  soundPulseObject: boolean;
+  soundHueObject: boolean;
+  soundPulseBackground: boolean;
+  soundHueBackground: boolean;
+  /** True while fresh audio numbers arrive and the layer's colour is not held. */
+  listeningObject: boolean;
+  listeningBackground: boolean;
+  /** Smoothed loudness, bass and treble, 0 to 1. */
+  level: number;
+  bass: number;
+  treble: number;
 }
 
 interface Uniform {
@@ -45,11 +65,12 @@ interface Uniform {
 }
 
 /**
- * The colour animation. Its six uniforms are shared by reference with every shader that reads
+ * The colour animation. Its eight uniforms are shared by reference with every shader that reads
  * them, so a frame changes a few numbers and nothing else: no theme change, no allocation.
- * Each layer has its own `strength` multiplier (Breathe moves it) and its own rainbow value (how
- * much of the turn of the colour wheel, `hue`, the layer takes). The panel never reads these:
- * only the scenes move. Thumbnails use an instance that never steps, so they keep the base colour.
+ * Each layer has its own `strength` multiplier (Breathe and Sound pulse move it), its own rainbow
+ * value (how much of the turn of the colour wheel, `hue`, the layer takes) and its own sound hue
+ * (the Sound hue shift, which the rainbow overrides). The panel never reads these: only the
+ * scenes move. Thumbnails use an instance that never steps, so they keep the base colour.
  */
 export class ColourFx {
   readonly strengthObject: Uniform = { value: 1 };
@@ -58,6 +79,9 @@ export class ColourFx {
   readonly hueBackground: Uniform = { value: 0 };
   readonly rainbowObject: Uniform = { value: 0 };
   readonly rainbowBackground: Uniform = { value: 0 };
+  /** Sound hue shift of each layer, in turns. */
+  readonly soundHueObject: Uniform = { value: 0 };
+  readonly soundHueBackground: Uniform = { value: 0 };
   private breatheClockObject = 0;
   private breatheClockBackground = 0;
   private hueClockObject = 0;
@@ -69,10 +93,17 @@ export class ColourFx {
     return this.wasSettling;
   }
 
-  /** Whether the colour moves now, so the frame loop must not idle. */
+  /**
+   * Whether the colour moves now, so the frame loop must not idle. A sound switch keeps it awake
+   * only while fresh audio arrives; when the audio stops the values ease back and it sleeps.
+   */
   animating(c: ColourSettings): boolean {
-    const object = c.speedObject > 0 && (c.breatheObject || c.rainbowObject);
-    const background = c.speedBackground > 0 && (c.breatheBackground || c.rainbowBackground);
+    const object =
+      (c.speedObject > 0 && (c.breatheObject || c.rainbowObject)) ||
+      (c.listeningObject && (c.soundPulseObject || c.soundHueObject));
+    const background =
+      (c.speedBackground > 0 && (c.breatheBackground || c.rainbowBackground)) ||
+      (c.listeningBackground && (c.soundPulseBackground || c.soundHueBackground));
     return object || background || this.wasSettling;
   }
 
@@ -86,6 +117,8 @@ export class ColourFx {
     this.strengthBackground.value = 1;
     this.hueObject.value = 0;
     this.hueBackground.value = 0;
+    this.soundHueObject.value = 0;
+    this.soundHueBackground.value = 0;
     this.rainbowObject.value = c.rainbowObject ? 1 : 0;
     this.rainbowBackground.value = c.rainbowBackground ? 1 : 0;
     this.wasSettling = false;
@@ -108,26 +141,55 @@ export class ColourFx {
       this.hueClockBackground = advanceHue(this.hueClockBackground, dt, c.speedBackground);
     }
     const follow = 1 - Math.exp(-dt * EASE_RATE);
-    const so = this.ease(
-      this.strengthObject,
-      c.breatheObject ? breathing(this.breatheClockObject) : 1,
+    // Sound colour ignores the colour speed slider: it follows the audio, and only while the
+    // layer's colour is not held. Without it each value eases back to its base.
+    const pulseObject = c.listeningObject && c.soundPulseObject;
+    const hueSoundObject = c.listeningObject && c.soundHueObject;
+    const pulseBackground = c.listeningBackground && c.soundPulseBackground;
+    const hueSoundBackground = c.listeningBackground && c.soundHueBackground;
+    const loud = LEVEL_STRENGTH_MIN + (1 - LEVEL_STRENGTH_MIN) * clamp(c.level, 0, 1);
+    const shift = (clamp(c.treble - c.bass, -1, 1) * SOUND_HUE_RANGE) / 360;
+    const slewLimit = (HUE_RATE_CAP / 360) * dt;
+
+    let breatheO = c.breatheObject ? breathing(this.breatheClockObject) : 1;
+    if (pulseObject) breatheO *= loud;
+    let breatheB = c.breatheBackground ? breathing(this.breatheClockBackground) : 1;
+    if (pulseBackground) breatheB *= loud;
+    const so = this.ease(this.strengthObject, breatheO, follow);
+    const sb = this.ease(this.strengthBackground, breatheB, follow);
+    // Bass pulls the hue warmer (down the wheel), treble cooler (up it).
+    const ho = this.slew(this.soundHueObject, hueSoundObject ? shift : 0, follow, slewLimit);
+    const hb = this.slew(
+      this.soundHueBackground,
+      hueSoundBackground ? shift : 0,
       follow,
-    );
-    const sb = this.ease(
-      this.strengthBackground,
-      c.breatheBackground ? breathing(this.breatheClockBackground) : 1,
-      follow,
+      slewLimit,
     );
     const ro = this.ease(this.rainbowObject, c.rainbowObject ? 1 : 0, follow);
     const rb = this.ease(this.rainbowBackground, c.rainbowBackground ? 1 : 0, follow);
     this.hueObject.value = this.hueClockObject;
     this.hueBackground.value = this.hueClockBackground;
-    // A breathing strength always trails its target a little; it does not count as settling.
+    // A breathing or sound-driven value always trails its target a little; it does not count as
+    // settling, because the loop already stays awake for it. Once the sound stops it does count,
+    // and the loop sleeps when the value is back at its base.
     this.wasSettling =
-      (so && !(c.breatheObject && movingObject)) ||
-      (sb && !(c.breatheBackground && movingBackground)) ||
+      (so && !((c.breatheObject && movingObject) || pulseObject)) ||
+      (sb && !((c.breatheBackground && movingBackground) || pulseBackground)) ||
+      (ho && !hueSoundObject) ||
+      (hb && !hueSoundBackground) ||
       ro ||
       rb;
+  }
+
+  /** Like `ease`, but never moves more than `limit` in one step. */
+  private slew(u: Uniform, target: number, follow: number, limit: number): boolean {
+    const gap = target - u.value;
+    if (Math.abs(gap) < SETTLED * 0.05) {
+      u.value = target;
+      return false;
+    }
+    u.value += clamp(gap * follow, -limit, limit);
+    return Math.abs(target - u.value) >= SETTLED * 0.05;
   }
 
   /** Moves `u` towards `target`. Returns true while it is still apart. */

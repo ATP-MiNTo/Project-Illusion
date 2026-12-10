@@ -10,13 +10,14 @@ open panel, plus launch scripts.
 ## Data model
 
 `autoHide`, `showBubble`, `bubbleAutoHide`, `bubblePosition`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
-`keyboardReactions`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
-`breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
+`keyboardReactions`, `soundLevel`, `soundFrequency`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
+`breatheBackground`, `rainbowObject`, `rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
 `size`, `hidden` from settings. Whether the panel is open, which page it shows
 (`page`: `shapes` or `motion`, not saved, `shapes` on every load), which layer the colour controls
-edit (`colourLayer`: `object` or `background`, not saved, `object` on every load), and the reduced-motion holds on
+edit (`colourLayer`: `object`, `background` or `both`, not saved, `both` on every load), and the reduced-motion holds on
 each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColourHeld`), are runtime state in
-[state.ts](../../apps/web/src/store/state.ts).
+[state.ts](../../apps/web/src/store/state.ts), as are `soundAvailable`, `soundReason` and
+`soundListening` (see [sound.md](sound.md)).
 
 ## Code map
 
@@ -81,6 +82,18 @@ each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColou
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
    (Node runs `npm_execpath`); only without it on Windows is `pnpm.cmd` used, with fixed arguments.
 
+Sound (0.7.0): page 2 Reactions has "Sound level" and "Sound frequency" switches after Keyboard, and
+a status line under them: "Not available on this system", "Needs System Audio Recording
+permission", "Needs Xcode command line tools", "Paused at Low quality", "Listening", "Starting" or
+"Off". Without audio from the helper the two switches are disabled and greyed. The status "wanted" check
+is `wantsSound` (Sound level, Sound frequency or any of the four colour switches below). The Object
+and Background groups each have "Sound pulse" and "Sound hue" switches right after Breathe and
+Rainbow (accessible names "Sound pulse object colour", "Sound hue object colour", and the same for
+background colour). They are disabled and greyed, with the reason as the title, in the same cases
+as the Reactions sound switches. They do not show the Colour speed slider, which stays tied to
+Breathe and Rainbow. The Object group switches hide with the object. `app.ts` creates
+the `SoundController`, hands it to the frame loop and sets `setBeatsEnabled` from `soundFrequency`.
+
 ## Outside calls
 
 None.
@@ -107,6 +120,9 @@ motion), keyboard use, show and hide, motion sliders including 4x and 8x and the
 stops, note, saved speed kept), rotation button enabled and disabled, direction button labels per
 background and disabled on the warped grid, reaction switches, object position open and closed, reduced
 motion, auto-hide. Tests are not written yet (deferred by the owner).
+
+Planned (sound): the switches disabled with each reason, the status line, the four per-layer
+sound colour switches (disabled and named), the stream opening only while needed. Not written yet.
 
 ## Known gaps and decisions
 

@@ -12,7 +12,7 @@ move the colour away from the base. The panel itself never takes these colours.
 
 Per layer: `objectPreset`, `objectHue`, `objectStrength` and `backgroundPreset`, `backgroundHue`,
 `backgroundStrength`. Animation: `breatheObject`, `breatheBackground`, `rainbowObject`,
-`rainbowBackground`, `objectColourSpeed` and `backgroundColourSpeed` (each one of `SPEEDS`; a legacy `colourSpeed` is the fallback of both). Runtime: `objectColourHeld`, `backgroundColourHeld` and `colourLayer`
+`rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` (the per-layer sound switches, from 0.7.0), `objectColourSpeed` and `backgroundColourSpeed` (each one of `SPEEDS`; a legacy `colourSpeed` is the fallback of both). Runtime: `objectColourHeld`, `backgroundColourHeld` and `colourLayer`
 (`object`, `background` or `both`, which layer the page 1 controls edit; not saved, starts on `both`).
 Saves from before 0.5.0 hold one `preset`, `hue` and `strength`: they become the starting value of
 both layers and are not written again.
@@ -54,12 +54,25 @@ both layers and are not written again.
    second, per layer (`hueObject`, `hueBackground`), used by the layer whose `rainbow` switch is on. Switch changes ease in about a third of
    a second, so nothing jumps. The loop does not idle while the colour moves or eases.
 5. The shaders get the shared uniforms and shift each role colour in HSL, keeping its lightness.
-   Object shaders read `strengthObject`, `hueObject` and `rainbowObject`, background shaders
-   `strengthBackground`, `hueBackground` and `rainbowBackground`. `theme.set` is not called. The Mobius ball repaints when its hue has
+   Object shaders read `strengthObject`, `hueObject`, `rainbowObject` and `soundHueObject`, background
+   shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. The Mobius ball repaints when its hue has
    moved by 0.002 of a turn. Thumbnails use a `ColourFx` that never steps, so they keep the base
    colour.
 6. Reduced motion sets both colour holds and resets the colour to the base colour. Moving a
    layer's Colour speed slider releases only that layer's hold.
+
+7. Sound switches (0.7.0), per layer. The loop fills the colour settings with `listeningObject` and
+   `listeningBackground` (fresh audio numbers and that layer's colour not held; a hidden object does not listen), `level`, `bass` and
+   `treble`. Sound pulse: while listening, the layer's strength target is multiplied by
+   `0.45 + 0.55 x level`; with Breathe also on, the two factors multiply. Sound hue: the target of
+   the layer's `soundHueObject` or `soundHueBackground` uniform (in turns) is
+   `clamp(treble - bass, -1, 1) x 40 degrees`, so bass pulls warmer and treble cooler; it never
+   moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
+   ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
+   layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the
+   object's sound hue too. `animating` counts a layer whose sound switch is on only while its
+   `listening` flag is true, plus the easing back; when the sound stops the values ease to the base,
+   `animating` falls to false and the loop sleeps. The `fxApply` early-out also checks the sound hue.
 
 ## Outside calls
 
@@ -86,6 +99,11 @@ keeps its rainbow track and the Strength slider a fixed grey track. Only the sce
 thumbnails show the real colours. Nothing is allocated per frame and nothing is written to storage
 in the frame loop.
 
+Sound pulse and Sound hue only change hue (at most 40 degrees either way) and saturation, slowly,
+and keep each role's lightness, so nothing flashes and contrast holds. The Colour speed slider
+still shows only while that layer's Breathe or Rainbow is on, not for the sound switches. See
+[sound.md](sound.md).
+
 ## Tests
 
 Planned: unit for derivation across the full hue and strength range, including the Fraser middle tone
@@ -94,6 +112,10 @@ background colour; settings migration from one saved colour to two; the colour c
 Breathe range and period, hue rate cap, frozen at 0, easing ends); Playwright switches the colour
 layer, toggles Breathe, both Rainbows and both Colour speed sliders without console errors, and reads
 the panel accent twice while Rainbow runs. Tests are not written yet (deferred by the owner).
+
+Planned (sound): Sound pulse strength range and its product with Breathe, Sound hue shift range and
+sign, the 60 degrees a second limit, the rest at the base colour without audio, a held layer not
+moving, the Rainbow layer ignoring the sound hue, animating only while listening. Not written yet.
 
 ## Known gaps and decisions
 
@@ -104,6 +126,7 @@ the panel accent twice while Rainbow runs. Tests are not written yet (deferred b
 - Decision: the panel is one fixed neutral grey and never follows the colours (owner feedback on
   0.5.0). Thumbnails keep the base colour of their layer.
 - Decision: the `colourMode` setting is gone, replaced by `breatheObject` and `breatheBackground`.
-  Release 0.7.0 adds sound colour modes, which will be reworked separately.
+  Release 0.7.0 adds sound colour as four per-layer switches (`soundPulseObject`, `soundHueObject`,
+  `soundPulseBackground`, `soundHueBackground`) next to Breathe and Rainbow, not as modes.
 - PLACEHOLDER(owner): background dim amount, one constant `BACKGROUND_DIM` (0.55) in `theme.ts`,
   mixing pattern colours towards the darkest background tone.

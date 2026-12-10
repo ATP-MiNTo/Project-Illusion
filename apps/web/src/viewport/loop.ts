@@ -7,6 +7,7 @@ import {
 } from '../store/state.ts';
 import type { ColourSettings } from './colour-fx.ts';
 import type { InputSource } from '../input/input-source.ts';
+import type { SoundController } from '../sound/sound-controller.ts';
 import type { Placement } from './placement.ts';
 import type { Stage } from './stage.ts';
 import type { Viewport } from './viewport.ts';
@@ -45,6 +46,15 @@ export class FrameLoop {
     rainbowBackground: false,
     speedObject: 0,
     speedBackground: 0,
+    soundPulseObject: false,
+    soundHueObject: false,
+    soundPulseBackground: false,
+    soundHueBackground: false,
+    listeningObject: false,
+    listeningBackground: false,
+    level: 0,
+    bass: 0,
+    treble: 0,
   };
 
   constructor(
@@ -53,6 +63,7 @@ export class FrameLoop {
     private readonly stage: Stage,
     private readonly placement: Placement,
     private readonly input: InputSource,
+    private readonly sound: SoundController,
     private readonly hooks: LoopHooks,
   ) {}
 
@@ -115,6 +126,19 @@ export class FrameLoop {
     c.rainbowBackground = s.rainbowBackground;
     c.speedObject = effectiveObjectColourSpeed(s);
     c.speedBackground = effectiveBackgroundColourSpeed(s);
+    c.soundPulseObject = s.soundPulseObject;
+    c.soundHueObject = s.soundHueObject;
+    c.soundPulseBackground = s.soundPulseBackground;
+    c.soundHueBackground = s.soundHueBackground;
+    // Sound: smoothed numbers for this frame, one step. A held colour (reduced motion) is not
+    // moved by sound either, and a hidden object does not listen, so it never keeps the loop awake.
+    this.sound.step(now, dt);
+    const heard = this.sound.levels;
+    c.listeningObject = heard.fresh && !s.objectColourHeld && !s.hidden;
+    c.listeningBackground = heard.fresh && !s.backgroundColourHeld;
+    c.level = heard.level;
+    c.bass = heard.bass;
+    c.treble = heard.treble;
     const fx = this.stage.fx;
     // The colour has its own clock: it moves while the layers are stopped, and the loop must not
     // idle while it does. The star look counts too while it fades.
@@ -136,6 +160,15 @@ export class FrameLoop {
       this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s.cubeSpin, s.floating);
     }
     if (backgroundSpeed > 0) {
+      // Sound frequency: a beat starts the background's own key reaction in the middle of the
+      // screen. The beat detector allows at most two a second.
+      if (
+        s.soundFrequency &&
+        heard.fresh &&
+        (this.stage.beat === 'bass' ? heard.beat : heard.trebleBeat)
+      ) {
+        this.input.pushBeat(0.3 + Math.random() * 0.4, 0.3 + Math.random() * 0.4);
+      }
       // The pattern clock follows the speed and the direction. Key effects age at no more than 2x,
       // and the flash gap counts real time.
       // A background without direction labels always runs forward, whatever is saved.
@@ -146,6 +179,7 @@ export class FrameLoop {
         dt * Math.min(backgroundSpeed, REACTION_SPEED_CAP),
         dt,
         sign,
+        s.soundLevel && heard.fresh ? heard.level : 0,
         this.input,
       );
     }

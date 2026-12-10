@@ -3,6 +3,7 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Readable, Writable } from 'node:stream';
 import { POWERSHELL } from '../bin-paths.ts';
+import { LineSplitter } from '../line-splitter.ts';
 import { UNAVAILABLE, friendlyAppName, normaliseState } from './types.ts';
 import type { MediaAction, MediaBackend, MediaState } from './types.ts';
 
@@ -28,6 +29,7 @@ const WORDS: Readonly<Record<MediaAction, string>> = {
   restart: 'Restart',
 };
 
+/** Longest media line kept; a longer one is dropped. */
 const MAX_LINE = 8 * 1024;
 const IDLE_MS = 60_000;
 const RESTART_GAP_MS = 30_000;
@@ -35,37 +37,6 @@ const FIRST_STATE_WAIT_MS = 2000;
 const SETTLE_MS = 450;
 
 type Child = ChildProcessByStdio<Writable, Readable, null>;
-
-/** Keeps lines whole across chunks and drops any line longer than the cap. */
-export class LineSplitter {
-  private pending = '';
-  private skipping = false;
-
-  push(chunk: string, onLine: (line: string) => void): void {
-    let rest = chunk;
-    for (;;) {
-      const nl = rest.indexOf('\n');
-      if (nl === -1) {
-        if (!this.skipping) {
-          this.pending += rest;
-          if (this.pending.length > MAX_LINE) {
-            this.pending = '';
-            this.skipping = true;
-          }
-        }
-        return;
-      }
-      const piece = rest.slice(0, nl);
-      rest = rest.slice(nl + 1);
-      if (this.skipping) {
-        this.skipping = false;
-      } else if (this.pending.length + piece.length <= MAX_LINE) {
-        onLine(this.pending + piece);
-      }
-      this.pending = '';
-    }
-  }
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -143,7 +114,7 @@ export class WindowsMedia implements MediaBackend {
     }
     this.child = child;
     child.stdout.setEncoding('utf8');
-    const lines = new LineSplitter();
+    const lines = new LineSplitter(MAX_LINE);
     child.stdout.on('data', (chunk: string) => {
       lines.push(chunk, (line) => {
         try {

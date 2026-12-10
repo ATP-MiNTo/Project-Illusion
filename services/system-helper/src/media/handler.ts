@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { send } from '../handler.ts';
-import { ActionLimiter, checkMediaRequest, isMediaPath } from './guard.ts';
+import { ActionLimiter, checkRequest, isMediaPath } from './guard.ts';
 import { UNAVAILABLE, toMediaBody } from './types.ts';
 import type { MediaBackend } from './types.ts';
 
@@ -16,7 +16,7 @@ export function createMediaHandler(backend: MediaBackend, now: () => number = Da
       next();
       return;
     }
-    const verdict = checkMediaRequest({
+    const verdict = checkRequest({
       method: req.method,
       url: req.url,
       headers: req.headers,
@@ -34,6 +34,10 @@ export function createMediaHandler(backend: MediaBackend, now: () => number = Da
       return;
     }
     const route = verdict.route;
+    if (route.kind === 'audio' || route.kind === 'audio-stream') {
+      send(res, 404, '{"error":"not found"}');
+      return;
+    }
     if (route.kind === 'state') {
       backend.read().then(
         (state) => {

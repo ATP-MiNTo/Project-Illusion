@@ -34,9 +34,9 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 ## 3. Repository layout
 
 ```
-apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,persistence,test}
+apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,persistence,test}
 packages/{schema,geometry,quality,colour}     scope @pi/*
-services/system-helper/{src,src/media,scripts}
+services/system-helper/{src,src/media,src/audio,scripts}
 e2e/
 scripts/
 docs/
@@ -74,6 +74,8 @@ previews live without a storage write.
 | `colourSpeed` | one of `SPEEDS` | 1 |
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
+| `soundLevel`, `soundFrequency` | boolean | false |
+| `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
 | `hidden`, `autoHide` | boolean | false |
 | `showBubble` | boolean | true |
 | `bubbleAutoHide` | boolean | false |
@@ -212,15 +214,17 @@ them while Low holds, and show a note when the saved speed is above 2.
 
 - Listen on `127.0.0.1` only.
 - The helper is the one place where the page can act on the computer, so it is zero trust. It can
-  read the system (`GET /api/system`), read the media player and send it six commands. It can do
-  nothing else, and no input from a request ever reaches a command line.
+  read the system (`GET /api/system`), read the media player and send it six commands, and meter
+  the system audio as three numbers. It can do nothing else, and no input from a request ever
+  reaches a command line.
 - `GET /api/system` accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the
   served port, takes no input and sends no CORS headers.
-- Every `/api/media` request passes these checks in this order and fails closed:
+- Every `/api/media` and `/api/audio` request passes these checks in this order and fails closed:
   1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
-     `toggle`, `next`, `previous`, `restart`); anything else under `/api/media` is 404.
+     `toggle`, `next`, `previous`, `restart`), or `/api/audio` or `/api/audio/stream`; anything
+     else under `/api/media` or `/api/audio` is 404.
   2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
-  3. Method: `GET` for the state, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
+  3. Method: `GET` for the state and for both audio paths, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
      so a CORS preflight fails.
   4. No query string; else 400.
   5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header
@@ -232,6 +236,20 @@ them while Low holds, and show a note when the saved speed is above 2.
   8. No body: a `Content-Length` above 0 or any `Transfer-Encoding` is 400.
 - Commands are rate limited: one in flight and at most 5 a second; extras get 429. A request that
   fails any check never starts the Windows child process and never runs a command.
+- Audio: the capture child is the second long-lived child (the first is the Windows media child).
+  It runs only while one `GET /api/audio/stream` is open, one stream at a time (a new valid stream
+  ends the previous one), and is stopped (stdin closed, then killed) within 2 s after the last
+  stream closes, when the server closes and when the process exits. It restarts at most once every
+  30 s after a crash. Its stdin accepts no commands. Each output line is capped at 256 characters
+  and validated (finite numbers, clamped to 0 to 1) before it is forwarded; at most about 50 lines
+  a second are forwarded; a full socket drops frames and never queues them. The stream ends when
+  the request closes. Audio values are never logged. Windows compiles the shipped inline C# of
+  `audio.ps1` in memory with the .NET compiler of Windows. macOS compiles the shipped
+  `audio-tap.swift` with `/usr/bin/swiftc -O` (fixed arguments, 120 s timeout) into
+  `.start-cache/audio-tap/<first 16 hex of the SHA-256 of the source>/`, a folder of mode 0700 that
+  holds the copy that was compiled. The binary is run only from the folder of the current source
+  hash, only when the folder and binary belong to this user, are not links and are not group or
+  world writable. No prebuilt binary, third-party code or download exists.
 - The helper never sends any `Access-Control-*` header, so no other origin can read a response.
 - No shell: `execFile` (macOS) or `spawn` with `shell: false` (Windows), fixed arguments and a
   timeout. The only text written to the Windows child is one of six fixed words, and the macOS
@@ -314,6 +332,40 @@ Max gating), never overlapping, and not while hidden. The interval is the saved 
 also in manual modes, where the slider is hidden. Where the browser Battery Status API exists,
 use its events too, so unplugging applies at once.
 
+### Audio
+
+`GET /api/audio` returns exactly `{ "available": boolean, "reason": "unsupported" | "needs-permission" | "needs-swiftc" | null }`.
+`GET /api/audio/stream` answers `200 application/x-ndjson` with `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` and `X-Accel-Buffering: no`, and sends one line about 30 times a
+second until the request closes:
+
+```json
+{"l":0.420,"b":0.310,"t":0.100}
+```
+
+`l` is loudness (a soft log curve over -60 dB to 0 dB), `b` bass (20 to 250 Hz) and `t` treble
+(4 to 12 kHz), each 0 to 1 with a slow-decaying peak as automatic gain for `b` and `t`. Where audio
+cannot be captured the stream ends at once with no line.
+
+| | macOS | Windows | Other |
+|---|---|---|---|
+| Needs | macOS 14.2 or later (Darwin 23.2), Xcode command line tools (`xcode-select -p`), System Audio Recording permission (asked once) | Windows with the default playback device; nothing to install | none |
+| Capture | `audio-tap.swift`, a Core Audio process tap: stereo global tap, private aggregate device, an IOProc that reads float samples | `audio.ps1`: inline C#, WASAPI shared-mode loopback of the default render device by COM interop, float32 or int16 | `available: false`, `unsupported` |
+| Analysis | Two biquad band filters per band (cheaper than an FFT): bass 20 Hz high-pass then 4th-order 250 Hz low-pass, treble 4th-order 4 kHz high-pass then 12 kHz low-pass, RMS every 33 ms | Same | none |
+| Reasons | `unsupported` (older macOS), `needs-swiftc` (no tools or the compile failed), `needs-permission` (the tap could not be created) | `unsupported` (loopback not possible) | `unsupported` |
+
+A program that cannot capture prints `{"available":false}` (macOS adds a reason) once and idles
+until stdin closes; the helper then reports the reason for 30 s and ends the stream.
+
+The page (`apps/web/src/sound`) asks `GET /api/audio` once at start-up, then keeps one stream with
+`fetch` and a stream reader (an `EventSource` cannot send the client header), with
+`X-Illusion-Client: 1`, `credentials: 'omit'` and `cache: 'no-store'`. The stream runs only while
+Sound level, Sound frequency or any of the four per-layer Sound pulse and Sound hue switches is on, the tab is visible,
+the helper reports available and the governor level in use is not Low; otherwise the fetch is
+aborted. It retries after 2, 4, 8 s up to 30 s. Lines are capped at 256 characters and validated.
+One preallocated `SoundLevels` object is refilled every frame (attack 40 ms, release 250 ms; a beat
+is a bass onset over its running mean, with a 0.5 s pause, so at most 2 a second).
+
 ## 10. Front end
 
 - Plain DOM and CSS. A small store with subscribe and selectors.
@@ -333,6 +385,18 @@ use its events too, so unplugging applies at once.
 - `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
   With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
   pending ones are cleared. Backgrounds are unchanged.
+- Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
+  is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
+  Zollner, Fraser) advances the pattern clock by `dt x (1 + 0.75 x sound)`, still wrapped at the
+  period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
+  `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
+  `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
+  reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,
+  `soundHueObject` and `soundHueBackground` (turns), added in `fxApply` for layers without a
+  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.45 + 0.55 x level` and
+  Sound hue slews `soundHue` towards `clamp(treble - bass) x 40` degrees (at most 60 degrees a
+  second), both only while sound is fresh and that layer's colour is not held; otherwise they ease
+  back to the base, and the loop sleeps once settled.
 - Reduced motion: the object, the background and the colour run at an effective speed of 0 for the
   session, and their sliders show 0; the colour starts at the base colour. Moving a slider releases
   that layer, and its new value saves on release. Until then the saved speed is kept.
@@ -377,7 +441,15 @@ use its events too, so unplugging applies at once.
   `Access-Control-*` header on any answer, the rate limit (one in flight, 5 a second), text
   cleaning and the 200 character cap, the output line splitter with its 8 KiB cap, field-by-field
   validation of the child's lines, the process lifetime (lazy start, 60 s idle stop, restart gap),
-  the Previous, Next and play logic, and the bubble settings fallback.
+  the Previous, Next and play logic, and the bubble settings fallback. Audio: the same request
+  checks for `/api/audio` and `/api/audio/stream` (including an unknown sub-path and `Allow`),
+  no `Access-Control-*` header, the line parser (NaN, huge numbers, long lines, extra fields),
+  the stream limit (a second stream ends the first), backpressure (frames dropped, never queued),
+  the child lifetime with a fake child (start on open, stop within 2 s after the last close and on
+  server close, restart gap, nothing started by a rejected request), the macOS hash folder and
+  ownership checks, the analyser (attack, release, freshness), the beat detector (at most 2 a
+  second), Low quality and a hidden tab pausing the stream, the 2, 4, 8 to 30 s backoff, and the
+  settings fallback for `soundLevel`, `soundFrequency` and the four per-layer sound switches.
 - Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
   background, reaction switches, Spin shown only for the cube and the Rotation button following it,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
@@ -389,12 +461,17 @@ use its events too, so unplugging applies at once.
   unreachable, the Music group and the bubble with a fake media helper (hidden when unavailable
   or idle, title and artist, play and pause label, the three buttons call the right endpoints,
   Previous restart then previous, Next while paused plays, position setting, auto-hide, collapsed
-  controls while Show is off, no key reaction from the bubble buttons).
+  controls while Show is off, no key reaction from the bubble buttons), and the sound switches
+  with a fake audio helper (disabled with each reason, status line, the stream opens only while
+  needed and aborts at Low, beats start the reaction, the per-layer Sound pulse and Sound hue
+  colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
 - Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, the media bubble with Spotify and Music on macOS and with Spotify, the Windows media
-  player and a browser tab on Windows (including the macOS Automation prompt), 8 hour run, flash check.
+  player and a browser tab on Windows (including the macOS Automation prompt), sound on both
+  systems (the Windows loopback, the macOS compile and the System Audio Recording prompt, the helper
+  child ending when the stream closes), 8 hour run, flash check.
 
 ## 12. CI
 
@@ -427,4 +504,4 @@ See [PRD.md section 8](PRD.md#8-milestones).
 
 ## 16. Later
 
-Sound, more objects and backgrounds, more input sources.
+Sound effects, more objects and backgrounds, more input sources.

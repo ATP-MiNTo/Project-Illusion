@@ -45,7 +45,13 @@ export class Thumbnails {
   private readonly image = new ImageData(this.pixels, THUMB_WIDTH, THUMB_HEIGHT);
   private readonly input = new NullInput();
   private readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
-  private readonly backgroundFrame: BackgroundFrame = { dt: 0, dtReact: 0, dtReal: 0, sign: 1 };
+  private readonly backgroundFrame: BackgroundFrame = {
+    dt: 0,
+    dtReact: 0,
+    dtReal: 0,
+    sign: 1,
+    sound: 0,
+  };
   private readonly cache = new Map<string, string>();
   private flatten: { source: HTMLCanvasElement; target: HTMLCanvasElement } | null = null;
   private preview: Preview | null = null;

@@ -40,6 +40,10 @@ label.
    return to the tab reads at once only when a full interval has passed since the last reading
    finished, otherwise it waits the rest. A Battery Status API event asks for a reading through the same chain.
 
+6. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
+   is aborted and the helper stops capturing; the status line says "Paused at Low quality". It
+   resumes when the level leaves Low. See [sound.md](sound.md).
+
 ## Outside calls
 
 `GET /api/system` once per interval.

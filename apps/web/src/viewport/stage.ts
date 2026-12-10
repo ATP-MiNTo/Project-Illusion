@@ -1,6 +1,6 @@
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
-import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
+import type { BackgroundFrame, BackgroundInstance, SoundBeat } from '../backgrounds/types.ts';
 import type { InputSource } from '../input/input-source.ts';
 import { findObject } from '../objects/registry.ts';
 import { ShadowBaker } from '../objects/shadow.ts';
@@ -33,13 +33,21 @@ export class Stage {
   readonly plainGravity = new GravityField();
   private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
-  private readonly backgroundFrame: BackgroundFrame = { dt: 0, dtReact: 0, dtReal: 0, sign: 1 };
+  private readonly backgroundFrame: BackgroundFrame = {
+    dt: 0,
+    dtReact: 0,
+    dtReal: 0,
+    sign: 1,
+    sound: 0,
+  };
   object: ObjectInstance | null = null;
   private entry: ObjectEntry | null = null;
   background: BackgroundInstance | null = null;
   objectId: ObjectId | null = null;
   backgroundId: BackgroundId | null = null;
   private hasBackgroundDirection = false;
+  /** The sound peak that fires the live background's key reaction. */
+  beat: SoundBeat = 'bass';
   private detail = 2;
 
   constructor(
@@ -94,6 +102,7 @@ export class Stage {
       fx: this.fx,
       gravity: this.gravity,
     });
+    this.beat = entry.beat;
     this.backgroundId = id;
     this.background.setDetail(this.detail);
     this.syncBackgroundSize();
@@ -150,12 +159,16 @@ export class Stage {
     this.object?.update(dt, f);
   }
 
-  /** `dt` is signed by direction, `dtReact` is capped at 2x, `dtReal` is unscaled, `sign` is the direction. */
+  /**
+   * `dt` is signed by direction, `dtReact` is capped at 2x, `dtReal` is unscaled, `sign` is the
+   * direction and `sound` is the smoothed loudness the background may react to (0 when off).
+   */
   updateBackground(
     dt: number,
     dtReact: number,
     dtReal: number,
     sign: number,
+    sound: number,
     input: InputSource,
   ): void {
     const f = this.backgroundFrame;
@@ -163,6 +176,7 @@ export class Stage {
     f.dtReact = dtReact;
     f.dtReal = dtReal;
     f.sign = sign;
+    f.sound = sound;
     this.background?.update(f, input);
   }
 

@@ -26,6 +26,8 @@ export interface BackgroundFrame {
   dtReal: number;
   /** 1 forward, -1 reversed. Phase-driven key effects (speed burst, spin kick) follow it. */
   sign: number;
+  /** Smoothed loudness, 0 to 1. Always 0 while Sound level is off. */
+  sound: number;
 }
 
 /** A full-screen illusion. Reads `InputSource`, never DOM events. */
@@ -43,9 +45,14 @@ export interface BackgroundInstance {
   dispose(): void;
 }
 
+/** Which sound peak starts a background's key reaction: a bass beat, or a treble peak. */
+export type SoundBeat = 'bass' | 'treble';
+
 export interface BackgroundEntry {
   readonly id: BackgroundId;
   readonly label: string;
+  /** The sound peak that fires this background's key reaction when Sound frequency is on. */
+  readonly beat: SoundBeat;
   /** What the direction button says for each saved direction. Absent: no direction. */
   readonly direction?: { readonly forward: string; readonly reverse: string };
   create(env: BackgroundEnv): BackgroundInstance;

@@ -7,6 +7,7 @@ import type { Settings } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
+import { wantsSound } from '../sound/sound-controller.ts';
 import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
 import {
   LOW_SPEED_CAP,
@@ -158,6 +159,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'bubbleAutoHide'
     | 'cursorReactions'
     | 'keyboardReactions'
+    | 'soundLevel'
+    | 'soundFrequency'
+    | 'soundPulseObject'
+    | 'soundHueObject'
+    | 'soundPulseBackground'
+    | 'soundHueBackground'
     | 'cubeSpin'
     | 'floating'
     | 'whiteDwarf'
@@ -437,6 +444,32 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'Rainbow background colour',
   );
 
+  // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
+  const soundPulseObjectRow = createSwitch(
+    'sound-pulse-object',
+    'Sound pulse',
+    'soundPulseObject',
+    'Sound pulse object colour',
+  );
+  const soundHueObjectRow = createSwitch(
+    'sound-hue-object',
+    'Sound hue',
+    'soundHueObject',
+    'Sound hue object colour',
+  );
+  const soundPulseBackgroundRow = createSwitch(
+    'sound-pulse-background',
+    'Sound pulse',
+    'soundPulseBackground',
+    'Sound pulse background colour',
+  );
+  const soundHueBackgroundRow = createSwitch(
+    'sound-hue-background',
+    'Sound hue',
+    'soundHueBackground',
+    'Sound hue background colour',
+  );
+
   const colour = el(
     'div',
     { class: 'group', attrs: { role: 'group', 'aria-label': 'Colour' } },
@@ -545,6 +578,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
   const cursorRow = createSwitch('cursor-reactions', 'Cursor', 'cursorReactions');
   const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
+  const soundLevelRow = createSwitch('sound-level', 'Sound level', 'soundLevel');
+  const soundFrequencyRow = createSwitch('sound-frequency', 'Sound frequency', 'soundFrequency');
+  const soundStatus = el('p', { class: 'note', attrs: { role: 'status' } });
 
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
   const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
@@ -640,6 +676,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     gravityRow.root,
     breatheObjectRow.root,
     rainbowObjectRow.root,
+    soundPulseObjectRow.root,
+    soundHueObjectRow.root,
     objectColourMotion,
   );
   const objectMotionSeparator = el('hr', { class: 'separator' });
@@ -655,10 +693,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       direction,
       breatheBackgroundRow.root,
       rainbowBackgroundRow.root,
+      soundPulseBackgroundRow.root,
+      soundHueBackgroundRow.root,
       backgroundColourMotion,
     ),
     el('hr', { class: 'separator' }),
-    group('Reactions', 'reactions-heading', cursorRow.root, keyboardRow.root),
+    group(
+      'Reactions',
+      'reactions-heading',
+      cursorRow.root,
+      keyboardRow.root,
+      soundLevelRow.root,
+      soundFrequencyRow.root,
+      soundStatus,
+    ),
     el('hr', { class: 'separator' }),
     el(
       'section',
@@ -801,6 +849,44 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           : s.mediaApp
             ? `Playing from ${s.mediaApp}`
             : 'Playing';
+    },
+    { immediate: true },
+  );
+  // The sound switches need audio from the helper. They are disabled, with the reason, without it.
+  const soundRows = [
+    soundLevelRow,
+    soundFrequencyRow,
+    soundPulseObjectRow,
+    soundHueObjectRow,
+    soundPulseBackgroundRow,
+    soundHueBackgroundRow,
+  ];
+  store.subscribe(
+    (s) =>
+      `${String(s.soundAvailable)}|${String(s.soundReason)}|${String(s.soundListening)}|${s.level}|${String(wantsSound(s))}`,
+    () => {
+      const s = store.get();
+      const off = !s.soundAvailable;
+      const reason =
+        s.soundReason === 'needs-permission'
+          ? 'Needs System Audio Recording permission'
+          : s.soundReason === 'needs-swiftc'
+            ? 'Needs Xcode command line tools'
+            : 'Not available on this system';
+      for (const row of soundRows) {
+        row.input.disabled = off;
+        row.root.classList.toggle('is-disabled', off);
+        row.root.title = off ? reason : '';
+      }
+      soundStatus.textContent = off
+        ? reason
+        : !wantsSound(s)
+          ? 'Off'
+          : s.level === 'low'
+            ? 'Paused at Low quality'
+            : s.soundListening
+              ? 'Listening'
+              : 'Starting';
     },
     { immediate: true },
   );

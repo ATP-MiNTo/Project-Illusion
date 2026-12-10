@@ -1,7 +1,7 @@
 /**
  * Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts,
  * which declares the key effect uniforms: `uKey[8]` (x, y, age in reaction seconds with -1 for a free
- * slot, and a per-instance value in w), `uLife` and `uPhase`. A shader skips free slots at once.
+ * slot, and a per-instance value in w), `uLife` and `uPhase`, and `uSound`, the eased loudness. A shader skips free slots at once.
  */
 
 /** Pixels between the rings of the moire sets. */
@@ -56,9 +56,9 @@ void main() {
   float cell = 48.0;
   vec2 q = p;
   // Slow wobble, two cycles per loop.
-  q += vec2(sin(p.y * 0.012 + ph * 2.0), cos(p.x * 0.011 - ph * 2.0)) * 9.0;
+  q += vec2(sin(p.y * 0.012 + ph * 2.0), cos(p.x * 0.011 - ph * 2.0)) * 9.0 * (1.0 + 0.8 * uSound);
   if (uDetail > 1.5) {
-    q += vec2(sin(p.y * 0.031 - ph * 3.0), cos(p.x * 0.027 + ph * 3.0)) * 3.0;
+    q += vec2(sin(p.y * 0.031 - ph * 3.0), cos(p.x * 0.027 + ph * 3.0)) * 3.0 * (1.0 + 0.8 * uSound);
   }
   // The cursor bulges the grid.
   vec2 dm = q - m;
@@ -133,9 +133,11 @@ void main() {
   vec2 m = uPointer * R;
   float ph = uTime / uPeriod * TAU;
   float y = p.y;
-  y += 26.0 * sin(p.x * 0.0105 + ph * 2.0);
-  y += 14.0 * sin(p.x * 0.023 - ph * 3.0 + 1.3);
-  if (uDetail > 1.5) y += 6.0 * sin(p.y * 0.02 + p.x * 0.01 + ph * 4.0);
+  // Loud sound makes the waves taller, by up to 60 percent.
+  float tall = 1.0 + 0.6 * uSound;
+  y += 26.0 * tall * sin(p.x * 0.0105 + ph * 2.0);
+  y += 14.0 * tall * sin(p.x * 0.023 - ph * 3.0 + 1.3);
+  if (uDetail > 1.5) y += 6.0 * tall * sin(p.y * 0.02 + p.x * 0.01 + ph * 4.0);
   // A key sends one stronger crest across the screen. w is +1 for left to right, -1 for the
   // other way.
   float crest = 0.0;
@@ -232,7 +234,7 @@ void main() {
   vec2 dn = nodeScreen - m;
   float near = uPresence * exp(-dot(dn, dn) / (2.0 * 140.0 * 140.0));
   // Light discs on grey bars on a dark field: the dark dots then seem to flicker.
-  vec3 dotCol = uBgLine * (1.25 + near * 0.6);
+  vec3 dotCol = uBgLine * (1.25 + near * 0.6 + 0.35 * uSound);
   // A key lights a small cluster of nearby intersections, one after another. x and y name the
   // middle intersection and w seeds which of its neighbours join and when.
   float glow = 0.0;

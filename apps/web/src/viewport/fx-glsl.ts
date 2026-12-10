@@ -27,15 +27,16 @@ vec3 fxRgb2Hsl(vec3 c) {
 const float FX_RAINBOW_FLOOR = 0.5;
 
 // hueTurns moves the hue (in turns of the wheel), rainbow (0 to 1) says how much of it applies,
-// strengthScale multiplies the saturation. starMix (0 to 1) moves the lightness to starL and
-// scales the saturation by starSat (the white dwarf).
-vec3 fxApply(vec3 c, float hueTurns, float rainbow, float strengthScale, float starMix, float starL, float starSat) {
-  if (rainbow < 0.001 && strengthScale > 0.999 && starMix < 0.001) return c;
+// soundHue is the extra turn the layer's Sound hue switch adds (it yields to the rainbow on a
+// layer that has one), strengthScale multiplies the saturation. starMix (0 to 1) moves the
+// lightness to starL and scales the saturation by starSat (the white dwarf).
+vec3 fxApply(vec3 c, float hueTurns, float rainbow, float soundHue, float strengthScale, float starMix, float starL, float starSat) {
+  if (rainbow < 0.001 && abs(soundHue) < 0.0005 && strengthScale > 0.999 && starMix < 0.001) return c;
   vec3 h = fxRgb2Hsl(c);
   float s = mix(h.y, max(h.y, FX_RAINBOW_FLOOR), rainbow) * strengthScale;
   s *= mix(1.0, starSat, starMix);
   float l = mix(h.z, starL, starMix);
-  float hue = fract(h.x + hueTurns * rainbow);
+  float hue = fract(h.x + hueTurns * rainbow + soundHue * (1.0 - rainbow));
   return fxHsl2Rgb(vec3(hue, clamp(s, 0.0, 1.0), l));
 }
 `;

@@ -18,7 +18,8 @@ illusion background, loops forever, and keeps the screen awake while visible.
 
 ## 3. Non-Goals (v1)
 
-- Sound (see [plans/sound.md](plans/sound.md)).
+- Sound effects played by the app (see [plans/sound.md](plans/sound.md)). Reacting to the sound the
+  computer plays is in scope, see 5.3.
 - Phones and tablets.
 - Hosting, accounts or sync.
 - Capturing keyboard or cursor input from other applications.
@@ -199,6 +200,29 @@ change never jumps: the pattern carries on from where it is, the other way.
 | Zollner lines | Travel | Travel swapped |
 | Fraser spiral | No direction: button disabled | |
 
+Sound reactions (0.7.0): two switches on page 2 under Reactions, both off by default and disabled
+with a reason when the helper cannot capture system audio. They need the helper and use only
+numbers (loudness, bass, treble), never the sound itself.
+
+- Sound level: the background reacts to loudness, smoothly, never flashing.
+- Sound frequency: a bass beat starts the background's own key reaction (the Keyboard column) in
+  the middle of the screen. At most 2 beats a second. The Scintillating grid does not react to bass;
+  its sparkle burst starts on treble peaks instead and keeps its 0.7 s gap.
+
+| Background | Sound level | Sound frequency |
+|---|---|---|
+| Hypnotic tunnel | Rings move faster, up to 1.75x | Bass beat starts the speed burst |
+| Warped grid | Wobble grows by up to 80% | Bass beat ripples from the centre |
+| Moire rings | Second set drifts faster, up to 1.75x | Bass beat shrinks one ring |
+| Op-art waves | Waves grow taller by up to 60% | Bass beat sends a crest |
+| Cafe wall | Rows slide faster, up to 1.75x | Bass beat slides one row |
+| Scintillating grid | Discs brighten slowly | Treble peak starts a sparkle burst |
+| Zollner lines | Hatching travels faster, up to 1.75x | Bass beat flips one band |
+| Fraser spiral | Rings turn faster, up to 1.75x | Bass beat gives the spin kick |
+
+A background whose motion slider is 0 is frozen and ignores sound, like key presses. Sound pauses
+at Low quality and while the tab is hidden. Details: [sound](features/sound.md).
+
 Key effects stack: a new press adds an instance and never resets or restarts a running one, and at
 most 8 run at once per background. A press while all 8 are busy is dropped.
 
@@ -242,13 +266,21 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
   move each layer's colour away from it. Every one keeps each colour's lightness, so contrast holds.
 - Breathe (object and background, default off): eases the layer's strength between 45% and 100% of
   its value along a smooth sine, one cycle in 8 s at 1x. The two layers breathe together, each only
-  if its own switch is on. More modes (sound) may be added later.
+  if its own switch is on.
 - Rainbow (object and background, default off): the hue turns once round the colour wheel in 60 s
   at 1x. On the object it also flows along the shape: along the route of the travelling light
   where the shape has one, otherwise around its centre, and along the Mobius strip. On the
   background each element (ring, band, row, cell or line) takes its own hue, and the pattern moves
   with the time. The Fraser spiral changes its middle tone only; its dashes stay black and white. A
   grey theme is lifted to a mild colour so the rainbow still shows.
+- Sound pulse and Sound hue (object and background, default off; they need the helper's audio and
+  are disabled with the reason without it). Sound pulse makes the layer's strength follow the
+  loudness of the sound the computer plays (45% at silence, 100% at full loudness); with Breathe
+  also on, the two multiply. Sound hue shifts the layer's hue by up to 40 degrees either way,
+  warmer with more bass and cooler with more treble, never faster than 60 degrees a second. A
+  Rainbow layer keeps its own hue and ignores Sound hue. Neither is affected by the Colour speed,
+  and neither shows the Colour speed slider. With no sound (not available, Low quality, tab hidden,
+  reduced motion) the layer eases back to its base colour.
 - Colour speed: one slider for the object and one for the background, each with the same eleven
   steps as the motion sliders, default 1x, shown in its own group only while that layer's Breathe
   or Rainbow is on. Each speed moves only its own layer's Breathe and hue. 0 freezes the colour
@@ -277,7 +309,9 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 - Fullscreen from the icon button in the panel header.
 - Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
   be switched off in the panel (page 2, Reactions). Input must be designed so more sources can be
-  added.
+  added. Sound is such a source: beats arrive through the same queue (section 5.3).
+- Sound capture starts only while a sound option is on, the tab is visible and quality is not Low,
+  and stops within 2 s when none applies.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - The music bubble is described in section 5.8.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
@@ -318,9 +352,13 @@ of the free area and centre positions are centred in it. It can fade after 3 s w
 
 - Local only. No external calls and no data collection.
 - The system helper is reachable only from the same computer and only from this page. It reads
-  CPU, memory, power and the current player's title, artist and position, and its only action is to
-  play, pause, skip or restart the current media player. It can do nothing else. Every media
-  request is checked as in [TECH_SPEC section 8](TECH_SPEC.md#8-security).
+  CPU, memory, power and the current player's title, artist and position, and it measures the
+  loudness, bass and treble of the system audio. Its only actions are to play, pause, skip or
+  restart the current media player. It can do nothing else. The sound is analysed in memory and only
+  three numbers leave the helper, to this page; the sound is never recorded, stored or sent
+  anywhere, and the numbers are never logged. Every media and audio request is checked as in
+  [TECH_SPEC section 8](TECH_SPEC.md#8-security). macOS asks once for System Audio Recording
+  permission.
 
 ### 6.3 Reliability
 
@@ -332,7 +370,8 @@ of the free area and centre positions are centred in it. It can fade after 3 s w
 - The menu works by keyboard.
 - Nothing flashes more than three times per second, including at 2x speed. The one flashing key
   effect keeps a fixed gap in real time between starts, so the rule holds at every speed. The idle
-  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check. Colour
+  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check. Sound beats start at most twice a second, and the Scintillating grid's sparkle keeps its 0.7 s gap
+  in real time. Colour
   animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
   Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
   smooth and under 1 Hz.
@@ -388,5 +427,5 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Resource readings | Local helper, since a web page cannot read them |
 | Media control | Through the same helper, with zero-trust request checks, a fixed list of six actions and no other power (0.6.0) |
 | Frame timing in Auto | Reacts within seconds regardless of the interval |
-| Sound | Not before 1.0 |
+| Sound reactions | The helper meters the system audio (numbers only) for the background and colour reactions (0.7.0); sound effects played by the app stay out |
 | Versioning | Bump on every merge; 1.0.0 only on the owner's word |

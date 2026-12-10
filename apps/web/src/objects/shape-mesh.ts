@@ -32,6 +32,7 @@ uniform float uGlow;
 uniform float uFxStrength;
 uniform float uFxHue;
 uniform float uFxRainbow;
+uniform float uFxSoundHue;
 uniform float uStar;
 varying float vShade;
 varying float vPath;
@@ -46,11 +47,11 @@ void main() {
   float off = uGlow > 0.5 ? vPath * 0.8 : atan(vLocal.y, vLocal.x) / TAU;
   float hue = uFxHue + off;
   vec4 pick = step(abs(vec4(0.0, 1.0, 2.0, 3.0) - vShade), vec4(0.5));
-  vec3 c = fxApply(uShade[idx], hue, uFxRainbow, uFxStrength, uStar, dot(pick, STAR_L), STAR_SAT);
+  vec3 c = fxApply(uShade[idx], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, dot(pick, STAR_L), STAR_SAT);
   float d = abs(fract(vPath - uHead + 0.5) - 0.5);
   float g = smoothstep(0.12, 0.0, d) * uGlow;
   if (g > 0.001) {
-    vec3 hl = fxApply(uHighlight, hue, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+    vec3 hl = fxApply(uHighlight, hue, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
     c = mix(c, hl, g * 0.8);
   }
   gl_FragColor = vec4(c, 1.0);
@@ -126,6 +127,7 @@ export function createShapeMaterial(env: ObjectEnv, glow: boolean): ShapeMateria
       uFxStrength: env.fx.strengthObject,
       uFxHue: env.fx.hueObject,
       uFxRainbow: env.fx.rainbowObject,
+      uFxSoundHue: env.fx.soundHueObject,
       uStar: env.star.face,
     },
     // Transparent only so it sorts with the shadow quad, which is painted first by `renderOrder`.

@@ -64,6 +64,7 @@ uniform vec3 uUp;
 uniform float uFxStrength;
 uniform float uFxHue;
 uniform float uFxRainbow;
+uniform float uFxSoundHue;
 uniform float uStar;
 varying vec3 vNormal;
 varying vec3 vPos;
@@ -72,17 +73,17 @@ void main() {
   vec3 n = normalize(vNormal);
   // The rainbow flows through the box along its own position, so it turns with the box.
   float hue = uFxHue + (vPos.x + 0.8 * vPos.y + vPos.z) * 0.35;
-  vec3 top = fxApply(uShade[0], hue, uFxRainbow, uFxStrength, uStar, 0.97, 0.75);
-  vec3 left = fxApply(uShade[1], hue, uFxRainbow, uFxStrength, uStar, 0.9, 0.75);
-  vec3 right = fxApply(uShade[2], hue, uFxRainbow, uFxStrength, uStar, 0.8, 0.75);
-  vec3 dark = fxApply(uShade[3], hue, uFxRainbow, uFxStrength, uStar, 0.66, 0.75);
+  vec3 top = fxApply(uShade[0], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.97, 0.75);
+  vec3 left = fxApply(uShade[1], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.9, 0.75);
+  vec3 right = fxApply(uShade[2], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.8, 0.75);
+  vec3 dark = fxApply(uShade[3], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.66, 0.75);
   float up = dot(n, uUp);
   vec3 c = mix(left, right, smoothstep(-0.3, 0.3, n.x));
   c = mix(c, top, smoothstep(0.55, 0.85, up));
   c = mix(c, dark, (1.0 - smoothstep(-0.5, 0.1, up)) * 0.8);
   float g = (1.0 - smoothstep(0.0, 0.28, distance(vPos, uHead))) * 0.7;
   if (g > 0.001) {
-    vec3 hl = fxApply(uHighlight, hue, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+    vec3 hl = fxApply(uHighlight, hue, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
     c = mix(c, hl, g);
   }
   gl_FragColor = vec4(c, 1.0);
@@ -137,6 +138,7 @@ export class CubeObject implements ObjectInstance {
         uFxStrength: env.fx.strengthObject,
         uFxHue: env.fx.hueObject,
         uFxRainbow: env.fx.rainbowObject,
+        uFxSoundHue: env.fx.soundHueObject,
         uStar: env.star.face,
       },
     });

@@ -54,6 +54,7 @@ uniform vec3 uShade[4];
 uniform float uFxStrength;
 uniform float uFxHue;
 uniform float uFxRainbow;
+uniform float uFxSoundHue;
 uniform float uStar;
 varying vec3 vNormal;
 varying vec2 vLocal;
@@ -63,10 +64,10 @@ void main() {
   if (n.z < 0.0) n = -n;
   // The rainbow runs once round the strip, along its length.
   float hue = uFxHue + atan(vLocal.y, vLocal.x) / TAU;
-  vec3 top = fxApply(uShade[0], hue, uFxRainbow, uFxStrength, uStar, 0.97, 0.75);
-  vec3 left = fxApply(uShade[1], hue, uFxRainbow, uFxStrength, uStar, 0.9, 0.75);
-  vec3 right = fxApply(uShade[2], hue, uFxRainbow, uFxStrength, uStar, 0.8, 0.75);
-  vec3 dark = fxApply(uShade[3], hue, uFxRainbow, uFxStrength, uStar, 0.66, 0.75);
+  vec3 top = fxApply(uShade[0], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.97, 0.75);
+  vec3 left = fxApply(uShade[1], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.9, 0.75);
+  vec3 right = fxApply(uShade[2], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.8, 0.75);
+  vec3 dark = fxApply(uShade[3], hue, uFxRainbow, uFxSoundHue, uFxStrength, uStar, 0.66, 0.75);
   float k = dot(n, normalize(vec3(-0.45, 0.6, 0.66))) * 0.5 + 0.5;
   vec3 c = mix(left, right, smoothstep(0.3, 0.6, k));
   c = mix(c, top, smoothstep(0.62, 0.92, k));
@@ -135,6 +136,7 @@ export class MobiusObject implements ObjectInstance {
         uFxStrength: env.fx.strengthObject,
         uFxHue: env.fx.hueObject,
         uFxRainbow: env.fx.rainbowObject,
+        uFxSoundHue: env.fx.soundHueObject,
         uStar: env.star.face,
       },
       side: DoubleSide,
@@ -190,7 +192,10 @@ export class MobiusObject implements ObjectInstance {
   /** The ball follows the rainbow. It repaints only when the hue has moved a visible amount. */
   private colourBall(): void {
     const fx = this.env.fx;
-    const hue = (this.baseBallHue + fx.hueObject.value * fx.rainbowObject.value) % 1;
+    const turn =
+      fx.hueObject.value * fx.rainbowObject.value +
+      fx.soundHueObject.value * (1 - fx.rainbowObject.value);
+    const hue = (((this.baseBallHue + turn) % 1) + 1) % 1;
     if (Math.abs(hue - this.ballHue) < 0.002) return;
     this.ballHue = hue;
     this.ballMaterial.color.setHSL(hue, 1, 0.55);

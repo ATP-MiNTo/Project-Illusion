@@ -6,6 +6,36 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- Sound reactions. The helper listens to what the computer is playing and sends the page numbers
+  only (loudness, bass, treble), never the sound. Windows uses WASAPI loopback in a small inline C#
+  program inside `audio.ps1`; macOS 14.2 or later uses a Core Audio process tap in `audio-tap.swift`,
+  compiled locally on first use (needs the Xcode command line tools; macOS asks once for System
+  Audio Recording permission). Other systems report "not available".
+- Helper API: `GET /api/audio` (availability) and `GET /api/audio/stream` (about 30 lines a second).
+  Both pass the same zero-trust checks as the media endpoints. The capture child runs only while the
+  page holds one stream open, one at a time, and stops within 2 s after it closes.
+- Page 2 Reactions: "Sound level" and "Sound frequency" switches (new saved settings `soundLevel` and
+  `soundFrequency`, both off) and a status line. Sound level speeds up or intensifies each
+  background; Sound frequency starts the background's key reaction on a bass beat (at most 2 a
+  second; the scintillating grid sparkles on treble peaks instead).
+- Sound colour as per-layer switches next to Breathe and Rainbow, for the object and for the
+  background (new saved settings `soundPulseObject`, `soundHueObject`, `soundPulseBackground` and
+  `soundHueBackground`, all off). "Sound pulse" makes the layer's strength follow the loudness (and
+  multiplies with Breathe); "Sound hue" shifts its hue up to 40 degrees, bass warmer and treble
+  cooler, at most 60 degrees a second. A Rainbow layer keeps its own hue. They ignore the Colour
+  speed, are disabled without audio, and ease back to the base colour when the sound stops.
+- Sound pauses while quality is at Low, while the tab is hidden and when the helper cannot capture.
+
+### Changed
+
+- CLAUDE.md Security section and the helper repo-map line describe the audio child and the local
+  compile (approved core architecture change). The media request checks are now `checkRequest` and
+  also guard the audio paths.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

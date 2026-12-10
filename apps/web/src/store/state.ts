@@ -8,6 +8,9 @@ export type PanelPage = 'shapes' | 'motion';
 /** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
 export type ColourLayer = 'object' | 'background' | 'both';
 
+/** Why system audio is not available, as the helper reports it. */
+export type SoundReason = 'unsupported' | 'needs-permission' | 'needs-swiftc' | null;
+
 export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 
 /** Settings plus runtime state. Only the settings part is ever saved. */
@@ -41,6 +44,11 @@ export interface AppState extends Settings {
   mediaPosition: number | null;
   mediaDuration: number | null;
   mediaCanSeek: boolean;
+  /** Whether the helper can capture system audio, and why not. */
+  soundAvailable: boolean;
+  soundReason: SoundReason;
+  /** True while the audio stream is open and delivering. */
+  soundListening: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -75,6 +83,9 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     mediaPosition: null,
     mediaDuration: null,
     mediaCanSeek: false,
+    soundAvailable: false,
+    soundReason: null,
+    soundListening: false,
   });
 }
 
@@ -104,6 +115,12 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     backgroundDirection: s.backgroundDirection,
     cursorReactions: s.cursorReactions,
     keyboardReactions: s.keyboardReactions,
+    soundLevel: s.soundLevel,
+    soundFrequency: s.soundFrequency,
+    soundPulseObject: s.soundPulseObject,
+    soundHueObject: s.soundHueObject,
+    soundPulseBackground: s.soundPulseBackground,
+    soundHueBackground: s.soundHueBackground,
     hidden: s.hidden,
     autoHide: s.autoHide,
     showBubble: s.showBubble,

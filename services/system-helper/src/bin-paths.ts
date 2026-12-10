@@ -18,3 +18,5 @@ export const POWERSHELL = path.win32.join(
 
 export const OSASCRIPT = '/usr/bin/osascript';
 export const PGREP = '/usr/bin/pgrep';
+export const SWIFTC = '/usr/bin/swiftc';
+export const XCODE_SELECT = '/usr/bin/xcode-select';

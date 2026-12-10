@@ -67,6 +67,12 @@ export interface Settings {
   backgroundDirection: BackgroundDirection;
   cursorReactions: boolean;
   keyboardReactions: boolean;
+  soundLevel: boolean;
+  soundFrequency: boolean;
+  soundPulseObject: boolean;
+  soundHueObject: boolean;
+  soundPulseBackground: boolean;
+  soundHueBackground: boolean;
   hidden: boolean;
   autoHide: boolean;
   showBubble: boolean;
@@ -106,6 +112,12 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   backgroundDirection: 'forward',
   cursorReactions: true,
   keyboardReactions: true,
+  soundLevel: false,
+  soundFrequency: false,
+  soundPulseObject: false,
+  soundHueObject: false,
+  soundPulseBackground: false,
+  soundHueBackground: false,
   hidden: false,
   autoHide: false,
   showBubble: true,
@@ -143,6 +155,12 @@ const fieldSchemas = {
   backgroundDirection: z.enum(DIRECTION_IDS),
   cursorReactions: z.boolean(),
   keyboardReactions: z.boolean(),
+  soundLevel: z.boolean(),
+  soundFrequency: z.boolean(),
+  soundPulseObject: z.boolean(),
+  soundHueObject: z.boolean(),
+  soundPulseBackground: z.boolean(),
+  soundHueBackground: z.boolean(),
   hidden: z.boolean(),
   autoHide: z.boolean(),
   showBubble: z.boolean(),
@@ -228,6 +246,12 @@ export function parseSettings(raw: unknown): Settings {
     backgroundDirection: field(source, 'backgroundDirection', d.backgroundDirection),
     cursorReactions: field(source, 'cursorReactions', d.cursorReactions),
     keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),
+    soundLevel: field(source, 'soundLevel', d.soundLevel),
+    soundFrequency: field(source, 'soundFrequency', d.soundFrequency),
+    soundPulseObject: field(source, 'soundPulseObject', d.soundPulseObject),
+    soundHueObject: field(source, 'soundHueObject', d.soundHueObject),
+    soundPulseBackground: field(source, 'soundPulseBackground', d.soundPulseBackground),
+    soundHueBackground: field(source, 'soundHueBackground', d.soundHueBackground),
     hidden: field(source, 'hidden', d.hidden),
     autoHide: field(source, 'autoHide', d.autoHide),
     showBubble: field(source, 'showBubble', d.showBubble),

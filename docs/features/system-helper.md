@@ -1,11 +1,11 @@
 # System helper
 
-Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [quality.md](quality.md), [music-bubble.md](music-bubble.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [quality.md](quality.md), [music-bubble.md](music-bubble.md), [sound.md](sound.md).
 
 ## Purpose
 
 Gives the page CPU, memory and power readings, and the current media player's state and six
-commands, which a browser cannot do itself. It is the only part of the app that acts on the
+commands, and meters the system audio as three numbers, which a browser cannot do itself. It is the only part of the app that acts on the
 computer, so it is zero trust.
 
 ## Data model
@@ -15,6 +15,9 @@ computer, so it is zero trust.
 `GET /api/media`: `{ available, active, playing, title, artist, app, position, duration, canSeek }`
 (see [TECH_SPEC 9](../TECH_SPEC.md#9-system-helper-api)). `POST /api/media/<action>` with action
 `play`, `pause`, `toggle`, `next`, `previous` or `restart`: 204 or `{"ok":false}`.
+
+`GET /api/audio`: `{ available, reason }`. `GET /api/audio/stream`: newline-delimited
+`{"l","b","t"}`, about 30 a second (see [sound.md](sound.md)).
 
 ## Code map
 
@@ -34,6 +37,11 @@ computer, so it is zero trust.
 - [media/macos.ts](../../services/system-helper/src/media/macos.ts): the fixed `osascript` scripts.
 - [media/service.ts](../../services/system-helper/src/media/service.ts): picks the backend by system.
 
+- The audio routes, capture child and capture programs are listed in [sound.md](sound.md).
+  [media/guard.ts](../../services/system-helper/src/media/guard.ts) is shared: `checkRequest` guards
+  the media and the audio paths. [line-splitter.ts](../../services/system-helper/src/line-splitter.ts)
+  is shared by both children (8 KiB cap for media, 256 characters for audio).
+
 ## Key flows
 
 1. Request arrives; check Host, method and path.
@@ -51,6 +59,11 @@ computer, so it is zero trust.
    restart once every 30 s. macOS: at most one round every 2 s, shared and cached: `/usr/bin/pgrep -x` per app, then
    `/usr/bin/osascript` only for apps that run.
 
+6. Audio request: the same checks as a media state `GET`. `/api/audio` answers availability.
+   `/api/audio/stream` opens the one audio session (a previous stream ends), starts the audio child,
+   forwards validated frames and drops them while the socket is full, and closes the session when the
+   request closes. The child stops 2 s after the last stream closes and when the server closes.
+
 ## Outside calls
 
 No network. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
@@ -61,6 +74,10 @@ newline cannot shift the fields. Windows: a PowerShell `Win32_Battery` query; fo
 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <media.ps1>` child.
 Other systems: CPU and memory from `os`, power `unknown`. Power cached 15 s. CPU from two
 `os.cpus()` snapshots 1 s apart.
+
+Audio: Windows runs `powershell.exe` on `audio.ps1` (the same absolute path and arguments as media).
+macOS runs `/usr/bin/xcode-select -p`, then `/usr/bin/swiftc -O -o <bin> <copy>` once per source
+hash, then the compiled program from `.start-cache/audio-tap/<hash>/`.
 
 ## Rules and invariants
 
@@ -83,6 +100,14 @@ to 200 characters. Nothing about the media is logged. Media executables are star
 No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
+Audio is zero trust like media: `/api/audio` and `/api/audio/stream` get exactly the checks of a
+media state `GET`, never an `Access-Control-*` header, and a failed check starts nothing. At most one
+stream and one audio child; the child stops within 2 s after the last stream closes and when the
+server closes or the process exits; it restarts at most once every 30 s; its stdin accepts no
+commands; each line is capped at 256 characters and validated; audio values are never logged. The
+macOS binary is run only from the folder named after the hash of the current source, owned by this
+user, not a link and not group or world writable. Details: [sound.md](sound.md).
+
 ## Tests
 
 Planned: parser unit tests from saved command output; run on macOS and Windows runners. Security
@@ -91,6 +116,10 @@ tests for the media routes: wrong Host, missing header, foreign `Origin`, `POST`
 `Access-Control-*` header, and the rate limit. Plus text cleaning, the line splitter cap, child
 output validation and the process lifetime with a fake child. Tests are not written yet (deferred
 by the owner).
+
+Audio tests are planned in [sound.md](sound.md): guard tests for the two audio paths, the line
+parser, the stream limit, backpressure, the child lifetime with a fake child and the macOS hash
+folder checks. Not written yet (deferred by the owner).
 
 ## Known gaps and decisions
 
@@ -109,3 +138,7 @@ by the owner).
 - Decision: the Windows state refreshes about once a second, so a command waits 450 ms before it
   answers, and the page then sees the new state.
 - Decision: macOS supports Spotify and Music only, and asks neither to start.
+
+- `audio.ps1` and `audio-tap.swift` are reviewed against the Windows Core Audio and macOS 14.2
+  process tap APIs but were not compiled or run (Linux build session). The owner must try them
+  (see the 0.7.0 changelog and [sound.md](sound.md)).

@@ -19,7 +19,7 @@ import {
   ZOLLNER_ANGLE,
   ZOLLNER_SPACING,
 } from './shaders.ts';
-import type { BackgroundEntry, BackgroundEnv } from './types.ts';
+import type { BackgroundEntry, BackgroundEnv, SoundBeat } from './types.ts';
 
 // PLACEHOLDER(owner): loop periods other than the cafe wall and the Fraser spiral were not given.
 // They are 60 s at 1x, and each effect moves a whole number of its pattern repeats per loop.
@@ -36,9 +36,10 @@ function entry(
   label: string,
   options: ShaderBackgroundOptions,
   direction?: DirectionLabels,
+  beat: SoundBeat = 'bass',
 ): BackgroundEntry {
   const create = (env: BackgroundEnv): ShaderBackground => new ShaderBackground(env, options);
-  return direction ? { id, label, direction, create } : { id, label, create };
+  return direction ? { id, label, beat, direction, create } : { id, label, beat, create };
 }
 
 const randomInt = (min: number, max: number): number =>
@@ -53,6 +54,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Hypnotic tunnel',
     {
       fragment: TUNNEL,
+      sound: 'time',
       period: DEFAULT_PERIOD,
       reaction: { life: 2.4, phase: { wrap: 1, rate: 1, limit: 1.2 } },
     },
@@ -61,6 +63,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // Ripple at the key's place on the keyboard.
   entry('grid', 'Warped grid', {
     fragment: GRID,
+    sound: 'shader',
     period: DEFAULT_PERIOD,
     reaction: {
       life: 3,
@@ -76,6 +79,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Moire rings',
     {
       fragment: MOIRE,
+      sound: 'time',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 2.2,
@@ -93,6 +97,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Op-art waves',
     {
       fragment: WAVES,
+      sound: 'shader',
       period: DEFAULT_PERIOD,
       reaction: {
         life: (width) => (width + 2 * WAVES_CREST_MARGIN) / WAVES_CREST_SPEED,
@@ -109,6 +114,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Cafe wall',
     {
       fragment: CAFE,
+      sound: 'time',
       period: 120,
       reaction: {
         life: 2.4,
@@ -119,13 +125,14 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     },
     { forward: 'Slide', reverse: 'Slide swapped' },
   ),
-  // Sparkle burst: a cluster around one intersection, which is the one flash, so a fixed 0.7 s
+  // Sparkle burst (fired by treble peaks, not bass beats): a cluster around one intersection, which is the one flash, so a fixed 0.7 s
   // gap in real time keeps it under 3 a second at any speed. x and y name the intersection and w seeds the cluster.
   entry(
     'scintillating',
     'Scintillating grid',
     {
       fragment: SCINTILLATING,
+      sound: 'shader',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 3.5,
@@ -141,6 +148,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
       },
     },
     { forward: 'Drift forward', reverse: 'Drift back' },
+    'treble',
   ),
   // Hatch flip: one band's hatching eases to the other direction and back. w is the band number.
   entry(
@@ -148,6 +156,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Zollner lines',
     {
       fragment: ZOLLNER,
+      sound: 'time',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 2.6,
@@ -168,6 +177,7 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // turn keeps the dashes inside the flash rule at 2x. The dashes stay black and white.
   entry('fraser', 'Fraser spiral', {
     fragment: FRASER,
+    sound: 'time',
     period: 120,
     reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
   }),

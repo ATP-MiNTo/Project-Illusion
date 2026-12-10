@@ -18,6 +18,11 @@ export interface InputSource {
   /** Vertical position of pending press `i`, 0 to 1 from the top. Only a layout position. */
   keyY(i: number): number;
   clearKeys(): void;
+  /**
+   * A sound beat: queues a reaction at (x, y) like a key press would, without any key. Dropped
+   * unless sound beats are on.
+   */
+  pushBeat(x: number, y: number): void;
 }
 
 /** A source that never reacts. Used for thumbnails. */
@@ -35,6 +40,9 @@ export class NullInput implements InputSource {
   clearKeys(): void {
     // Nothing is ever pending.
   }
+  pushBeat(): void {
+    // Thumbnails never react.
+  }
 }
 
 const MENU_KEYS = new Set(['Tab', 'Escape', 'Enter', 'Shift', 'Control', 'Alt', 'Meta']);
@@ -46,6 +54,7 @@ export class DomInputSource implements InputSource {
   present = false;
   private cursorOn = true;
   private keyboardOn = true;
+  private beatsOn = false;
   private count = 0;
   private readonly keys = new Float32Array(MAX_PENDING_KEYS * 2);
 
@@ -75,6 +84,18 @@ export class DomInputSource implements InputSource {
   setKeyboardEnabled(on: boolean): void {
     this.keyboardOn = on;
     if (!on) this.count = 0;
+  }
+
+  /** Sound beats are queued only while the Sound frequency setting is on. */
+  setBeatsEnabled(on: boolean): void {
+    this.beatsOn = on;
+  }
+
+  pushBeat(x: number, y: number): void {
+    if (!this.beatsOn || this.count >= MAX_PENDING_KEYS) return;
+    this.keys[this.count * 2] = x;
+    this.keys[this.count * 2 + 1] = y;
+    this.count += 1;
   }
 
   private readonly onMove = (e: PointerEvent): void => {

@@ -14,8 +14,9 @@ Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
 - `packages/geometry` - impossible shape data, pure.
 - `packages/quality` - quality decision logic, pure.
 - `packages/colour` - theme colour calculation, pure.
-- `services/system-helper` - Vite plugin that reads CPU, memory and power, and reads and controls the
-  media player (six fixed commands), on macOS and Windows. Zero trust: see Security.
+- `services/system-helper` - Vite plugin that reads CPU, memory and power, reads and controls the
+  media player (six fixed commands) and meters system audio as numbers only, on macOS and Windows.
+  Zero trust: see Security.
 - `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
 
@@ -48,14 +49,23 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 ## Security
 
 - Bind `127.0.0.1` only. The system helper rejects any other Host header.
-- The helper reads the system and the media player. Its only action is six fixed media commands
-  (play, pause, toggle, next, previous, restart). `GET /api/system` takes no parameters. Every
-  `/api/media` request is checked in order, failing closed: path allow-list, Host, method (`OPTIONS`
-  refused), no query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no
-  body. Never send an `Access-Control-*` header. Commands are rate limited. No request data reaches
-  a command line. Do not log media titles.
-- Run OS commands without a shell, with fixed arguments. The one long-lived child is the
-  PowerShell media script, started from a path resolved from the module, never from input.
+- The helper reads the system, the media player and the system audio. Its only actions are six
+  fixed media commands (play, pause, toggle, next, previous, restart) and metering audio as numbers
+  only (loudness, bass, treble), which are never stored or sent anywhere. `GET /api/system` takes
+  no parameters. Every `/api/media` and `/api/audio` request is checked in order, failing closed:
+  path allow-list, single Host, method (`OPTIONS` refused), no query, `X-Illusion-Client: 1`,
+  `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never send an `Access-Control-*`
+  header. Commands are rate limited. No request data reaches a command line. Do not log media
+  titles or audio values.
+- Run OS commands without a shell, with fixed arguments. There are at most two long-lived
+  children: the PowerShell media script (Windows) and the audio child. Both are started from paths
+  resolved from the module, never from input.
+- The audio child runs only while one `GET /api/audio/stream` is open: one stream at a time, stopped
+  within 2 s after the last one closes and when the server closes, restarted at most once every 30
+  s, output validated line by line, and its stdin accepts no commands. Windows compiles the
+  shipped inline C# of `audio.ps1` in memory. macOS compiles the shipped `audio-tap.swift` locally
+  on first use into `.start-cache`, in a folder named after the hash of that source, and runs
+  nothing else. No prebuilt binary, no third-party code, no downloaded file.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls.
 - Test hooks exist only in the e2e build.

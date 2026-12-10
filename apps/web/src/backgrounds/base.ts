@@ -36,6 +36,9 @@ uniform vec3 uFraserMidBase;
 uniform float uFxStrength;
 uniform float uFxHue;
 uniform float uFxRainbow;
+uniform float uFxSoundHue;
+// Smoothed loudness, 0 while Sound level is off. Only the backgrounds that react through the shader read it.
+uniform float uSound;
 // Gravity: the object's blurred silhouette, its centre and radius in drawing pixels and the
 // strength (uGravA), and the cosine and sine of its angle (uGravRot).
 uniform sampler2D uGravTex;
@@ -57,11 +60,11 @@ vec3 gFraser;
 #define uFraserMid gFraser
 void fxSetup(float idx) {
   float h = uFxHue + idx * 0.08;
-  gDark = fxApply(uBgDarkBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
-  gMid = fxApply(uBgMidBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
-  gLine = fxApply(uBgLineBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
-  gAccent = fxApply(uBgAccentBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
-  gFraser = fxApply(uFraserMidBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+  gDark = fxApply(uBgDarkBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gMid = fxApply(uBgMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gLine = fxApply(uBgLineBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gAccent = fxApply(uBgAccentBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gFraser = fxApply(uFraserMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
 }
 // Gravity: how far the sample moves toward the shape, in object radii, where the field is
 // steepest (the outline).
@@ -105,7 +108,17 @@ export interface ShaderBackgroundOptions {
   readonly period: number;
   /** What a key press does. */
   readonly reaction: ReactionSpec;
+  /**
+   * How Sound level moves this background: `time` runs the pattern clock faster, `shader` lets
+   * the fragment shader read `uSound`. Both follow the same eased loudness.
+   */
+  readonly sound: 'time' | 'shader';
 }
+
+/** Extra pattern speed at full loudness for the `time` backgrounds: x1.75. */
+export const SOUND_SPEED_GAIN = 0.75;
+/** How fast the loudness the background uses follows the smoothed level, per second. */
+const SOUND_EASE = 2;
 
 /** `t` into 0 to `period`, also for negative values. */
 function wrap(t: number, period: number): number {
@@ -126,11 +139,15 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uDetail: IUniform<number> = { value: 2 };
   private readonly uLife: IUniform<number> = { value: 1 };
   private readonly uPhase: IUniform<number> = { value: 0 };
+  private readonly uSound: IUniform<number> = { value: 0 };
   private readonly reactions: ReactionStack;
   private time = 0;
+  private sound = 0;
+  private readonly soundMode: 'time' | 'shader';
 
   constructor(env: BackgroundEnv, options: ShaderBackgroundOptions) {
     this.period = options.period;
+    this.soundMode = options.sound;
     this.reactions = new ReactionStack(options.reaction);
     this.uLife.value = this.reactions.life;
     const t = env.theme;
@@ -147,6 +164,7 @@ export class ShaderBackground implements BackgroundInstance {
         uKey: { value: this.reactions.slots },
         uLife: this.uLife,
         uPhase: this.uPhase,
+        uSound: this.uSound,
         uDetail: this.uDetail,
         uBgDarkBase: { value: t.bgDark },
         uBgMidBase: { value: t.bgMid },
@@ -156,6 +174,7 @@ export class ShaderBackground implements BackgroundInstance {
         uFxStrength: env.fx.strengthBackground,
         uFxHue: env.fx.hueBackground,
         uFxRainbow: env.fx.rainbowBackground,
+        uFxSoundHue: env.fx.soundHueBackground,
         uGravTex: env.gravity.texture,
         uGravA: env.gravity.area,
         uGravRot: env.gravity.rotation,
@@ -184,9 +203,14 @@ export class ShaderBackground implements BackgroundInstance {
   }
 
   update(frame: Readonly<BackgroundFrame>, input: InputSource): void {
+    // The loudness the background follows eases in and out, so nothing jumps or flashes.
+    this.sound += (frame.sound - this.sound) * (1 - Math.exp(-frame.dtReal * SOUND_EASE));
+    const boost = this.soundMode === 'time' ? 1 + SOUND_SPEED_GAIN * this.sound : 1;
     // The pattern clock is signed, so a reversed direction runs it backwards without a jump.
-    this.time = wrap(this.time + frame.dt, this.period);
+    // Loud sound speeds it up; it still wraps at the period, so the loop stays seamless.
+    this.time = wrap(this.time + frame.dt * boost, this.period);
     this.uTime.value = this.time;
+    this.uSound.value = this.soundMode === 'shader' ? this.sound : 0;
 
     // Smoothing and key effects use the capped, never negative clock.
     const dt = frame.dtReact;
