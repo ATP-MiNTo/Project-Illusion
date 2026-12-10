@@ -6,6 +6,13 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.8.1] - 2026-12-10
+
+### Fixed
+
+- The start script no longer stops when pnpm wants to reinstall node_modules and no terminal can
+  confirm it, so HomeBase can start the app.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added
