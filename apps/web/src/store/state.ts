@@ -5,15 +5,21 @@ import { Store } from './store.ts';
 /** The two panel pages. Runtime only; the panel always starts on the first. */
 export type PanelPage = 'shapes' | 'motion';
 
+/** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
+export type ColourLayer = 'object' | 'background' | 'both';
+
 export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 
 /** Settings plus runtime state. Only the settings part is ever saved. */
 export interface AppState extends Settings {
   panelOpen: boolean;
   page: PanelPage;
+  colourLayer: ColourLayer;
   /** Reduced motion stops a layer for the session without touching its saved speed. */
   reducedMotion: boolean;
   objectHeld: boolean;
+  objectColourHeld: boolean;
+  backgroundColourHeld: boolean;
   backgroundHeld: boolean;
   level: Level;
   maxAllowed: boolean;
@@ -34,8 +40,11 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     ...settings,
     panelOpen: false,
     page: 'shapes',
+    colourLayer: 'both',
     reducedMotion,
     objectHeld: reducedMotion,
+    objectColourHeld: reducedMotion,
+    backgroundColourHeld: reducedMotion,
     backgroundHeld: reducedMotion,
     level: 'high',
     maxAllowed: false,
@@ -54,12 +63,25 @@ export function pickSettings(s: Readonly<AppState>): Settings {
   return {
     object: s.object,
     background: s.background,
-    preset: s.preset,
-    hue: s.hue,
-    strength: s.strength,
+    objectPreset: s.objectPreset,
+    objectHue: s.objectHue,
+    objectStrength: s.objectStrength,
+    backgroundPreset: s.backgroundPreset,
+    backgroundHue: s.backgroundHue,
+    backgroundStrength: s.backgroundStrength,
     objectSpeed: s.objectSpeed,
     backgroundSpeed: s.backgroundSpeed,
     spin: s.spin,
+    cubeSpin: s.cubeSpin,
+    floating: s.floating,
+    whiteDwarf: s.whiteDwarf,
+    gravity: s.gravity,
+    breatheObject: s.breatheObject,
+    breatheBackground: s.breatheBackground,
+    rainbowObject: s.rainbowObject,
+    rainbowBackground: s.rainbowBackground,
+    objectColourSpeed: s.objectColourSpeed,
+    backgroundColourSpeed: s.backgroundColourSpeed,
     backgroundDirection: s.backgroundDirection,
     cursorReactions: s.cursorReactions,
     keyboardReactions: s.keyboardReactions,
@@ -82,6 +104,14 @@ function effectiveSpeed(saved: number, held: boolean, level: Level): number {
 
 export function effectiveObjectSpeed(s: Readonly<AppState>): number {
   return effectiveSpeed(s.objectSpeed, s.objectHeld, s.level);
+}
+
+export function effectiveObjectColourSpeed(s: Readonly<AppState>): number {
+  return effectiveSpeed(s.objectColourSpeed, s.objectColourHeld, s.level);
+}
+
+export function effectiveBackgroundColourSpeed(s: Readonly<AppState>): number {
+  return effectiveSpeed(s.backgroundColourSpeed, s.backgroundColourHeld, s.level);
 }
 
 export function effectiveBackgroundSpeed(s: Readonly<AppState>): number {

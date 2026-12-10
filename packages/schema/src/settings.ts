@@ -2,15 +2,7 @@ import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { z } from 'zod';
 
-export const OBJECT_IDS = [
-  'triangle',
-  'cube',
-  'trident',
-  'mobius',
-  'square',
-  'pentagon',
-  'rhombus',
-] as const;
+export const OBJECT_IDS = ['triangle', 'cube', 'mobius', 'square', 'pentagon', 'rhombus'] as const;
 export type ObjectId = (typeof OBJECT_IDS)[number];
 
 export const BACKGROUND_IDS = [
@@ -43,12 +35,25 @@ export const SPEEDS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8] as const
 export interface Settings {
   object: ObjectId;
   background: BackgroundId;
-  preset: PresetId;
-  hue: number;
-  strength: number;
+  objectPreset: PresetId;
+  objectHue: number;
+  objectStrength: number;
+  backgroundPreset: PresetId;
+  backgroundHue: number;
+  backgroundStrength: number;
   objectSpeed: number;
   backgroundSpeed: number;
   spin: Spin;
+  cubeSpin: boolean;
+  floating: boolean;
+  whiteDwarf: boolean;
+  gravity: boolean;
+  breatheObject: boolean;
+  breatheBackground: boolean;
+  rainbowObject: boolean;
+  rainbowBackground: boolean;
+  objectColourSpeed: number;
+  backgroundColourSpeed: number;
   backgroundDirection: BackgroundDirection;
   cursorReactions: boolean;
   keyboardReactions: boolean;
@@ -66,12 +71,25 @@ export const SIZE_STEP = 0.05;
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   object: 'triangle',
   background: 'tunnel',
-  preset: 'midnight',
-  hue: PRESETS.midnight.hue,
-  strength: PRESETS.midnight.strength,
+  objectPreset: 'midnight',
+  objectHue: PRESETS.midnight.hue,
+  objectStrength: PRESETS.midnight.strength,
+  backgroundPreset: 'midnight',
+  backgroundHue: PRESETS.midnight.hue,
+  backgroundStrength: PRESETS.midnight.strength,
   objectSpeed: 1,
   backgroundSpeed: 1,
   spin: 'cw',
+  cubeSpin: false,
+  floating: true,
+  whiteDwarf: false,
+  gravity: false,
+  breatheObject: false,
+  breatheBackground: false,
+  rainbowObject: false,
+  rainbowBackground: false,
+  objectColourSpeed: 1,
+  backgroundColourSpeed: 1,
   backgroundDirection: 'forward',
   cursorReactions: true,
   keyboardReactions: true,
@@ -87,12 +105,25 @@ const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).inclu
 const fieldSchemas = {
   object: z.enum(OBJECT_IDS),
   background: z.enum(BACKGROUND_IDS),
-  preset: z.enum(PRESET_IDS),
-  hue: z.number().min(0).max(360),
-  strength: z.number().min(0).max(100),
+  objectPreset: z.enum(PRESET_IDS),
+  objectHue: z.number().min(0).max(360),
+  objectStrength: z.number().min(0).max(100),
+  backgroundPreset: z.enum(PRESET_IDS),
+  backgroundHue: z.number().min(0).max(360),
+  backgroundStrength: z.number().min(0).max(100),
   objectSpeed: speedSchema,
   backgroundSpeed: speedSchema,
   spin: z.enum(SPIN_IDS),
+  cubeSpin: z.boolean(),
+  floating: z.boolean(),
+  whiteDwarf: z.boolean(),
+  gravity: z.boolean(),
+  breatheObject: z.boolean(),
+  breatheBackground: z.boolean(),
+  rainbowObject: z.boolean(),
+  rainbowBackground: z.boolean(),
+  objectColourSpeed: speedSchema,
+  backgroundColourSpeed: speedSchema,
   backgroundDirection: z.enum(DIRECTION_IDS),
   cursorReactions: z.boolean(),
   keyboardReactions: z.boolean(),
@@ -112,6 +143,24 @@ function field<K extends keyof Settings>(
   return result.success ? (result.data as Settings[K]) : fallback;
 }
 
+interface LegacyColour {
+  readonly preset: PresetId;
+  readonly hue: number | undefined;
+  readonly strength: number | undefined;
+}
+
+/** The single preset, hue and strength of the saves made before 0.5.0. Each is checked alone. */
+function parseLegacyColour(source: Record<string, unknown>): LegacyColour {
+  const preset = z.enum(PRESET_IDS).safeParse(source.preset);
+  const hue = fieldSchemas.objectHue.safeParse(source.hue);
+  const strength = fieldSchemas.objectStrength.safeParse(source.strength);
+  return {
+    preset: preset.success ? preset.data : DEFAULT_SETTINGS.objectPreset,
+    hue: hue.success ? hue.data : undefined,
+    strength: strength.success ? strength.data : undefined,
+  };
+}
+
 /** Validates every field on its own. A bad field falls back alone; the rest is kept. */
 export function parseSettings(raw: unknown): Settings {
   const source: Record<string, unknown> =
@@ -119,17 +168,44 @@ export function parseSettings(raw: unknown): Settings {
       ? (raw as Record<string, unknown>)
       : {};
   const d = DEFAULT_SETTINGS;
-  const preset = field(source, 'preset', d.preset);
-  const presetValues = PRESETS[preset];
+  // Releases before 0.5.0 saved one colour for both layers. When the new fields are missing, the
+  // old preset, hue and strength are the starting value of each layer.
+  const legacy = parseLegacyColour(source);
+  // Releases before this split saved one colourSpeed; it is the fallback of both new fields.
+  const legacySpeed = speedSchema.safeParse(source.colourSpeed);
+  const legacyColourSpeed = legacySpeed.success ? legacySpeed.data : d.objectColourSpeed;
+  const objectPreset = field(source, 'objectPreset', legacy.preset);
+  const backgroundPreset = field(source, 'backgroundPreset', legacy.preset);
   return {
     object: field(source, 'object', d.object),
     background: field(source, 'background', d.background),
-    preset,
-    hue: field(source, 'hue', presetValues.hue),
-    strength: field(source, 'strength', presetValues.strength),
+    objectPreset,
+    objectHue: field(source, 'objectHue', legacy.hue ?? PRESETS[objectPreset].hue),
+    objectStrength: field(
+      source,
+      'objectStrength',
+      legacy.strength ?? PRESETS[objectPreset].strength,
+    ),
+    backgroundPreset,
+    backgroundHue: field(source, 'backgroundHue', legacy.hue ?? PRESETS[backgroundPreset].hue),
+    backgroundStrength: field(
+      source,
+      'backgroundStrength',
+      legacy.strength ?? PRESETS[backgroundPreset].strength,
+    ),
     objectSpeed: field(source, 'objectSpeed', d.objectSpeed),
     backgroundSpeed: field(source, 'backgroundSpeed', d.backgroundSpeed),
     spin: field(source, 'spin', d.spin),
+    cubeSpin: field(source, 'cubeSpin', d.cubeSpin),
+    floating: field(source, 'floating', d.floating),
+    whiteDwarf: field(source, 'whiteDwarf', d.whiteDwarf),
+    gravity: field(source, 'gravity', d.gravity),
+    breatheObject: field(source, 'breatheObject', d.breatheObject),
+    breatheBackground: field(source, 'breatheBackground', d.breatheBackground),
+    rainbowObject: field(source, 'rainbowObject', d.rainbowObject),
+    rainbowBackground: field(source, 'rainbowBackground', d.rainbowBackground),
+    objectColourSpeed: field(source, 'objectColourSpeed', legacyColourSpeed),
+    backgroundColourSpeed: field(source, 'backgroundColourSpeed', legacyColourSpeed),
     backgroundDirection: field(source, 'backgroundDirection', d.backgroundDirection),
     cursorReactions: field(source, 'cursorReactions', d.cursorReactions),
     keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),

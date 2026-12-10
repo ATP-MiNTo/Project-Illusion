@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   DirectionalLight,
   DoubleSide,
+  CircleGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -12,8 +13,12 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from 'three';
+import type { Texture, WebGLRenderTarget } from 'three';
 import { MOBIUS_LAP, buildMobius, mobiusSurfacePoint } from '@pi/geometry';
-import type { ObjectEnv, ObjectFrame, ObjectInstance } from './types.ts';
+import { FX_GLSL } from '../viewport/fx-glsl.ts';
+import type { StarFx } from './star-fx.ts';
+import { StarPieces } from './star-pieces.ts';
+import type { ObjectEnv, ObjectFrame, ObjectInstance, ObjectPose } from './types.ts';
 
 const TAU = Math.PI * 2;
 /** About 8 percent of the radius of the whole shape. */
@@ -24,11 +29,19 @@ const TURN_SECONDS = 36;
 const SCALE = 0.93;
 /** How much of the ball shows through the strip when the strip is in front of it. */
 const GHOST_OPACITY = 0.55;
+/**
+ * Gravity bends the background round a disc of this radius, in object units. The strip tumbles in
+ * 3D, so its outline changes all the time and a baked silhouette would be wrong a moment later.
+ */
+const GRAVITY_DISC_RADIUS = 0.9;
 
 const STRIP_VERTEX = /* glsl */ `
 varying vec3 vNormal;
+varying vec2 vLocal;
 void main() {
   vNormal = normalize(normalMatrix * normal);
+  // The strip is built round the origin, so this angle is its own running parameter.
+  vLocal = position.xy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -36,16 +49,29 @@ void main() {
 /** Flat theme tones picked by how much a surface faces the light: dark, left, right, then top. */
 const STRIP_FRAGMENT = /* glsl */ `
 precision highp float;
+#define TAU 6.28318530718
 uniform vec3 uShade[4];
+uniform float uFxStrength;
+uniform float uFxHue;
+uniform float uFxRainbow;
+uniform float uStar;
 varying vec3 vNormal;
+varying vec2 vLocal;
+${FX_GLSL}
 void main() {
   vec3 n = normalize(vNormal);
   if (n.z < 0.0) n = -n;
+  // The rainbow runs once round the strip, along its length.
+  float hue = uFxHue + atan(vLocal.y, vLocal.x) / TAU;
+  vec3 top = fxApply(uShade[0], hue, uFxRainbow, uFxStrength, uStar, 0.97, 0.75);
+  vec3 left = fxApply(uShade[1], hue, uFxRainbow, uFxStrength, uStar, 0.9, 0.75);
+  vec3 right = fxApply(uShade[2], hue, uFxRainbow, uFxStrength, uStar, 0.8, 0.75);
+  vec3 dark = fxApply(uShade[3], hue, uFxRainbow, uFxStrength, uStar, 0.66, 0.75);
   float k = dot(n, normalize(vec3(-0.45, 0.6, 0.66))) * 0.5 + 0.5;
-  vec3 c = mix(uShade[1], uShade[2], smoothstep(0.3, 0.6, k));
-  c = mix(c, uShade[0], smoothstep(0.62, 0.92, k));
+  vec3 c = mix(left, right, smoothstep(0.3, 0.6, k));
+  c = mix(c, top, smoothstep(0.62, 0.92, k));
   float edge = 1.0 - abs(n.z);
-  c = mix(c, uShade[3], edge * edge * 0.4);
+  c = mix(c, dark, edge * edge * 0.4);
   gl_FragColor = vec4(c, 1.0);
 }
 `;
@@ -89,6 +115,11 @@ export class MobiusObject implements ObjectInstance {
   private turn = 0;
   private travel = 0;
   private lastTheme = -1;
+  private ballHue = -1;
+  private baseBallHue = 0;
+  private star: StarPieces | null = null;
+  private discTarget: WebGLRenderTarget | null = null;
+  private disc: Mesh | null = null;
 
   constructor(private readonly env: ObjectEnv) {
     const mesh = buildMobius();
@@ -99,7 +130,13 @@ export class MobiusObject implements ObjectInstance {
       vertexShader: STRIP_VERTEX,
       fragmentShader: STRIP_FRAGMENT,
       // The shade colours are changed in place by the theme, so the strip follows it.
-      uniforms: { uShade: { value: env.theme.shades } },
+      uniforms: {
+        uShade: { value: env.theme.shades },
+        uFxStrength: env.fx.strengthObject,
+        uFxHue: env.fx.hueObject,
+        uFxRainbow: env.fx.rainbowObject,
+        uStar: env.star.face,
+      },
       side: DoubleSide,
     });
     this.strip = new Mesh(this.geometry, this.material);
@@ -144,10 +181,21 @@ export class MobiusObject implements ObjectInstance {
     const t = this.env.theme;
     // The ball takes the opposite hue of the strip, bright and saturated, so it stands out.
     t.left.getHSL(this.hsl);
-    this.ballMaterial.color.setHSL((this.hsl.h + 0.5) % 1, 1, 0.55);
+    this.baseBallHue = (this.hsl.h + 0.5) % 1;
+    this.lastTheme = t.version;
+    this.ballHue = -1;
+    this.colourBall();
+  }
+
+  /** The ball follows the rainbow. It repaints only when the hue has moved a visible amount. */
+  private colourBall(): void {
+    const fx = this.env.fx;
+    const hue = (this.baseBallHue + fx.hueObject.value * fx.rainbowObject.value) % 1;
+    if (Math.abs(hue - this.ballHue) < 0.002) return;
+    this.ballHue = hue;
+    this.ballMaterial.color.setHSL(hue, 1, 0.55);
     this.ballMaterial.emissive.copy(this.ballMaterial.color).multiplyScalar(0.4);
     this.ghostMaterial.color.copy(this.ballMaterial.color);
-    this.lastTheme = t.version;
   }
 
   private placeBall(): void {
@@ -156,8 +204,36 @@ export class MobiusObject implements ObjectInstance {
     this.ghost.position.copy(this.ball.position);
   }
 
-  update(dt: number, _frame: ObjectFrame): void {
+  syncEffects(star: StarFx): void {
     if (this.lastTheme !== this.env.theme.version) this.applyTheme();
+    else this.colourBall();
+    if (!this.star) {
+      if (!star.whiteDwarf) return;
+      // The strip has no fixed outline, so its halo is a soft disc and needs no baking.
+      this.star = new StarPieces(this.root, star, null);
+    }
+    this.star.sync();
+  }
+
+  gravityTexture(): Texture {
+    if (!this.discTarget) {
+      this.disc = new Mesh(
+        new CircleGeometry(GRAVITY_DISC_RADIUS, 48),
+        new MeshBasicMaterial({ color: 0xffffff, depthTest: false }),
+      );
+      this.disc.frustumCulled = false;
+      this.discTarget = this.env.shadow.makeWideTarget();
+      this.env.shadow.bakeWide(this.disc, this.discTarget);
+    }
+    return this.discTarget.texture;
+  }
+
+  pose(out: ObjectPose): void {
+    out.angle = 0;
+    out.offsetY = 0;
+  }
+
+  update(dt: number, _frame: ObjectFrame): void {
     this.turn = (this.turn + (dt * TAU) / TURN_SECONDS) % (TAU * 100);
     this.spinner.rotation.y = 0.5 + this.turn;
     this.spinner.rotation.x = 0.6 + 0.45 * Math.sin(this.turn * 0.37);
@@ -167,7 +243,7 @@ export class MobiusObject implements ObjectInstance {
   }
 
   rebake(): void {
-    // Nothing lives in a render target.
+    if (this.discTarget && this.disc) this.env.shadow.bakeWide(this.disc, this.discTarget);
   }
 
   dispose(): void {
@@ -178,6 +254,10 @@ export class MobiusObject implements ObjectInstance {
     this.ghostMaterial.dispose();
     this.shadow.geometry.dispose();
     (this.shadow.material as ShaderMaterial).dispose();
+    this.star?.dispose();
+    this.discTarget?.dispose();
+    this.disc?.geometry.dispose();
+    (this.disc?.material as MeshBasicMaterial | undefined)?.dispose();
     this.sun.dispose();
     this.ambient.dispose();
     this.root.clear();

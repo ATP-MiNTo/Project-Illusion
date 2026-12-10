@@ -1,17 +1,13 @@
-import {
-  buildCube,
-  buildPentagon,
-  buildRhombus,
-  buildSquare,
-  buildTrident,
-  buildTriangle,
-} from '@pi/geometry';
+import { buildPentagon, buildRhombus, buildSquare, buildTriangle } from '@pi/geometry';
 import type { Shape } from '@pi/geometry';
 import type { ObjectId } from '@pi/schema';
+import { CubeObject } from './cube-object.ts';
 import { MobiusObject } from './mobius-object.ts';
 import { ShapeObject } from './shape-object.ts';
 import type { ShapeObjectOptions } from './shape-object.ts';
 import type { ObjectEntry, ObjectEnv } from './types.ts';
+
+const WHEEL_LABELS = ['Clockwise', 'Counter-clockwise'] as const;
 
 function shapeEntry(
   id: ObjectId,
@@ -19,12 +15,14 @@ function shapeEntry(
   build: () => Shape,
   options: Partial<ShapeObjectOptions>,
 ): ObjectEntry {
-  const full: ShapeObjectOptions = { float: 'none', spinSeconds: 45, glowSeconds: 6, ...options };
-  const spinning = build().spins;
+  const full: ShapeObjectOptions = { spinSeconds: 45, glowSeconds: 6, ...options };
   return {
     id,
     label,
-    spinning,
+    spinning: build().spins,
+    spinOptional: false,
+    spinLabels: WHEEL_LABELS,
+    floats: true,
     create: (env: ObjectEnv) => new ShapeObject(build(), env, full),
   };
 }
@@ -32,17 +30,27 @@ function shapeEntry(
 /** Objects in picker order. Adding one here changes no other code. */
 export const OBJECTS: readonly ObjectEntry[] = [
   shapeEntry('triangle', 'Endless triangle', buildTriangle, { spinSeconds: 48 }),
-  shapeEntry('cube', 'Impossible cube', buildCube, { float: 'bob', glowSeconds: 7 }),
-  shapeEntry('trident', 'Impossible trident', buildTrident, { float: 'tilt', glowSeconds: 5 }),
+  {
+    id: 'cube',
+    label: 'Cube',
+    spinning: false,
+    spinOptional: true,
+    spinLabels: ['Left to right', 'Right to left'],
+    floats: true,
+    create: (env: ObjectEnv) => new CubeObject(env),
+  },
   {
     id: 'mobius',
     label: 'Mobius strip',
     spinning: false,
+    spinOptional: false,
+    spinLabels: WHEEL_LABELS,
+    floats: false,
     create: (env: ObjectEnv) => new MobiusObject(env),
   },
   shapeEntry('square', 'Impossible square', buildSquare, { spinSeconds: 40 }),
   shapeEntry('pentagon', 'Impossible pentagon', buildPentagon, { spinSeconds: 52 }),
-  shapeEntry('rhombus', 'Impossible rhombus', buildRhombus, { float: 'bob' }),
+  shapeEntry('rhombus', 'Impossible rhombus', buildRhombus, {}),
 ];
 
 export function findObject(id: ObjectId): ObjectEntry {

@@ -1,32 +1,46 @@
 # Objects
 
-Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [colour.md](colour.md), [pickers.md](pickers.md).
+Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [colour.md](colour.md), [star-look.md](star-look.md), [pickers.md](pickers.md).
 
 ## Purpose
 
-The seven illusion objects in the centre of the view.
+The six illusion objects in the centre of the view.
 
 ## Data model
 
-Registry ids in order: `triangle`, `cube`, `trident`, `mobius`, `square`, `pentagon`, `rhombus`.
-Settings `objectSpeed`, `spin`, `size`, `hidden`. `triangle`, `square` and `pentagon` are marked as
-spinning. `packages/geometry` returns `Shape` data: faces as flat convex polygons with a shade role
+Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhombus`. The cube's
+label is "Cube". A saved `trident` (removed in 0.5.0) falls back to `triangle`.
+Settings `objectSpeed`, `spin`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `size`, `hidden`. `triangle`, `square` and
+`pentagon` are marked `spinning`; the cube is marked `spinOptional`; every shape object is marked
+`floats` and the Mobius strip is not. Each entry has `spinLabels`, the Rotation button text for the
+saved `cw` and `ccw`: "Clockwise" and "Counter-clockwise", except the cube: "Left to right" and
+"Right to left". `canSpin(entry, cubeSpin)` in
+[types.ts](../../apps/web/src/objects/types.ts) is the one answer to "does it turn now". `packages/geometry` returns `Shape` data: faces as flat convex polygons with a shade role
 (`top`, `left`, `right`, `dark`), listed in paint order, and an optional path value per vertex for
-the travelling light.
+the travelling light. The cube is the exception: `buildFrameBox()` returns real 3D mesh data
+(positions, normals, indices per vertex), and `frameBoxRoutePoint()` gives the
+travelling light's position in 3D.
 
 ## Code map
 
 - [packages/geometry](../../packages/geometry/src/index.ts): [triangle.ts](../../packages/geometry/src/triangle.ts),
-  [cube.ts](../../packages/geometry/src/cube.ts), [trident.ts](../../packages/geometry/src/trident.ts),
+  [cube.ts](../../packages/geometry/src/cube.ts) (3D box mesh and light route),
   [ring.ts](../../packages/geometry/src/ring.ts) (square, pentagon, rhombus: the triangle chain for n sides),
   [mobius.ts](../../packages/geometry/src/mobius.ts), [view.ts](../../packages/geometry/src/view.ts).
 - [registry.ts](../../apps/web/src/objects/registry.ts): the object list.
 - [shape-mesh.ts](../../apps/web/src/objects/shape-mesh.ts): one merged mesh per shape, per-face
   flat shading, painted in array order with depth test off.
-- [shape-object.ts](../../apps/web/src/objects/shape-object.ts): spin, float, travelling light.
+- [shape-object.ts](../../apps/web/src/objects/shape-object.ts): spin, bob, travelling light, white dwarf halo, Gravity silhouette.
 - [shadow.ts](../../apps/web/src/objects/shadow.ts): soft drop shadow baked from a blurred silhouette.
+- [cube-object.ts](../../apps/web/src/objects/cube-object.ts): the cube as a depth-tested 3D mesh
+  at the rest pose of the owner's reference (tilt 24.2 degrees, turned 36 degrees, vertical squash 0.835), turntable spin about
+  the vertical axis, bob, travelling light, shadow, halo and Gravity fields.
 - [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip shaded from the
   theme tones, with a contrasting ball and its depth-free ghost.
+- [star-fx.ts](../../apps/web/src/objects/star-fx.ts) and [star-pieces.ts](../../apps/web/src/objects/star-pieces.ts):
+  White dwarf and Gravity, see [star-look.md](star-look.md). Every object also gives Gravity its
+  silhouette texture (`gravityTexture`) and its angle and bob (`pose`): a baked blurred silhouette
+  for the shapes, a baked disc for the Mobius strip, which tumbles in 3D.
 - [stage.ts](../../apps/web/src/viewport/stage.ts), [viewport.ts](../../apps/web/src/viewport/viewport.ts),
   [loop.ts](../../apps/web/src/viewport/loop.ts).
 
@@ -36,9 +50,15 @@ the travelling light.
    meshes.
 2. Selecting an object disposes the old one (geometry, materials, render targets), creates the new
    one and saves the choice.
-3. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen.
+3. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen. The
+   stage passes the direction, `canSpin` and `floating` in one reused `ObjectFrame`.
 4. Spinning shapes accumulate their angle from `dt x speed x direction`, so a change of direction
-   or speed continues from the current angle.
+   or speed continues from the current angle. The cube turns about the vertical axis (a turntable,
+   not a wheel in the picture plane) while `cubeSpin` is on: `cw` is left to right (the near side
+   moves towards the right), `ccw` right to left, at the object's motion speed. Its angle is
+   integrated, so it never jumps, and it keeps its angle when it is switched off.
+   The bob (9 s, 0.035 of the radius, vertical only) is scaled by an amount that eases to 0 in about
+   half a second when `floating` goes off and back to 1 when it goes on; its phase carries on.
 5. Opening the panel moves the object to the centre of the uncovered area; closing moves it back.
 
 How the impossible joins are built:
@@ -46,14 +66,32 @@ How the impossible joins are built:
 - Triangle: three square beams along the isometric x, y and z axes. Beam z passes in front of beam
   y, beam y in front of beam x, and beam x in front of beam z. That loop has no depth order, so beam
   x is painted twice (far part, then its start last). Three shade tones, one per axis.
-- Cube: twelve square beams in a three-quarter view. The rear bottom and rear right beams are
-  painted last, so they pass in front of front-frame beams they belong behind.
-- Trident: the six long edges run unbroken top to bottom. The middle prong is solid above the join
-  and empty below it, while the gaps beside it are empty above and solid below.
-- Trident (devil's fork): three round prongs at the top, drawn as strips of shade with a tip
-  ellipse, above two square bars joined into a U by a base. The six long edges run unbroken. The
-  middle prong is solid above the join and empty below it; the gaps beside it are empty above and
-  solid bar below, each capped by a top face. Flat faces only, no paint order needed.
+- Cube: an open box in real 3D, after the owner's reference drawing (not an impossible object).
+  Twelve solid square bars, one on each edge of the cube, each b by b (b is one seventh of the
+  edge) and flush with the outer surface, so a bar's inner depth equals its width. The bars meet at
+  eight solid corner blocks. Only the faces on the outside of that union are emitted (per bar its
+  four long faces, per corner block its three outer faces: 72 convex quads), with shared
+  coordinates at the joins and no overlapping or coplanar internal faces. Each face is flat shaded
+  by its true normal, so a bar seen through an opening shows exactly two stripes: a light top and a
+  darker side. The depth equal to the beam width is a measured result: every line seen through the
+  three openings lands within a few pixels of the reference at its scale. The model is
+  squashed along its vertical axis by 0.835 (`FRAME_BOX_SQUASH`), because the reference's vertical
+  edges are shorter than a true orthographic cube's at its slopes, and scaled so its corners stay
+  on the unit sphere. It is drawn depth tested, from the same orthographic camera as the other
+  objects. The model's rest pose matches the reference: tilted 24.2 degrees down and turned 36
+  degrees, so the front-left edges fall at about 30 degrees and the front-right edges rise at
+  about 16 degrees, the left face is narrower than the right and the top is a flatter rhombus.
+  Spin turns about the vertical axis from this pose.
+  The shader picks the theme tones from where each face points on screen (its true normal in view
+  space, the same for outside and inside faces): up is `top`, the sides `left` and `right`,
+  downward faces `dark`, so a turn re-lights the faces by itself. The Rainbow runs along the position in the box (it turns with
+  the box). The travelling light is a point on the six outline edges (`frameBoxRoutePoint`) that
+  glows on any surface within 0.28 of it, in the box's own space.
+- Cube shadow, halo and Gravity: at rest (not turning) they use a silhouette baked from the 3D mesh
+  at its current pose, so a box stopped mid-turn gets the outline it stopped at. While it turns
+  (`cubeSpin` on and speed above 0) they use a round soft disc instead, as the Mobius strip does,
+  because the outline changes all the time. The fields are rebaked when that state changes and
+  after a lost graphics context. Pose angle is always 0.
 - Square, pentagon, rhombus: the triangle's construction for any number of sides. Each side is a
   beam with an outer and an inner face split by a ridge; the next beam starts at the far corner of
   the outer face of the one before, so the ring closes exactly with no bar end past a corner. The
@@ -72,18 +110,23 @@ None.
 
 ## Rules and invariants
 
-Never flat. Orthographic view. Wheel spin about the view axis only; float is vertical or in-plane.
+Never flat. Orthographic view. Wheel spin about the view axis only; the float is vertical only, so
+it never fights the spin.
 No real-time shadow maps on impossible shapes. Spinning shapes fit at all angles: every shape is
 scaled so its farthest vertex is at radius 1, and the app scales that to the window or to the area
-beside the open panel. `spin` (`cw` default, or `ccw`) affects only spinning shapes, is kept while
-another object is shown, and never makes a shape jump. Faces grow by a hair so no seam shows between
-neighbours. The shadow offset stays fixed on screen while a shape spins. Nothing is allocated per
+beside the open panel. `spin` (`cw` default, or `ccw`) affects only shapes that turn now, is kept
+while another object is shown, and never makes a shape jump. The Rotation button is enabled exactly
+while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Spin
+switch shows only while the cube is selected. The Floating switch is disabled, with the title "The
+Mobius strip moves on its own", while the Mobius strip is selected. Faces grow by a hair so no seam shows between
+neighbours. The shadow offset stays fixed on screen while a shape spins. The Rotation button text comes from the object's `spinLabels`. Nothing is allocated per
 frame.
 
 ## Tests
 
-Planned: geometry unit tests; unit tests for angle continuity on speed and direction changes;
-Playwright switches every object; owner approves each by eye, spinning shapes in both directions.
+Planned: geometry unit tests; unit tests for angle continuity on speed and direction changes, for
+`canSpin` and for the float ease; Playwright switches every object, turns the cube's Spin on and off
+and checks the Rotation button, and checks Floating on and off; owner approves each by eye, spinning shapes in both directions.
 Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions
@@ -93,8 +136,15 @@ Tests are not written yet (deferred by the owner).
   and an impossible rhombus in a shallow isometric frame (60 and 120 degree corners), built by
   generalising the triangle's beam chain in 2D (`ring.ts`). Replace them when the drawing is
   attached.
-- The trident and the cube are best-effort constructions and need the owner's approval by eye.
-  The trident's round prongs end in a flat join with the bars, and the travelling light washes out
-  the prong shading while it passes.
-- Spin periods at 1x: triangle 48 s, square 40 s, pentagon 52 s. Float period 9 s.
+- The cube is a 3D construction from the owner's reference and needs the owner's approval by eye.
+  Differences: it is shaded in theme tones rather than line art, its thickness (half the border) is
+  measured from the drawing's floor band (about 0.54 of the border), and the drawing's vertical
+  edges are about 12 percent shorter than a true orthographic cube allows at those slopes, so the
+  silhouette is slightly taller than the drawing.
+- The Impossible trident was removed in 0.5.0 and the cube was renamed "Cube". The cube may now
+  spin (owner decision, 0.5.0), which overrides the earlier rule that it never turns. A cube that
+  stops turning keeps its angle.
+- Spin periods at 1x: triangle 48 s, cube 45 s, square 40 s, pentagon 52 s. Float period 9 s.
+- Every shape object bobs, not only the cube and rhombus as before; the in-plane tilt float was
+  dropped with the trident.
 - Assumption: beside the open panel the object shrinks to fit, see [app-shell.md](app-shell.md).

@@ -61,9 +61,17 @@ previews live without a storage write.
 |---|---|---|
 | `object` | object id | `triangle` |
 | `background` | background id | `tunnel` |
-| `preset`, `hue`, `strength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
+| `objectPreset`, `objectHue`, `objectStrength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
+| `backgroundPreset`, `backgroundHue`, `backgroundStrength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
 | `objectSpeed`, `backgroundSpeed` | one of 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8 (`SPEEDS`) | 1 |
 | `spin` | `cw`, `ccw` | `cw` |
+| `cubeSpin` | boolean | false |
+| `floating` | boolean | true |
+| `whiteDwarf`, `gravity` | boolean | false |
+| `breatheObject`, `breatheBackground` | boolean | false |
+| `rainbowObject`, `rainbowBackground` | boolean | false |
+| `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
+| `colourSpeed` | one of `SPEEDS` | 1 |
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
@@ -71,7 +79,8 @@ previews live without a storage write.
 | `quality` | `auto`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
 
-The level Auto picks is never saved. The panel page is runtime state and is never saved. The
+A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
+`triangle`. The level Auto picks is never saved. The panel page is runtime state and is never saved. The
 storage version stays 1: a field missing from an older entry falls back to its default alone.
 
 ## 6. Quality logic
@@ -126,8 +135,15 @@ them while Low holds, and show a note when the saved speed is above 2.
   `apps/web/src/objects` turns that data into Three.js meshes, using a split mesh or explicit render
   order for the join.
 - Use per-face shading and a soft drop shadow, not real-time shadow maps, which can expose the join.
-- Wheel spin rotates about the view axis only. Float is vertical movement or in-plane tilt only.
+- Wheel spin rotates about the view axis only. Float is vertical movement only (a bob of
+  `position.y`), so it never fights the spin. `Floating` off eases its amount to 0 in about half a
+  second and the phase carries on when it comes back.
 - Every spinning shape fits the view at all angles.
+- One answer to "does this object turn now": `canSpin(entry, cubeSpin)` in `objects/types.ts`
+  (`spinning` for the always-spinning shapes, `spinOptional` for the cube). The Rotation button
+  and the object (through `ObjectFrame.canSpin`) both read it. A cube that stops keeps its angle. The cube is real 3D geometry
+  (`buildFrameBox`, depth tested) that turns about the vertical axis, not a wheel spin; its button
+  text comes from `ObjectEntry.spinLabels`.
 - Spinning shapes accumulate their angle from elapsed time, speed and direction (`spin`), so a
   change of speed or direction continues from the current angle.
 - While the panel is open, the object's centre moves to the centre of the uncovered part of the
@@ -135,8 +151,45 @@ them while Low holds, and show a note when the saved speed is above 2.
   canvas size do not change.
 - The Mobius strip is ordinary geometry and may turn freely.
 - Backgrounds are full-screen shaders drawn by the same renderer.
+- Colour. Settings carry one colour per layer (preset, hue and strength). `deriveTheme(object,
+  background)` is pure: the object roles (faces, highlight) come from the object colour and the
+  background roles (`bgDark`, `bgMid`, `bgLine`, `bgAccent`, `fraserMid`) from the background colour;
+  it runs only when one of the four values changes. The panel does not use the theme: its colours
+  are fixed CSS values (the Graphite preset at strength 0), and nothing writes a CSS variable for
+  colour. Saves from before 0.5.0 hold one `preset`, `hue` and `strength`; `parseSettings` uses
+  them, each checked alone, as the fallback of both layers, and the saved shape no longer has them
+  (the storage version stays 1).
+- Colour animation. `ColourFx` holds six shared uniforms: a strength multiplier for the object and
+  one for the background (Breathe moves each only when its own `breathe` switch is on), a hue turn
+  for each, and one rainbow amount for each. Each layer has its own breathe and hue clocks, advanced
+  by the real delta times that layer's effective colour speed (0 while held; the Breathe clock
+  capped at 4x, the hue at 60 degrees a second). The loop does not idle while either layer moves.
+  A GLSL helper (`viewport/fx-glsl.ts`, `fxApply`) converts each role colour to HSL, moves the hue,
+  scales the saturation and converts back, so each role keeps its lightness. Object shaders add a
+  per-fragment hue offset (`vPath`, the angle round the centre, or the Mobius running angle).
+  Background shaders call `fxSetup(index)` with an element index (tunnel ring, grid cell, moire ring,
+  wave band, cafe row, scintillating node, Zollner line, Fraser ring) at the start of `main`.
+  Thumbnails use a `ColourFx` and `StarFx` that never move.
+- White dwarf and Gravity (`objects/star-fx.ts`, `star-pieces.ts`, `viewport/gravity.ts`). `StarFx`
+  eases three uniforms (face, halo, bend) towards their targets: the first two follow `whiteDwarf`,
+  the bend follows `gravity` at detail 2 or more while the object shows. The face lightness is the
+  same `fxApply` helper (top .97, left .9, right .8, dark .66). The halo is a quad behind the body
+  drawn additively. Both it and Gravity read the object's wide-blurred silhouette: baked once, on
+  first need, by `ShadowBaker.bakeWide` into a 256 px render target (half floats where the card can
+  draw to them, so the slope has no 8-bit steps), and baked again on context restore. The blur
+  spread is about 0.2 object units, so the field reaches about half a radius past the outline. The
+  Mobius strip tumbles in 3D, so it bakes a disc of radius 0.9 instead (halo and gravity alike).
+  `GravityField` (one for the live scene, one that stays off for thumbnails) holds the shared
+  uniforms every background reads: the texture, a `vec4` of the object's centre in drawing pixels
+  (bob included), radius in drawing pixels and strength, and the cosine and sine of the object's
+  angle. `ObjectInstance.pose` gives the angle and the bob each frame without allocation. In the
+  background header `bendPos()` returns early when the strength is 0, or outside the texture's box;
+  otherwise it rotates the pixel into object space, takes the 4-tap gradient of the field, and moves
+  the position toward the shape by `gradient x radius x 0.16 x strength`, fading to 0 at the field's
+  edge. The shape's outline shapes the pull, so a triangle and a square bend differently. Every
+  background shader calls `bendPos()` for its position.
 - Thumbnails render once through the same renderer and are cached as images. Only the hovered tile
-  animates. Rebuild them when a colour drag ends.
+  animates. Rebuild them when a colour drag ends, only for the kind whose colour changed (object thumbnails use the object colour, background thumbnails the background colour).
 - The frame loop is time-based, clamps large deltas, and applies the frame cap. Each layer's time
   advances by the delta times its own speed. The background's pattern clock is signed: it advances
   by the delta times its speed times the direction (`backgroundDirection`, +1 or -1) and wraps into
@@ -144,7 +197,7 @@ them while Low holds, and show a note when the saved speed is above 2.
   effects (ageing, phase offsets, surge) use a separate reaction clock of the delta times the lesser
   of the speed and 2, never negative, so they never run faster than 2x. The scintillating grid's
   flash gap is measured in real time. The frame passes these as three numbers (`dt`, `dtReact`,
-  `dtReal`) and a direction `sign` in one reused object. Phase-driven key effects (tunnel speed burst,
+  `dtReal`) and a direction `sign` in one reused object. A background without direction labels (warped grid, Fraser spiral) always gets +1. Phase-driven key effects (tunnel speed burst,
   Fraser spin kick) step by `sign` and so follow the direction. A layer at speed 0 is frozen: it takes no time, cursor
   or key input, and key presses sent meanwhile are dropped, not played later.
 - With both speeds at 0, the picture is still redrawn when something visible changes (selection,
@@ -203,9 +256,16 @@ use its events too, so unplugging applies at once.
 - `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
   With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
   pending ones are cleared. Backgrounds are unchanged.
-- Reduced motion: both layers run at an effective speed of 0 for the session, and their sliders show
-  0. Moving a slider releases that layer, and its new value saves on release. Until then the saved
-  speed is kept.
+- Reduced motion: the object, the background and the colour run at an effective speed of 0 for the
+  session, and their sliders show 0; the colour starts at the base colour. Moving a slider releases
+  that layer, and its new value saves on release. Until then the saved speed is kept.
+- Each Colour speed slider is the motion slider with a different label (`objectColourSpeed` with
+  `objectColourHeld`, `backgroundColourSpeed` with `backgroundColourHeld`, the same Low hold). It
+  sits in its layer's group on page 2, after the Breathe and Rainbow switches, and shows only while
+  one of that layer's two is on. A saved `colourSpeed` from before the split is the fallback of
+  both fields and is no longer written. The Object | Background colour selector is a segmented control (a group of buttons,
+  each with `aria-pressed`); the layer is runtime state (`colourLayer`) and is never saved. The
+  panel's colours are fixed CSS values: no code writes a CSS variable for colour.
 - The menu button hides only when auto-hide is on and the panel is closed.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is.
@@ -213,20 +273,28 @@ use its events too, so unplugging applies at once.
 
 ## 11. Testing
 
-- Unit: settings fallback (including `spin`, `backgroundDirection`, the reaction switches and the
-  speed set), the Low speed hold, signed background time with negative wrap, the reaction clock cap
+- Unit: settings fallback (including `spin`, `backgroundDirection`, the reaction switches, the
+  speed set, a saved `trident`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, the breathe
+  and rainbow switches, `objectColourSpeed`, `backgroundColourSpeed` (with the old `colourSpeed` as fallback), and the move from one saved colour to a colour per layer), the colour clock (Breathe range and period, the hue rate cap, frozen
+  at 0, per-layer Breathe), `deriveTheme` giving object roles from the object colour and background
+  roles from the background colour, `canSpin`, the float ease, the effect easing and the Gravity
+  detail target, the Low speed hold, signed background time with negative wrap, the reaction clock cap
   and the real-time flash gap, input switches, per-layer speed and freeze, spin angle continuity,
   registries, quality logic, colour derivation, geometry, delta clamp, input normalisation, drag
   versus click, wake lock re-request, CPU calculation, and parsers for each OS command output using
   saved samples.
 - Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
-  background, reaction switches, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
+  background, reaction switches, Spin shown only for the cube and the Rotation button following it,
+  Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
+  Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
+  Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a
+  triangle and a square differently and only at High and Max, reduced motion holding the colour, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
   errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
   unreachable.
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
-- Manual: illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
+- Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, 8 hour run, flash check.
 
 ## 12. CI

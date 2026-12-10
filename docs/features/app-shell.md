@@ -10,16 +10,20 @@ open panel, plus launch scripts.
 ## Data model
 
 `autoHide`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
-`keyboardReactions`, `size`, `hidden` from settings. Whether the panel is open, which page it shows
-(`page`: `shapes` or `motion`, not saved, `shapes` on every load), and the reduced-motion holds on
-each layer, are runtime state in
+`keyboardReactions`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
+`breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
+`size`, `hidden` from settings. Whether the panel is open, which page it shows
+(`page`: `shapes` or `motion`, not saved, `shapes` on every load), which layer the colour controls
+edit (`colourLayer`: `object` or `background`, not saved, `object` on every load), and the reduced-motion holds on
+each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColourHeld`), are runtime state in
 [state.ts](../../apps/web/src/store/state.ts).
 
 ## Code map
 
 - [app.ts](../../apps/web/src/app/app.ts): wires store, renderer, loop, panel and services; Esc and
-  outside click; theme variables; reduced-motion query.
+  outside click; the scene theme (never the panel's colours); reduced-motion query.
 - [panel.ts](../../apps/web/src/app/panel.ts): the burger button and the two-page panel, in PRD order.
+- [segmented.ts](../../apps/web/src/app/segmented.ts): the segmented control (the Object | Background | Both colour selector).
 - [sliders.ts](../../apps/web/src/app/sliders.ts), [dom.ts](../../apps/web/src/app/dom.ts): native
   range sliders with stops, DOM and icon helpers. No `innerHTML`.
 - [layout.ts](../../apps/web/src/app/layout.ts): where the object goes, closed and open.
@@ -32,14 +36,19 @@ each layer, are runtime state in
 
 1. The whole panel is live. Every row works; there are no disabled placeholder rows (owner decision:
    M1 to M6 were built together). The real disabled states remain: Rotation for objects that do not
-   spin, Max when power is not mains, interval rows hidden unless quality is Auto.
+   spin now, Max when power is not mains, interval rows hidden unless quality is Auto.
 2. Click the burger button: the panel expands from it (a `clip-path` transition) and the object
    moves to the centre of the uncovered part of the window with the same easing and duration
    (320 ms, `cubic-bezier(0.2, 0.8, 0.2, 1)`).
 3. Esc, outside click or the close button "X" closes it, returns focus to the burger button, and the
    object moves back to the window centre. The closed panel is `inert`, so its controls cannot take
    focus.
-4. The eye button on the "Object" row hides the object (eye with a slash) or reveals it (plain eye).
+4. The eye button on the "Object" row hides the object (eye with a slash) or reveals it (plain eye). While hidden, page 1 keeps only the heading row: the picker and Size
+   slider sit in a `collapse` wrapper that folds (grid rows and opacity, `--dur`, instant with reduce
+   motion) and is `inert`. The Colour selector switches to Background with Object and Both disabled (title
+   "The object is hidden") and the previous selection returns on show. Page 2's Object group and its
+   separator get `hidden`, and with it the object's Colour speed slider. Focus stays on
+   the eye button. Nothing is saved but `hidden`.
 5. The chevron button in the page row swaps the page. The old page gets `hidden`, the other page is
    shown and plays a short CSS slide in (transform and opacity only), and the same button turns half
    a turn (CSS transition, `--dur` and `--ease`) with its name changing between "Show motion and
@@ -52,6 +61,16 @@ each layer, are runtime state in
    `backgroundDirection`; its text comes from the active background (see
    [backgrounds.md](backgrounds.md)) and it is disabled for the warped grid. The Cursor and Keyboard
    switches save `cursorReactions` and `keyboardReactions`.
+   Page 2's Object group also has the Spin switch (shown only for the cube), the Floating switch
+   (disabled for the Mobius strip), the White dwarf and Gravity switches, and Breathe and Rainbow
+   for the object colour, followed by the object's Colour speed slider; its Background group has Breathe and Rainbow for the background colour, followed by the background's Colour speed slider. Each slider shows only while that layer's Breathe or Rainbow is on and saves only its own field. Page 1's Colour group sits under
+   the background picker, in the Background section, and has an Object | Background | Both selector
+   (default Both) above the presets, Hue and Strength, which edit and show the selected layer (Both
+   shows the object's values and edits both layers). The Rotation button follows `canSpin`, so it is enabled for the cube only while
+   Spin is on. The Gravity switch keeps working at Medium and Low, but nothing shows there, and its
+   tooltip says so.
+   The panel has one fixed neutral grey look in `styles.css` and never follows the chosen colours
+   or the colour animation: no code writes a colour CSS variable.
 8. The fullscreen button in the header enters or leaves fullscreen.
 9. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
    One timer, re-armed from the last activity time, not one per event.
@@ -67,18 +86,20 @@ None.
 ## Rules and invariants
 
 The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header, page row and
-bottom (auto-hide and footer) are shared by both pages. Closed panel controls are not focusable.
-The page is runtime state and is not saved. The panel scrolls when the window is short. The Rotation button is disabled for
+bottom (fullscreen note and footer) are shared by both pages. The auto-hide switch is the last item
+of page 2, in the "Menu" group after Performance. Closed panel controls are not focusable.
+While the object is hidden its controls (picker, Size, page 2 Object group) are not focusable. The page is runtime state and is not saved. The panel scrolls when the window is short. The Rotation button is disabled for
 objects that do not spin. The interval label and slider show only when quality is Auto; the saved
 interval still applies in manual modes. The background stays full window when the object moves. Icon
 buttons have accessible names. With reduce motion on, skip the panel transition, swap pages instantly without
-turning the chevron, move the object without a transition, keep the logo still, and start both layers stopped as in [TECH_SPEC section
+turning the chevron, move the object without a transition, keep the logo still, and start the object, the background and the colour stopped as in [TECH_SPEC section
 10](../TECH_SPEC.md#10-front-end). The object is placed from CSS pixels; `size` changes move it
 without a transition.
 
 ## Tests
 
-Planned: Playwright for open, close by each route, control order on both pages, page swap (title,
+Planned: Playwright for the Spin, Floating, White dwarf, Gravity, Breathe, Rainbow, the colour layer selector and Colour speed controls
+(shown, hidden and disabled as described), open, close by each route, control order on both pages, page swap (title,
 chevron name, focus kept, page kept across close and reopen, reset on reload, instant with reduced
 motion), keyboard use, show and hide, motion sliders including 4x and 8x and the Low hold (greyed
 stops, note, saved speed kept), rotation button enabled and disabled, direction button labels per

@@ -6,7 +6,7 @@ export interface Theme {
   readonly left: Rgb;
   readonly right: Rgb;
   readonly dark: Rgb;
-  /** Moving light on the cube edges and trident prongs. */
+  /** Moving light on the cube edges. */
   readonly highlight: Rgb;
   /** Background palette, already dimmed (except `fraserMid`). */
   readonly bgDark: Rgb;
@@ -15,11 +15,6 @@ export interface Theme {
   readonly bgAccent: Rgb;
   /** Flat middle tone of the Fraser spiral, `#999` at strength 0. Never dimmed. */
   readonly fraserMid: Rgb;
-  /** Interface colours. */
-  readonly accent: Rgb;
-  readonly panel: Rgb;
-  readonly text: Rgb;
-  readonly textMuted: Rgb;
 }
 
 // PLACEHOLDER(owner): how far backgrounds are dimmed (1 = full brightness). One constant.
@@ -37,10 +32,6 @@ const L = {
   bgLine: 0.62,
   bgAccent: 0.58,
   fraserMid: 0.6,
-  accent: 0.66,
-  panel: 0.08,
-  text: 0.95,
-  textMuted: 0.72,
 } as const;
 
 /** Saturation scale per role, multiplied by strength (0 to 1). */
@@ -50,11 +41,10 @@ const S = {
   bg: 0.8,
   fraserMid: 0.5,
   accent: 0.9,
-  panel: 0.35,
-  text: 0.12,
 } as const;
 
-function hslToRgb(h: number, s: number, l: number): Rgb {
+/** Writes the colour of an HSL triple into `out`. */
+function hslInto(out: number[], h: number, s: number, l: number): void {
   const hh = (((h % 360) + 360) % 360) / 360;
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
@@ -67,7 +57,15 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
     if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
     return p;
   };
-  return [ch(hh + 1 / 3), ch(hh), ch(hh - 1 / 3)];
+  out[0] = ch(hh + 1 / 3);
+  out[1] = ch(hh);
+  out[2] = ch(hh - 1 / 3);
+}
+
+function hslToRgb(h: number, s: number, l: number): Rgb {
+  const out = [0, 0, 0];
+  hslInto(out, h, s, l);
+  return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0];
 }
 
 function dim(c: Rgb, base: Rgb, amount: number): Rgb {
@@ -78,25 +76,34 @@ function dim(c: Rgb, base: Rgb, amount: number): Rgb {
   ];
 }
 
-export function deriveTheme(hue: number, strength: number): Theme {
-  const k = Math.min(1, Math.max(0, strength / 100));
-  const role = (l: number, s: number): Rgb => hslToRgb(hue, s * k, l);
-  const bgDark = role(L.bgDark, S.bg);
+/** A colour layer: the hue in degrees and the strength from 0 to 100. */
+export interface LayerColour {
+  readonly hue: number;
+  readonly strength: number;
+}
+
+/**
+ * The colours of the scenes. The object roles (faces and highlight) come from the object colour,
+ * the background roles from the background colour. The interface uses neither: the panel has one
+ * fixed neutral look of its own.
+ */
+export function deriveTheme(object: LayerColour, background: LayerColour): Theme {
+  const ko = Math.min(1, Math.max(0, object.strength / 100));
+  const kb = Math.min(1, Math.max(0, background.strength / 100));
+  const obj = (l: number, s: number): Rgb => hslToRgb(object.hue, s * ko, l);
+  const bg = (l: number, s: number): Rgb => hslToRgb(background.hue, s * kb, l);
+  const bgDark = bg(L.bgDark, S.bg);
   return {
-    top: role(L.top, S.shade),
-    left: role(L.left, S.shade),
-    right: role(L.right, S.shade),
-    dark: role(L.dark, S.shade),
-    highlight: role(L.highlight, S.highlight),
+    top: obj(L.top, S.shade),
+    left: obj(L.left, S.shade),
+    right: obj(L.right, S.shade),
+    dark: obj(L.dark, S.shade),
+    highlight: obj(L.highlight, S.highlight),
     bgDark,
-    bgMid: dim(role(L.bgMid, S.bg), bgDark, BACKGROUND_DIM),
-    bgLine: dim(role(L.bgLine, S.bg), bgDark, BACKGROUND_DIM),
-    bgAccent: dim(role(L.bgAccent, S.accent), bgDark, BACKGROUND_DIM),
-    fraserMid: role(L.fraserMid, S.fraserMid),
-    accent: role(L.accent, S.accent),
-    panel: role(L.panel, S.panel),
-    text: role(L.text, S.text),
-    textMuted: role(L.textMuted, S.text),
+    bgMid: dim(bg(L.bgMid, S.bg), bgDark, BACKGROUND_DIM),
+    bgLine: dim(bg(L.bgLine, S.bg), bgDark, BACKGROUND_DIM),
+    bgAccent: dim(bg(L.bgAccent, S.accent), bgDark, BACKGROUND_DIM),
+    fraserMid: bg(L.fraserMid, S.fraserMid),
   };
 }
 

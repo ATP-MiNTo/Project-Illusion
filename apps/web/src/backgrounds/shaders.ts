@@ -26,7 +26,7 @@ export const SCINT_DRIFT: readonly [number, number] = [6, 3];
 export const TUNNEL = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 c = R * 0.5 + (uPointer - 0.5) * R * 0.35 * uPresence;
   float scale = 0.5 * min(R.x, R.y);
   float r = length((p - c) / scale);
@@ -34,6 +34,8 @@ void main() {
   // 16 rings pass per loop, so the loop is seamless. Rings move towards the vanishing point.
   // uPhase is the speed burst: whole rings the CPU has added, wrapped at one ring.
   float w = 3.2 * depth + 16.0 * (uTime / uPeriod) + uPhase;
+  // The hue flows continuously with the ring coordinate, so it never steps.
+  fxSetup(w - 0.25);
   float band = cos(TAU * w);
   float e = fwidth(band) * 0.8 * aaw() + 0.002;
   float b = smoothstep(-e, e, band);
@@ -48,7 +50,7 @@ void main() {
 export const GRID = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 m = uPointer * R;
   float ph = uTime / uPeriod * TAU;
   float cell = 48.0;
@@ -73,6 +75,8 @@ void main() {
     q += dd / max(dist, 1.0) * amp * cos(k * 3.0);
   }
   vec2 f = abs(fract(q / cell + 0.5) - 0.5) * cell;
+  // A smooth diagonal coordinate in cell units: the hue flows through lines and fills alike.
+  fxSetup((q.x + q.y) / cell);
   float d = min(f.x, f.y);
   float aa = aaw();
   float line = 1.0 - smoothstep(1.1 - aa * 0.5, 1.1 + aa, d);
@@ -89,7 +93,7 @@ void main() {
 export const MOIRE = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   float ph = uTime / uPeriod * TAU;
   vec2 c1 = R * 0.5;
   // The second set drifts round a small circle, once per loop, and follows the cursor.
@@ -98,6 +102,7 @@ void main() {
   float d1 = abs(fract(length(p - c1) / lam + 0.5) - 0.5) * lam;
   float r2 = length(p - c2);
   float n2 = floor(r2 / lam + 0.5);
+  fxSetup(length(p - c1) / lam + r2 / lam);
   float d2 = abs(r2 - n2 * lam);
   float aa = aaw();
   float w = 1.15;
@@ -124,7 +129,7 @@ void main() {
 export const WAVES = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 m = uPointer * R;
   float ph = uTime / uPeriod * TAU;
   float y = p.y;
@@ -148,6 +153,7 @@ void main() {
   float wm = uPresence * exp(-dot(dm, dm) / (2.0 * 170.0 * 170.0));
   y -= dm.y * 0.55 * wm;
   float u = y / 22.0;
+  fxSetup(u * 0.5 + 0.25);
   float t = abs(fract(u * 0.5) * 2.0 - 1.0);
   float e = fwidth(t) * 0.8 * aaw() + 0.002;
   float s = smoothstep(0.5 - e, 0.5 + e, t);
@@ -161,12 +167,14 @@ void main() {
 export const CAFE = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 m = uPointer * R;
   float T = ${CAFE_TILE.toFixed(1)};
   // The mortar is a tenth of a tile high and mid grey, between the dark and light tiles.
   float mortarW = T * 0.1;
   float row = floor(p.y / T);
+  // Continuous down the rows and along them, so tiles blend into their neighbours.
+  fxSetup(p.y / T + p.x / (T * 2.0));
   float rowC = (row + 0.5) * T;
   float odd = mod(row, 2.0);
   float dir = odd < 0.5 ? 1.0 : -1.0;
@@ -204,7 +212,7 @@ float hash21(vec2 v) {
 
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 m = uPointer * R;
   float cell = ${SCINT_CELL.toFixed(1)};
   vec2 drift = vec2(${SCINT_DRIFT[0].toFixed(1)}, ${SCINT_DRIFT[1].toFixed(1)}) * cell * (uTime / uPeriod);
@@ -217,6 +225,7 @@ void main() {
     1.0 - smoothstep(barW - aa, barW + aa, f.y)
   );
   vec2 node = floor(g + 0.5);
+  fxSetup(g.x + g.y);
   float dotR = cell * 0.17;
   float dotM = 1.0 - smoothstep(dotR - aa, dotR + aa, length(f));
   vec2 nodeScreen = node * cell - drift;
@@ -248,7 +257,7 @@ void main() {
 export const ZOLLNER = /* glsl */ `
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 m = uPointer * R;
   float ang = ${ZOLLNER_ANGLE.toFixed(4)};
   vec2 c = p - R * 0.5;
@@ -258,6 +267,7 @@ void main() {
   float S = ${ZOLLNER_SPACING.toFixed(1)};
   float H = 22.0;
   float i = floor(q.y / S + 0.5);
+  fxSetup(q.y / S);
   float vl = q.y - i * S;
   float aa = aaw();
   float line = 1.0 - smoothstep(3.0 - aa, 3.0 + aa, abs(vl));
@@ -312,13 +322,15 @@ const float MIN_RADIUS = 4.0;
 
 void main() {
   vec2 R = uRes / uDpr;
-  vec2 p = gl_FragCoord.xy / uDpr;
+  vec2 p = bendPos();
   vec2 c = R * 0.5 + (uPointer - 0.5) * R * 0.4 * uPresence;
   vec2 d = p - c;
   float dist = length(d);
   float r0 = REFERENCE * min(R.x, R.y);
   float L = log(GROWTH);
   float k = floor(log(max(dist, 0.001) / r0) / L + 0.5);
+  // Only the middle tone follows the rainbow, ring by ring. The dashes stay black and white.
+  fxSetup(log(max(dist, 0.001) / r0) / L);
   float rk = r0 * exp(k * L);
 
   vec3 mid = uFraserMid;

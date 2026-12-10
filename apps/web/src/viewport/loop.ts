@@ -1,5 +1,11 @@
 import type { AppStore } from '../store/state.ts';
-import { effectiveBackgroundSpeed, effectiveObjectSpeed } from '../store/state.ts';
+import {
+  effectiveBackgroundSpeed,
+  effectiveBackgroundColourSpeed,
+  effectiveObjectColourSpeed,
+  effectiveObjectSpeed,
+} from '../store/state.ts';
+import type { ColourSettings } from './colour-fx.ts';
 import type { InputSource } from '../input/input-source.ts';
 import type { Placement } from './placement.ts';
 import type { Stage } from './stage.ts';
@@ -32,6 +38,14 @@ export class FrameLoop {
   private interval = 1000 / 60;
   private dirty = true;
   private running = false;
+  private readonly colour: ColourSettings = {
+    breatheObject: false,
+    breatheBackground: false,
+    rainbowObject: false,
+    rainbowBackground: false,
+    speedObject: 0,
+    speedBackground: 0,
+  };
 
   constructor(
     private readonly store: AppStore,
@@ -94,7 +108,18 @@ export class FrameLoop {
     const objectSpeed = effectiveObjectSpeed(s);
     const backgroundSpeed = effectiveBackgroundSpeed(s);
     const moving = this.placement.moving;
-    const animating = objectSpeed > 0 || backgroundSpeed > 0;
+    const c = this.colour;
+    c.breatheObject = s.breatheObject;
+    c.breatheBackground = s.breatheBackground;
+    c.rainbowObject = s.rainbowObject;
+    c.rainbowBackground = s.rainbowBackground;
+    c.speedObject = effectiveObjectColourSpeed(s);
+    c.speedBackground = effectiveBackgroundColourSpeed(s);
+    const fx = this.stage.fx;
+    // The colour has its own clock: it moves while the layers are stopped, and the loop must not
+    // idle while it does. The star look counts too while it fades.
+    const animating =
+      objectSpeed > 0 || backgroundSpeed > 0 || fx.animating(c) || this.stage.starSettling;
 
     const previewing = this.hooks.stepPreview(dt);
     if (!animating && !this.dirty && !moving) {
@@ -105,17 +130,22 @@ export class FrameLoop {
     this.dirty = false;
 
     if (moving) this.placement.step(dtMs);
+    fx.step(dt, c);
+    this.stage.stepEffects(dt, s.hidden);
     if (objectSpeed > 0 && !s.hidden) {
-      this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1);
+      this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s.cubeSpin, s.floating);
     }
     if (backgroundSpeed > 0) {
       // The pattern clock follows the speed and the direction. Key effects age at no more than 2x,
       // and the flash gap counts real time.
+      // A background without direction labels always runs forward, whatever is saved.
+      const sign =
+        s.backgroundDirection === 'reverse' && this.stage.backgroundHasDirection ? -1 : 1;
       this.stage.updateBackground(
-        dt * backgroundSpeed * (s.backgroundDirection === 'forward' ? 1 : -1),
+        dt * backgroundSpeed * sign,
         dt * Math.min(backgroundSpeed, REACTION_SPEED_CAP),
         dt,
-        s.backgroundDirection === 'forward' ? 1 : -1,
+        sign,
         this.input,
       );
     }

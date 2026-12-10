@@ -21,7 +21,8 @@ Reads both registries. Cached thumbnail images (data URLs) in memory.
 ## Key flows
 
 1. Thumbnails render once, when the panel first opens, then again after a colour change ends (a
-   slider release or a preset click). If the panel is closed then, they rebuild on the next open.
+   slider release or a preset click), for the kind whose colour changed only: object thumbnails use
+   the object colour and background thumbnails the background colour. If the panel is closed then, they rebuild on the next open.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
 4. A rebuilt thumbnail is drawn into one 144 by 108 render target on the main renderer, read into

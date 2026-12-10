@@ -7,6 +7,8 @@ import {
   Vector2,
   WebGLRenderTarget,
   LinearFilter,
+  HalfFloatType,
+  UnsignedByteType,
 } from 'three';
 import type { Object3D, Texture, WebGLRenderer } from 'three';
 
@@ -57,6 +59,9 @@ export class ShadowBaker {
   private readonly stepUniform: { value: Vector2 } = { value: new Vector2() };
   private readonly blurQuad: Mesh;
   private readonly temp: WebGLRenderTarget;
+  /** The wide blur works in half floats where it can, so its slope has no 8-bit steps. */
+  private readonly wideTemp: WebGLRenderTarget;
+  private readonly precise: boolean;
 
   constructor(private readonly renderer: WebGLRenderer) {
     this.blurMaterial = new ShaderMaterial({
@@ -69,7 +74,10 @@ export class ShadowBaker {
     this.blurQuad = new Mesh(new PlaneGeometry(2, 2), this.blurMaterial);
     this.blurQuad.frustumCulled = false;
     this.blurScene.add(this.blurQuad);
+    const ext = renderer.extensions;
+    this.precise = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
     this.temp = this.makeTarget();
+    this.wideTemp = this.makeWideTarget();
   }
 
   makeTarget(): WebGLRenderTarget {
@@ -77,6 +85,16 @@ export class ShadowBaker {
       depthBuffer: false,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
+    });
+  }
+
+  /** A target for `bakeWide`: half floats when the graphics card can draw to them. */
+  makeWideTarget(): WebGLRenderTarget {
+    return new WebGLRenderTarget(SIZE, SIZE, {
+      depthBuffer: false,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      type: this.precise ? HalfFloatType : UnsignedByteType,
     });
   }
 
@@ -97,6 +115,32 @@ export class ShadowBaker {
     r.setRenderTarget(null);
   }
 
+  /**
+   * Draws `silhouette` into `out` with a much wider blur, for the white dwarf halo and for the
+   * gravity field. The blur has a spread of about 0.2 object units, so the field reaches about
+   * half a radius beyond the outline. The taps spread out pass by pass, so the result stays
+   * smooth. `out` must come from `makeWideTarget` and belongs to the caller.
+   */
+  bakeWide(silhouette: Object3D, out: WebGLRenderTarget): void {
+    const r = this.renderer;
+    const temp = this.wideTemp;
+    this.silhouetteScene.add(silhouette);
+    r.setRenderTarget(temp);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(this.silhouetteScene, this.camera);
+    this.silhouetteScene.remove(silhouette);
+
+    const fine = 1.6 / SIZE;
+    const coarse = 4 / SIZE;
+    this.pass(temp.texture, out, fine, 0);
+    this.pass(out.texture, temp, 0, fine);
+    this.pass(temp.texture, out, coarse, 0);
+    this.pass(out.texture, temp, 0, coarse);
+    this.pass(temp.texture, out, coarse * 0.5, 0);
+    r.setRenderTarget(null);
+  }
+
   private pass(src: Texture, dst: WebGLRenderTarget, sx: number, sy: number): void {
     this.texUniform.value = src;
     this.stepUniform.value.set(sx, sy);
@@ -106,6 +150,7 @@ export class ShadowBaker {
 
   dispose(): void {
     this.temp.dispose();
+    this.wideTemp.dispose();
     this.blurMaterial.dispose();
     this.blurQuad.geometry.dispose();
   }

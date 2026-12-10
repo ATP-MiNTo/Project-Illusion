@@ -1,6 +1,6 @@
 # Backgrounds
 
-Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [input.md](input.md), [quality.md](quality.md).
+Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [input.md](input.md), [quality.md](quality.md), [colour.md](colour.md), [star-look.md](star-look.md).
 
 ## Purpose
 
@@ -11,7 +11,8 @@ Eight moving illusion backgrounds that react to the cursor and to the keyboard.
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
 Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
 (`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
-Direction button shows; an entry without it (the warped grid) has no direction:
+Direction button shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
+disabled and the loop always runs it forward (sign 1), whatever direction is saved:
 
 | Background | Forward | Reverse |
 | --- | --- | --- |
@@ -22,7 +23,7 @@ Direction button shows; an entry without it (the warped grid) has no direction:
 | Cafe wall | Slide | Slide swapped |
 | Scintillating grid | Drift forward | Drift back |
 | Zollner lines | Travel | Travel swapped |
-| Fraser spiral | Turn | Turn swapped |
+| Fraser spiral | none | none |
 
 Fraser spiral shape (lengths are fractions of the ring's radius unless said otherwise):
 
@@ -109,6 +110,30 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   about 3 s, then ease back. The dashes stay pure black and white and the middle tone is not
   changed.
 
+Colour animation (0.5.0). The header in `base.ts` renames the theme uniforms (`uBgDarkBase` and so
+on) and defines `uBgDark`, `uBgMid`, `uBgLine`, `uBgAccent` and `uFraserMid` as globals that each
+shader fills with `fxSetup(index)`. `fxSetup` runs the shared `fxApply` helper
+([colour.md](colour.md)) on each colour with the background's Breathe strength multiplier and, when Rainbow
+background is on, a hue offset of the clock plus 0.08 of a turn per element index. The index is
+continuous, never floored, so the hue flows smoothly through lines, fills, rows or rings with no
+visible step: tunnel `w - 0.25`; grid `(q.x + q.y) / cell` on the bent position; moire the radius of
+each set over the spacing, summed; waves `u / 2 + 0.25`; cafe `p.y / T + p.x / 2T`; scintillating
+`g.x + g.y`; Zollner `q.y / S`; Fraser `log(dist / r0) / log(4/3)`, for the middle tone only (the
+dashes stay pure black and white). Nothing is rebuilt: three shared uniforms (`uFxStrength`,
+`uFxHue`, `uFxRainbow`, the background's own) are the only per-frame colour change. Thumbnails pass a `ColourFx` that
+never moves.
+
+Gravity (0.5.0). The shared `GravityField` ([star-look.md](star-look.md)) is passed in the
+background environment and read by reference: `uGravTex` (the object's blurred silhouette),
+`uGravA` (the object's centre and radius in drawing pixels, bob included, and the strength) and
+`uGravRot` (cosine and sine of the object's angle). `bendPos()` returns the pixel position in CSS
+pixels. With strength 0, or outside the texture's box, it is plain `gl_FragCoord`. Inside, it
+rotates the pixel into object space, takes the slope of the silhouette with 4 taps, and moves the
+position toward the shape along it, falling to 0 at the field's edge; so the bend follows the
+object's outline. Every shader takes its position from `bendPos()`. The stage places the field
+every drawn frame, with strength above 0 only while Gravity runs at High or Max. Thumbnails pass a
+field that stays off.
+
 ## Outside calls
 
 None.
@@ -137,10 +162,12 @@ Everything the update touches is allocated once.
 
 ## Tests
 
-Planned: Playwright switches every background and presses keys on each with no console or shader
+Planned: unit tests that `fxSetup` indices are whole numbers that change only at pattern edges (by
+sampling), that Gravity strength 0 leaves the position unchanged, and that the Fraser dashes stay
+black and white under Rainbow; Playwright switches every background and presses keys on each with no console or shader
 errors; loop period unit tests (including cafe wall and Fraser); unit tests that speed 0 freezes
 time and input; signed time wrap for negative values and no jump when the direction changes;
-direction labels per entry (none for the warped grid); key effect unit tests on `ReactionStack`: a press during a running effect does not
+direction labels per entry (none for the warped grid and the Fraser spiral), and that a background without labels runs forward under a saved reverse; key effect unit tests on `ReactionStack`: a press during a running effect does not
 reset it, all pending presses in a frame start (not one per frame), the cap holds at 8 and the 9th
 press is dropped with running ones untouched, the 0.7 s gap applies to the scintillating grid only and counts real time at 4x and 8x, reaction
 ageing is capped at 2x,

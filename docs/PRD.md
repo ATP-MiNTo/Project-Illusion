@@ -52,27 +52,43 @@ Fixed header and page row, in this order:
 Page 1, "Shapes & colour":
 
 1. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
-   the object; while it is hidden a plain eye reveals it
+   the object; while it is hidden a plain eye reveals it. While the object is hidden its other
+   controls go too (see "Hidden object" below)
 2. Object picker (one scrolling row)
 3. Size slider (50% to 150%)
-4. Colour: 4 presets, hue slider, strength slider. It sits in the Object section but applies to the
-   whole app
-5. Separator line
-6. "Background" heading and background picker (8, in two lines)
+4. Separator line
+5. "Background" heading and the background picker (8, in two lines)
+6. Colour, under the background picker: an "Object | Background | Both" selector (default Both),
+   then 4 presets, a hue slider and a strength slider that edit the selected layer or both and
+   show their values (section 5.5)
 
 Page 2, "Motion & effects", in four groups:
 
-1. "Object": motion slider and the Rotation button, which switches between clockwise and
-   counter-clockwise on each click
-2. "Background": motion slider and the Direction button (section 5.3)
+1. "Object": motion slider, the Rotation button, which switches between clockwise and
+   counter-clockwise on each click, the "Spin" switch (only while the cube is selected), the
+   "Floating", "White dwarf" and "Gravity" switches (section 5.2), and the "Breathe" and "Rainbow"
+   switches for the object colour, then its "Colour speed" slider, shown only while the object's
+   Breathe or Rainbow is on (section 5.5)
+2. "Background": motion slider, the Direction button (section 5.3), and the "Breathe" and
+   "Rainbow" switches for the background colour, then its own "Colour speed" slider, shown only
+   while the background's Breathe or Rainbow is on
 3. "Reactions": switches for Cursor and Keyboard, both on by default
 4. "Performance": "Quality" label with the current quality beside it, then the quality slider;
    "Update interval" label with the current interval beside it, then the interval slider (both
    interval lines only when quality is Auto; the saved interval still applies in manual modes);
    CPU and memory figures
 
-Shared bottom of the panel on both pages: auto-hide menu button toggle (default off), and a footer
-with wake lock status and app version.
+Hidden object: while the object is hidden, page 1 shows only the "Object" heading row with the eye
+button; the object picker and the Size slider fold away with a short height and opacity transition
+(instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
+its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when
+the object is shown. The Colour group stays on page 1 under the background picker. Presets, Hue and Strength keep editing the background. On page 2 the whole "Object" group
+and the separator after it are hidden, and with it the object's Colour speed slider. Nothing is saved beyond the `hidden` setting, and showing
+the object restores every control as it was.
+
+Last on page 2, after Performance and a separator, a "Menu" group holds the auto-hide menu button
+toggle (default off); page 1 does not show it. Shared bottom of the panel on both pages: the
+fullscreen note when shown, and a footer with wake lock status and app version.
 
 The current page is not saved. It survives closing and reopening the panel and returns to page 1 on
 reload.
@@ -104,22 +120,42 @@ when the pointer leaves. Keyboard off means key presses are not read.
 
 ### 5.2 Objects
 
-Seven objects in picker order. All have thickness, shading and shadow, never flat.
+Six objects in picker order. All have thickness, shading and shadow, never flat.
 
 | Object | Motion |
 |---|---|
 | Endless (Penrose) triangle (default) | Spins like a wheel in the screen plane |
-| Impossible cube | Fixed view, soft float, light travels the edges |
-| Impossible trident | Fixed view, soft float, light runs along the prongs |
+| Cube | Open box of six ring plates; light travels the edges; turns left to right when Spin is on |
 | Mobius strip | Turns freely in 3D, a ball travels the surface |
 | Impossible (Penrose) square, diamond orientation | Spins like a wheel |
 | Impossible (Penrose) pentagon | Spins like a wheel |
-| Impossible rhombus, shallow isometric frame | Fixed view, soft float |
+| Impossible rhombus, shallow isometric frame | Fixed view |
 
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
-counter-clockwise. A change of direction continues from the current angle, so the shape never
-jumps. The Rotation button is disabled for the other objects, and the chosen direction is kept.
-Rotation affects objects only; backgrounds have their own Direction button (section 5.3).
+counter-clockwise. The cube turns about its vertical axis (the Rotation button reads "Left to right" or "Right to left"), at the object's motion speed, while its "Spin"
+switch is on (default off); switching it off stops it where it is, with no jump back. A change of
+direction continues from the current angle, so the shape never jumps. The Rotation button is
+enabled exactly while the selected object turns, and disabled otherwise; the chosen direction is
+kept. Rotation affects objects only; backgrounds have their own Direction button (section 5.3).
+
+Floating (default on): every shape object bobs softly up and down. Off, the bob eases back to rest
+over about half a second and no shape jumps; on, it resumes. The Mobius strip moves on its own, so
+the switch is disabled for it, with the note "The Mobius strip moves on its own".
+
+White dwarf (default off), a switch that works on every object: the faces turn very light, still
+tinted by the object's hue and strength, and a soft bluish-white halo glows behind the object.
+
+Gravity (default off), an independent switch that works on every object. The background bends
+round the object's own shape, not a circle: a triangle bends the pattern differently from a square,
+and a spinning shape drags the bend round with it. The light is pulled toward the shape along the
+outline and the pull fades to nothing about half an object radius out. It follows the floating
+bob. Gravity runs only at High and Max, and is off at Medium and Low (the switch keeps its value).
+The Mobius strip tumbles in 3D, so its outline changes all the time; it bends the background round
+a soft disc instead.
+
+Both effects fade in and out over about a second and a half and respect reduced motion through the
+object's frozen clock. Every change is slow and smooth, under 1 Hz. The Mobius strip has no fixed
+outline, so its white dwarf halo also uses a soft disc. Thumbnails never show either effect.
 
 The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
 attaches it to the build session. It is not stored in the repo because it carries a stock image
@@ -142,7 +178,7 @@ slider is at 0.
 | Zollner lines | Hatching travels | Changes hatch angle nearby | Hatch flip: one band's hatching eases to the other direction and back |
 | Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Spin kick: neighbouring rings turn faster for a moment, then ease back |
 
-Direction: one saved value, forward or reverse, shared by all backgrounds. The Direction button
+Direction: one saved value, forward or reverse, shared by all backgrounds that have a direction (the warped grid and the Fraser spiral have none and always run forward). The Direction button
 shows the current direction in words that fit the active background, and a click switches it. A
 change never jumps: the pattern carries on from where it is, the other way.
 
@@ -155,7 +191,7 @@ change never jumps: the pattern carries on from where it is, the other way.
 | Cafe wall | Slide | Slide swapped |
 | Scintillating grid | Drift forward | Drift back |
 | Zollner lines | Travel | Travel swapped |
-| Fraser spiral | Turn | Turn swapped |
+| Fraser spiral | No direction: button disabled | |
 
 Key effects stack: a new press adds an instance and never resets or restarts a running one, and at
 most 8 run at once per background. A press while all 8 are busy is dropped.
@@ -180,10 +216,40 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
 ### 5.5 Colour
 
 - Presets: Midnight, Ember, Lagoon, Graphite.
-- Hue (0 to 360) and strength (grey to vivid) sliders apply live to object, background and accent.
-  The Fraser spiral takes them on its middle tone only, which is mid grey (`#999`) at strength 0.
-- A preset moves both sliders to its values. Graphite starts grey.
+- The object and the background have their own colour: a preset, a hue (0 to 360) and a strength
+  (grey to vivid) each. They start the same (Midnight). Saves from before 0.5.0 carry one colour,
+  which becomes the starting value of both.
+- On page 1 an "Object | Background | Both" selector (not saved, starts on Both) chooses the layer.
+  The presets, the Hue slider and the Strength slider edit that layer and show its values, and a
+  preset button shows as pressed while the layer's hue and strength equal its values. With Both,
+  any change sets the same preset, hue or strength on both layers, the controls show the object's
+  values, and a preset shows as pressed only when both layers equal it. Sliders apply live.
+  The Fraser spiral takes the background colour on its middle tone only, which is mid grey (`#999`)
+  at strength 0.
+- A preset moves both sliders of the selected layer to its values. Graphite starts grey.
 - Contrast stays readable at every setting.
+- The panel never follows the chosen colours. All of its chrome (buttons, sliders, accent, switches,
+  segmented controls, page row and footer) has one fixed neutral grey look that nothing animates,
+  not even Breathe or Rainbow. Only the scenes and the thumbnails show the real colours. Object
+  thumbnails use the object colour and background thumbnails the background colour.
+- The presets, hue and strength are the base colour. Breathe, Rainbow and Colour speed, on page 2,
+  move each layer's colour away from it. Every one keeps each colour's lightness, so contrast holds.
+- Breathe (object and background, default off): eases the layer's strength between 45% and 100% of
+  its value along a smooth sine, one cycle in 8 s at 1x. The two layers breathe together, each only
+  if its own switch is on. More modes (sound) may be added later.
+- Rainbow (object and background, default off): the hue turns once round the colour wheel in 60 s
+  at 1x. On the object it also flows along the shape: along the route of the travelling light
+  where the shape has one, otherwise around its centre, and along the Mobius strip. On the
+  background each element (ring, band, row, cell or line) takes its own hue, and the pattern moves
+  with the time. The Fraser spiral changes its middle tone only; its dashes stay black and white. A
+  grey theme is lifted to a mild colour so the rainbow still shows.
+- Colour speed: one slider for the object and one for the background, each with the same eleven
+  steps as the motion sliders, default 1x, shown in its own group only while that layer's Breathe
+  or Rainbow is on. Each speed moves only its own layer's Breathe and hue. 0 freezes the colour
+  where it is. The
+  hue never moves faster than 60 degrees a second, and Breathe never runs faster than 4x. While
+  quality is Low, speeds above 2x are held at 2x, like the motion sliders. Reduced motion holds the
+  colour at the base colour.
 
 ### 5.6 Quality
 
@@ -208,10 +274,14 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
   added.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
+- The colour layer chosen on page 1 is not remembered; the panel starts on Object. A save from
+  before 0.5.0 that holds one colour fills both the object and the background colour.
 - The screen also stays awake while both motion sliders are at 0.
-- With the system "reduce motion" setting on, the object and background start stopped for that
-  session. Saved speeds are not overwritten until the user moves a slider and releases it. The
-  object moves for the panel without a transition.
+- With the system "reduce motion" setting on, the object, the background and the colour start
+  stopped for that session, and the colour starts at the base colour. Saved speeds are not
+  overwritten until the user moves a slider and releases it. The object moves for the panel without
+  a transition. White dwarf and Gravity switch on and off as slow fades, and Gravity holds still
+  with the object under reduced motion.
 
 ## 6. Non-Functional Requirements
 
@@ -235,7 +305,10 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 - The menu works by keyboard.
 - Nothing flashes more than three times per second, including at 2x speed. The one flashing key
   effect keeps a fixed gap in real time between starts, so the rule holds at every speed. The idle
-  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check.
+  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check. Colour
+  animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
+  Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
+  smooth and under 1 Hz.
 
 ## 7. Risks and Open Items
 
@@ -271,16 +344,17 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 |---|---|
 | Meaning of "illusion" | Optical illusions |
 | Triangle motion | Wheel spin in the screen plane |
-| Other view-dependent shapes | Float; cube and trident do not turn |
+| Other view-dependent shapes | Float; the cube turns only when its Spin switch is on (0.5.0). The trident was removed in 0.5.0 |
 | Penrose stairs | Removed |
 | Backgrounds | All eight animated |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
-| Rotation | One button, clockwise or counter-clockwise, for the three spinning shapes |
+| Rotation | One button, clockwise or counter-clockwise, for the shapes that turn (three, and the cube with Spin on) |
 | Panel order | Object (with colour), Background, Performance |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
 | Cafe wall motion | Neighbouring rows slide opposite ways |
-| Colour | Presets plus hue and strength sliders |
+| Colour | The object and the background each have a preset, hue and strength, chosen by a selector on page 1. Breathe and Rainbow switches per layer and a Colour speed per layer are on page 2. The panel stays a fixed neutral grey (0.5.0) |
+| Object effects | Two independent switches: White dwarf, and Gravity, which bends the background round the object's own shape at High and above. The Sun look was dropped (0.5.0) |
 | Stack | Vite, TypeScript, Three.js, no React |
 | Platforms | Desktop, macOS and Windows |
 | Resource readings | Local helper, since a web page cannot read them |

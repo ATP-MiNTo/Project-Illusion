@@ -99,6 +99,7 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Built |
 | Pickers | [features/pickers.md](features/pickers.md) | Built |
 | Colour | [features/colour.md](features/colour.md) | Built |
+| White dwarf and Gravity | [features/star-look.md](features/star-look.md) | Built |
 | Quality | [features/quality.md](features/quality.md) | Built |
 | System helper | [features/system-helper.md](features/system-helper.md) | Built |
 | Input | [features/input.md](features/input.md) | Built |

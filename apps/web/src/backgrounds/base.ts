@@ -1,6 +1,8 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, Vector2 } from 'three';
 import type { IUniform } from 'three';
 import type { InputSource } from '../input/input-source.ts';
+import { GRAVITY_EXTENT } from '../viewport/gravity.ts';
+import { FX_GLSL } from '../viewport/fx-glsl.ts';
 import { MAX_INSTANCES, ReactionStack } from './reactions.ts';
 import type { ReactionSpec } from './reactions.ts';
 import type { BackgroundEnv, BackgroundFrame, BackgroundInstance } from './types.ts';
@@ -25,12 +27,75 @@ uniform float uLife;
 // A phase offset the CPU drives for the effects that speed a pattern up.
 uniform float uPhase;
 uniform float uDetail;
-uniform vec3 uBgDark;
-uniform vec3 uBgMid;
-uniform vec3 uBgLine;
-uniform vec3 uBgAccent;
-uniform vec3 uFraserMid;
+uniform vec3 uBgDarkBase;
+uniform vec3 uBgMidBase;
+uniform vec3 uBgLineBase;
+uniform vec3 uBgAccentBase;
+uniform vec3 uFraserMidBase;
+// Colour animation: saturation scale, turn of the hue wheel, and how much of it this layer takes.
+uniform float uFxStrength;
+uniform float uFxHue;
+uniform float uFxRainbow;
+// Gravity: the object's blurred silhouette, its centre and radius in drawing pixels and the
+// strength (uGravA), and the cosine and sine of its angle (uGravRot).
+uniform sampler2D uGravTex;
+uniform vec4 uGravA;
+uniform vec2 uGravRot;
 #define TAU 6.28318530718
+${FX_GLSL}
+// The theme colours as this pixel sees them. Each shader names its element with fxSetup, and the
+// rainbow turns the hue with the continuous index it is given.
+vec3 gDark;
+vec3 gMid;
+vec3 gLine;
+vec3 gAccent;
+vec3 gFraser;
+#define uBgDark gDark
+#define uBgMid gMid
+#define uBgLine gLine
+#define uBgAccent gAccent
+#define uFraserMid gFraser
+void fxSetup(float idx) {
+  float h = uFxHue + idx * 0.08;
+  gDark = fxApply(uBgDarkBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+  gMid = fxApply(uBgMidBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+  gLine = fxApply(uBgLineBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+  gAccent = fxApply(uBgAccentBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+  gFraser = fxApply(uFraserMidBase, h, uFxRainbow, uFxStrength, 0.0, 0.0, 1.0);
+}
+// Gravity: how far the sample moves toward the shape, in object radii, where the field is
+// steepest (the outline).
+#define GRAV_EXTENT ${GRAVITY_EXTENT.toFixed(2)}
+#define GRAV_PULL 0.16
+#define GRAV_TAP 0.08
+float gravField(vec2 q) {
+  return texture2D(uGravTex, q * (0.5 / GRAV_EXTENT) + 0.5).r;
+}
+// The pixel position in CSS pixels. With Gravity on, light bends round the outline of the object:
+// the position moves toward the shape along the slope of its blurred silhouette, so a triangle
+// bends the pattern differently from a square. Outside the field's box nothing moves.
+vec2 bendPos() {
+  vec2 f = gl_FragCoord.xy;
+  if (uGravA.w > 0.0001) {
+    vec2 d = (f - uGravA.xy) / uGravA.z;
+    if (dot(d, d) < 2.0 * GRAV_EXTENT * GRAV_EXTENT) {
+      // Into object space: undo the object's turn.
+      vec2 q = vec2(uGravRot.x * d.x + uGravRot.y * d.y, uGravRot.x * d.y - uGravRot.y * d.x);
+      float edge = max(abs(q.x), abs(q.y));
+      if (edge < GRAV_EXTENT) {
+        vec2 g = vec2(
+          gravField(q + vec2(GRAV_TAP, 0.0)) - gravField(q - vec2(GRAV_TAP, 0.0)),
+          gravField(q + vec2(0.0, GRAV_TAP)) - gravField(q - vec2(0.0, GRAV_TAP))
+        ) / (2.0 * GRAV_TAP);
+        // Back to screen axes. The pull falls to 0 at the field's edge.
+        vec2 pull = vec2(uGravRot.x * g.x - uGravRot.y * g.y, uGravRot.y * g.x + uGravRot.x * g.y);
+        float fade = 1.0 - smoothstep(0.7 * GRAV_EXTENT, GRAV_EXTENT, edge);
+        f += pull * (uGravA.z * GRAV_PULL * uGravA.w * fade);
+      }
+    }
+  }
+  return f / uDpr;
+}
 float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)); }
 `;
 
@@ -83,11 +148,17 @@ export class ShaderBackground implements BackgroundInstance {
         uLife: this.uLife,
         uPhase: this.uPhase,
         uDetail: this.uDetail,
-        uBgDark: { value: t.bgDark },
-        uBgMid: { value: t.bgMid },
-        uBgLine: { value: t.bgLine },
-        uBgAccent: { value: t.bgAccent },
-        uFraserMid: { value: t.fraserMid },
+        uBgDarkBase: { value: t.bgDark },
+        uBgMidBase: { value: t.bgMid },
+        uBgLineBase: { value: t.bgLine },
+        uBgAccentBase: { value: t.bgAccent },
+        uFraserMidBase: { value: t.fraserMid },
+        uFxStrength: env.fx.strengthBackground,
+        uFxHue: env.fx.hueBackground,
+        uFxRainbow: env.fx.rainbowBackground,
+        uGravTex: env.gravity.texture,
+        uGravA: env.gravity.area,
+        uGravRot: env.gravity.rotation,
       },
       depthTest: false,
       depthWrite: false,

@@ -1,4 +1,4 @@
-import { deriveTheme, toHex } from '@pi/colour';
+import { deriveTheme } from '@pi/colour';
 import type { Settings } from '@pi/schema';
 import { DomInputSource } from '../input/input-source.ts';
 import { loadSettings, saveSettings } from '../persistence/storage.ts';
@@ -6,6 +6,7 @@ import { QualityController } from '../quality/controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
 import type { AppState } from '../store/state.ts';
+import { ColourFx } from '../viewport/colour-fx.ts';
 import { FrameLoop } from '../viewport/loop.ts';
 import { Placement } from '../viewport/placement.ts';
 import { Stage } from '../viewport/stage.ts';
@@ -19,22 +20,6 @@ import { computeTarget } from './layout.ts';
 import type { Target } from './layout.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
-
-function applyThemeVariables(theme: ReturnType<typeof deriveTheme>): void {
-  const root = document.documentElement.style;
-  root.setProperty('--accent', toHex(theme.accent));
-  const [pr, pg, pb] = theme.panel;
-  root.setProperty(
-    '--panel-bg',
-    `rgba(${String(Math.round(pr * 255))}, ${String(Math.round(pg * 255))}, ${String(Math.round(pb * 255))}, 0.9)`,
-  );
-  root.setProperty('--text', toHex(theme.text));
-  root.setProperty('--muted', toHex(theme.textMuted));
-  root.setProperty('--s-top', toHex(theme.top));
-  root.setProperty('--s-left', toHex(theme.left));
-  root.setProperty('--s-right', toHex(theme.right));
-  root.setProperty('--s-dark', toHex(theme.dark));
-}
 
 function showFatal(root: HTMLElement, message: string): void {
   root.replaceChildren(el('div', { class: 'fatal', attrs: { role: 'alert' }, text: message }));
@@ -95,25 +80,38 @@ export function startApp(root: HTMLElement): void {
     showFatal(root, 'Project Illusion needs WebGL, which this browser could not start.');
     return;
   }
-  const stage = new Stage(viewport, theme);
+  const fx = new ColourFx();
+  fx.reset(settings);
+  const stage = new Stage(viewport, theme, fx);
   const thumbs = new Thumbnails(viewport, stage, theme);
 
-  // Theme: colours for the scenes and for the interface.
+  // Theme: colours for the scenes only. The object roles come from the object colour and the
+  // background roles from the background colour. The scenes shift the base colour in the shaders;
+  // the panel has its own fixed neutral look and never follows any of this.
   const applyTheme = (): void => {
     const s = store.get();
-    const derived = deriveTheme(s.hue, s.strength);
-    theme.set(derived);
-    applyThemeVariables(derived);
+    theme.set(
+      deriveTheme(
+        { hue: s.objectHue, strength: s.objectStrength },
+        { hue: s.backgroundHue, strength: s.backgroundStrength },
+      ),
+    );
     late.loop?.markDirty();
   };
   applyTheme();
-  store.subscribe((s) => `${String(s.hue)}|${String(s.strength)}`, applyTheme);
+  store.subscribe(
+    (s) =>
+      `${String(s.objectHue)}|${String(s.objectStrength)}|${String(s.backgroundHue)}|${String(s.backgroundStrength)}`,
+    applyTheme,
+  );
 
   // Saving: buttons on click, sliders on release. Previews never write.
   const commit = (patch: Partial<Settings>): void => {
     const release: Partial<AppState> = {};
     if (patch.objectSpeed !== undefined) release.objectHeld = false;
     if (patch.backgroundSpeed !== undefined) release.backgroundHeld = false;
+    if (patch.objectColourSpeed !== undefined) release.objectColourHeld = false;
+    if (patch.backgroundColourSpeed !== undefined) release.backgroundColourHeld = false;
     store.set({ ...patch, ...release });
     saveSettings(pickSettings(store.get()));
   };
@@ -129,8 +127,8 @@ export function startApp(root: HTMLElement): void {
     version: __APP_VERSION__,
     commit,
     preview,
-    colourSettled: () => {
-      thumbs.clear();
+    colourSettled: (kind) => {
+      thumbs.clear(kind);
       if (store.get().panelOpen) panelState.refreshThumbnails();
       else thumbsStale = true;
     },
@@ -218,6 +216,31 @@ export function startApp(root: HTMLElement): void {
     () => late.loop?.markDirty(),
   );
   store.subscribe(
+    (s) => `${String(s.cubeSpin)}|${String(s.floating)}`,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) =>
+      `${String(s.breatheObject)}|${String(s.breatheBackground)}|${String(s.rainbowObject)}|${String(s.rainbowBackground)}|${String(s.objectColourSpeed)}|${String(s.backgroundColourSpeed)}`,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) => s.whiteDwarf,
+    (on) => {
+      stage.setWhiteDwarf(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.gravity,
+    (on) => {
+      stage.setGravity(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
     (s) => s.cursorReactions,
     (on) => {
       input.setCursorEnabled(on);
@@ -232,11 +255,22 @@ export function startApp(root: HTMLElement): void {
     { immediate: true },
   );
 
-  // Reduced motion: both layers start stopped for the session. Saved speeds stay as they are.
+  // Reduced motion: all five clocks start stopped for the session, and the colour goes back to
+  // the base colour. Saved speeds stay as they are.
   const applyReduced = (): void => {
     const on = reducedQuery.matches;
     document.documentElement.classList.toggle('reduce-motion', on);
-    store.set({ reducedMotion: on, objectHeld: on, backgroundHeld: on });
+    store.set({
+      reducedMotion: on,
+      objectHeld: on,
+      backgroundHeld: on,
+      objectColourHeld: on,
+      backgroundColourHeld: on,
+    });
+    if (on) {
+      fx.reset(store.get());
+      late.loop?.markDirty();
+    }
   };
   document.documentElement.classList.toggle('reduce-motion', reducedQuery.matches);
   reducedQuery.addEventListener('change', applyReduced);

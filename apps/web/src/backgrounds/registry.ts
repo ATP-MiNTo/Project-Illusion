@@ -166,16 +166,11 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // Spin kick: neighbouring rings turn faster for a moment. The offset wraps at one black and
   // white pair of dashes, a tenth of a turn. At most 0.84 rad/s on top of the idle
   // turn keeps the dashes inside the flash rule at 2x. The dashes stay black and white.
-  entry(
-    'fraser',
-    'Fraser spiral',
-    {
-      fragment: FRASER,
-      period: 120,
-      reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
-    },
-    { forward: 'Turn', reverse: 'Turn swapped' },
-  ),
+  entry('fraser', 'Fraser spiral', {
+    fragment: FRASER,
+    period: 120,
+    reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
+  }),
 ];
 
 export function findBackground(id: BackgroundId): BackgroundEntry {

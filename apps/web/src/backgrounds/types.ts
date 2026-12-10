@@ -1,10 +1,16 @@
 import type { Mesh } from 'three';
 import type { BackgroundId } from '@pi/schema';
 import type { InputSource } from '../input/input-source.ts';
+import type { ColourFx } from '../viewport/colour-fx.ts';
+import type { GravityField } from '../viewport/gravity.ts';
 import type { RenderTheme } from '../viewport/theme.ts';
 
 export interface BackgroundEnv {
   readonly theme: RenderTheme;
+  /** The colour animation. Thumbnails pass one that never moves. */
+  readonly fx: ColourFx;
+  /** The Gravity uniforms of the object. Thumbnails pass a field that stays off. */
+  readonly gravity: GravityField;
 }
 
 /**
