@@ -15,9 +15,9 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action]
   end
-  OS[macOS or Windows]
+  OS[macOS or Windows<br/>system readings and media player]
 
   UI --> STORE --> LOOP
   UI -- panel open or closed --> LOOP
@@ -25,6 +25,8 @@ flowchart LR
   LOOP -- frame timing --> Q
   H -- CPU, memory, power --> Q
   Q -- level --> LOOP
+  UI -- music bubble commands --> H
+  H -- title, artist, position --> UI
   H --> OS
 ```
 
@@ -62,6 +64,25 @@ sequenceDiagram
   Q-->>P: level and whether Max is allowed
 ```
 
+## Media flow
+
+```mermaid
+sequenceDiagram
+  participant B as Music bubble
+  participant P as Media poller
+  participant H as System helper
+  participant M as Media player
+
+  P->>H: GET /api/media (every 2 s, only while visible and the bubble is on)
+  H->>H: zero-trust checks (path, Host, method, query, header, Origin, Sec-Fetch-Site)
+  H->>M: read state (Windows child process or macOS osascript)
+  H-->>P: nine fields
+  P-->>B: store change, DOM update only if a value changed
+  B->>H: POST /api/media/action (one at a time)
+  H->>M: fixed command
+  B->>P: ask for a fresh state
+```
+
 ## Cross-cutting rules
 
 ### Calls and performance
@@ -78,7 +99,11 @@ sequenceDiagram
 
 ### Security
 
-- Loopback only. Read-only helper. No external calls. See TECH_SPEC section 8.
+- Loopback only. No external calls. See TECH_SPEC section 8.
+- The helper is zero trust: it reads the system and the media player and its only action is six
+  fixed media commands. Every `/api/media` request passes the path, Host, method, query,
+  `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are rate
+  limited, and no CORS header is ever sent. No request input reaches a command line.
 
 ### Package boundaries
 
@@ -102,6 +127,7 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | White dwarf and Gravity | [features/star-look.md](features/star-look.md) | Built |
 | Quality | [features/quality.md](features/quality.md) | Built |
 | System helper | [features/system-helper.md](features/system-helper.md) | Built |
+| Music bubble | [features/music-bubble.md](features/music-bubble.md) | Built |
 | Input | [features/input.md](features/input.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |

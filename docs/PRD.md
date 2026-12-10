@@ -62,7 +62,7 @@ Page 1, "Shapes & colour":
    then 4 presets, a hue slider and a strength slider that edit the selected layer or both and
    show their values (section 5.5)
 
-Page 2, "Motion & effects", in four groups:
+Page 2, "Motion & effects", in five groups:
 
 1. "Object": motion slider, the Rotation button, which switches between clockwise and
    counter-clockwise on each click, the "Spin" switch (only while the cube is selected), the
@@ -73,7 +73,13 @@ Page 2, "Motion & effects", in four groups:
    "Rainbow" switches for the background colour, then its own "Colour speed" slider, shown only
    while the background's Breathe or Rainbow is on
 3. "Reactions": switches for Cursor and Keyboard, both on by default
-4. "Performance": "Quality" label with the current quality beside it, then the quality slider;
+4. "Music": a "Show music bubble" switch at the right end of the heading (default on, no visible
+   label, named for screen readers). While it is off the rest of the group folds away. Below it: the
+   "Auto-hide music bubble" switch (default off), the "Position" control (a 3 by 2 grid: Top left, Top centre, Top right, Bottom
+   left, Bottom centre, Bottom right; default Bottom right) and a status line: "Not available on this system", "Nothing
+   playing" or "Playing from <app>". These rows collapse, and leave the tab order, while
+   "Show music bubble" is off (section 5.8)
+5. "Performance": "Quality" label with the current quality beside it, then the quality slider;
    "Update interval" label with the current interval beside it, then the interval slider (both
    interval lines only when quality is Auto; the saved interval still applies in manual modes);
    CPU and memory figures
@@ -273,6 +279,7 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
   be switched off in the panel (page 2, Reactions). Input must be designed so more sources can be
   added.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
+- The music bubble is described in section 5.8.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
 - The colour layer chosen on page 1 is not remembered; the panel starts on Object. A save from
   before 0.5.0 that holds one colour fills both the object and the background colour.
@@ -282,6 +289,23 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
   overwritten until the user moves a slider and releases it. The object moves for the panel without
   a transition. White dwarf and Gravity switch on and off as slow fades, and Gravity holds still
   with the object under reduced motion.
+
+### 5.8 Music bubble
+
+A small dark, slightly translucent pill that controls the music playing on the computer: the song
+title on one line (cut with an ellipsis, the artist after an en dash only when it fits), then a
+skip-back button, a white play or pause circle and a skip-forward button. With no known title it
+shrinks to the three buttons. It is hidden when the system is not supported or nothing is playing.
+It sits at the chosen position (default bottom right; top left sits beside the menu button) and,
+like the object, moves with the panel: while the panel is open, left positions sit at the left edge
+of the free area and centre positions are centred in it. It can fade after 3 s without pointer movement or a key press, separately from the menu button.
+
+- Previous restarts the song when it is more than 3 s in; pressed again within 5 s it goes to the
+  previous song; within the first 3 s it goes to the previous song at once.
+- Next skips, and starts playing if the player was paused.
+- Works with Spotify and Music on macOS and with any player that uses the Windows media controls
+  (Spotify, the Windows media player, browser tabs). Elsewhere it stays hidden.
+- It reads and controls the player through the local helper only; it never sees the audio.
 
 ## 6. Non-Functional Requirements
 
@@ -293,7 +317,10 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 ### 6.2 Security and privacy
 
 - Local only. No external calls and no data collection.
-- The system helper is read-only and reachable only from the same computer.
+- The system helper is reachable only from the same computer and only from this page. It reads
+  CPU, memory, power and the current player's title, artist and position, and its only action is to
+  play, pause, skip or restart the current media player. It can do nothing else. Every media
+  request is checked as in [TECH_SPEC section 8](TECH_SPEC.md#8-security).
 
 ### 6.3 Reliability
 
@@ -331,6 +358,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | M4 | Eight backgrounds and input | Seamless loops and reactions; the Fraser spiral and cafe wall approved by eye |
 | M5 | Motion sliders, rotation, colour, size and hide, auto-hide, hover previews | All controls persist; a slider at 0 freezes its layer; a direction change never makes the shape jump |
 | M6 | System helper, quality levels, hardening | Readings and Max gating work on both systems; no oscillation; 8 hour run passes |
+| 0.6.0 | Music bubble and media control through the helper | Title and the three buttons work with Spotify and Music on macOS and with Spotify and a browser tab on Windows; every zero-trust check refuses as specified |
 
 ## 9. Success Criteria
 
@@ -358,6 +386,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Stack | Vite, TypeScript, Three.js, no React |
 | Platforms | Desktop, macOS and Windows |
 | Resource readings | Local helper, since a web page cannot read them |
+| Media control | Through the same helper, with zero-trust request checks, a fixed list of six actions and no other power (0.6.0) |
 | Frame timing in Auto | Reacts within seconds regardless of the interval |
 | Sound | Not before 1.0 |
 | Versioning | Bump on every merge; 1.0.0 only on the owner's word |

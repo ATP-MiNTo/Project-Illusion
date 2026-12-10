@@ -9,7 +9,7 @@ open panel, plus launch scripts.
 
 ## Data model
 
-`autoHide`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
+`autoHide`, `showBubble`, `bubbleAutoHide`, `bubblePosition`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
 `keyboardReactions`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
 `breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
 `size`, `hidden` from settings. Whether the panel is open, which page it shows
@@ -28,7 +28,8 @@ each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColou
   range sliders with stops, DOM and icon helpers. No `innerHTML`.
 - [layout.ts](../../apps/web/src/app/layout.ts): where the object goes, closed and open.
 - [placement.ts](../../apps/web/src/viewport/placement.ts): the object's move, with the panel's easing.
-- [auto-hide.ts](../../apps/web/src/app/auto-hide.ts), [styles.css](../../apps/web/src/app/styles.css).
+- [auto-hide.ts](../../apps/web/src/app/auto-hide.ts) (one class for the menu button and the music
+  bubble), [music-bubble.ts](../../apps/web/src/app/music-bubble.ts), [styles.css](../../apps/web/src/app/styles.css).
 - Launch: [start.mjs](../../scripts/start.mjs) with [start.sh](../../scripts/start.sh),
   [start.command](../../scripts/start.command) and [start.cmd](../../scripts/start.cmd).
 
@@ -73,7 +74,8 @@ each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColou
    or the colour animation: no code writes a colour CSS variable.
 8. The fullscreen button in the header enters or leaves fullscreen.
 9. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
-   One timer, re-armed from the last activity time, not one per event.
+   One timer, re-armed from the last activity time, not one per event. The music bubble uses the same
+   class with its own switch. Page 2 has a Music group after Reactions, before Performance and Menu, with its Show switch at the right of the heading and the other rows collapsing while it is off (see [music-bubble.md](music-bubble.md)).
 10. `scripts/start.*` check Node 22 and pnpm, install and build only when a hash of the sources
    changed (kept in `.start-cache`), serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell

@@ -31,6 +31,16 @@ export interface AppState extends Settings {
   wakeNote: string;
   fullscreen: boolean;
   fullscreenNote: string;
+  /** The player, as last reported by the helper. */
+  mediaAvailable: boolean;
+  mediaActive: boolean;
+  mediaPlaying: boolean;
+  mediaTitle: string | null;
+  mediaArtist: string | null;
+  mediaApp: string | null;
+  mediaPosition: number | null;
+  mediaDuration: number | null;
+  mediaCanSeek: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -56,6 +66,15 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     wakeNote: '',
     fullscreen: false,
     fullscreenNote: '',
+    mediaAvailable: false,
+    mediaActive: false,
+    mediaPlaying: false,
+    mediaTitle: null,
+    mediaArtist: null,
+    mediaApp: null,
+    mediaPosition: null,
+    mediaDuration: null,
+    mediaCanSeek: false,
   });
 }
 
@@ -87,6 +106,9 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     keyboardReactions: s.keyboardReactions,
     hidden: s.hidden,
     autoHide: s.autoHide,
+    showBubble: s.showBubble,
+    bubbleAutoHide: s.bubbleAutoHide,
+    bubblePosition: s.bubblePosition,
     size: s.size,
     quality: s.quality,
     interval: s.interval,

@@ -2,6 +2,7 @@ import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
 import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEEDS } from '@pi/schema';
+import type { BubblePosition } from '@pi/schema';
 import type { Settings } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
@@ -93,6 +94,15 @@ function settleColour(ctx: PanelContext, layer: ColourLayer): void {
   if (layer !== 'object') ctx.colourSettled('background');
 }
 
+const BUBBLE_POSITION_LABELS: Readonly<Record<BubblePosition, string>> = {
+  topLeft: 'Top left',
+  topCentre: 'Top centre',
+  topRight: 'Top right',
+  bottomLeft: 'Bottom left',
+  bottomCentre: 'Bottom centre',
+  bottomRight: 'Bottom right',
+};
+
 const SPEED_LIST: readonly number[] = SPEEDS;
 const LOW_SPEED_INDEX = SPEED_LIST.indexOf(LOW_SPEED_CAP);
 /** Only the whole-number stops carry a label, so the eleven stops fit the width. */
@@ -144,6 +154,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
 
   type SwitchKey =
     | 'autoHide'
+    | 'showBubble'
+    | 'bubbleAutoHide'
     | 'cursorReactions'
     | 'keyboardReactions'
     | 'cubeSpin'
@@ -539,6 +551,44 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const floatingRow = createSwitch('floating', 'Floating', 'floating');
   const whiteDwarfRow = createSwitch('white-dwarf', 'White dwarf', 'whiteDwarf');
   const gravityRow = createSwitch('gravity', 'Gravity', 'gravity');
+  // Music: the bubble's switches, its corner and what the helper reports.
+  const showBubbleRow = createSwitch(
+    'show-bubble',
+    'Show music bubble',
+    'showBubble',
+    'Show music bubble',
+  );
+  showBubbleRow.root.classList.add('switch-head');
+  const bubbleAutoHideRow = createSwitch(
+    'bubble-auto-hide',
+    'Auto-hide music bubble',
+    'bubbleAutoHide',
+  );
+  const bubblePosition = createSegmented<BubblePosition>({
+    label: 'Position',
+    className: 'segmented-wrap',
+    items: (Object.keys(BUBBLE_POSITION_LABELS) as BubblePosition[]).map((id) => ({
+      id,
+      label: BUBBLE_POSITION_LABELS[id],
+    })),
+    value: state.bubblePosition,
+    onChange: (id) => {
+      ctx.commit({ bubblePosition: id });
+    },
+  });
+  const mediaStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  // The rest of the Music group collapses while the bubble is off.
+  const musicCollapse = el(
+    'div',
+    { class: 'collapse' },
+    el(
+      'div',
+      { class: 'collapse-inner' },
+      bubbleAutoHideRow.root,
+      bubblePosition.root,
+      mediaStatus,
+    ),
+  );
   const wakeText = el('span', { class: 'footer-wake', attrs: { role: 'status' } });
   const fullscreenNote = el('p', { class: 'note', attrs: { role: 'status' } });
   fullscreenNote.hidden = true;
@@ -609,6 +659,18 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
     el('hr', { class: 'separator' }),
     group('Reactions', 'reactions-heading', cursorRow.root, keyboardRow.root),
+    el('hr', { class: 'separator' }),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
+        showBubbleRow.root,
+      ),
+      musicCollapse,
+    ),
     el('hr', { class: 'separator' }),
     group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
     el('hr', { class: 'separator' }),
@@ -710,6 +772,35 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.breatheObject || s.rainbowObject,
     (on) => {
       objectColourMotion.hidden = !on;
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.bubblePosition,
+    (position) => {
+      bubblePosition.setValue(position);
+    },
+  );
+  // The other Music controls fold away with the Show switch; inert takes them out of the tab order.
+  store.subscribe(
+    (s) => s.showBubble,
+    (on) => {
+      musicCollapse.classList.toggle('is-collapsed', !on);
+      musicCollapse.toggleAttribute('inert', !on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => `${String(s.mediaAvailable)}|${String(s.mediaActive)}|${s.mediaApp ?? ''}`,
+    () => {
+      const s = store.get();
+      mediaStatus.textContent = !s.mediaAvailable
+        ? 'Not available on this system'
+        : !s.mediaActive
+          ? 'Nothing playing'
+          : s.mediaApp
+            ? `Playing from ${s.mediaApp}`
+            : 'Playing';
     },
     { immediate: true },
   );

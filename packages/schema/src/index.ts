@@ -1,5 +1,6 @@
 export {
   BACKGROUND_IDS,
+  BUBBLE_POSITION_IDS,
   DEFAULT_SETTINGS,
   DIRECTION_IDS,
   INTERVALS,
@@ -15,6 +16,7 @@ export {
 export type {
   BackgroundDirection,
   BackgroundId,
+  BubblePosition,
   Interval,
   ObjectId,
   QualityId,

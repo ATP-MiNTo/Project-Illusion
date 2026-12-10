@@ -9,6 +9,11 @@ export interface Target {
   radius: number;
 }
 
+/** The left edge of the part of the window the panel does not cover, in pixels. */
+export function freeLeft(width: number, panelRight: number): number {
+  return Math.min(panelRight + MARGIN, width - 1);
+}
+
 /**
  * Where the object goes. Closed: the window centre. Open: the centre of the part of the window
  * the panel does not cover, shrunk when it would not fit there. Offsets are from the window
@@ -28,7 +33,7 @@ export function computeTarget(
     out.radius = wanted;
     return;
   }
-  const left = Math.min(panelRight + MARGIN, width - 1);
+  const left = freeLeft(width, panelRight);
   const free = Math.max(1, width - left - MARGIN);
   const fit = Math.max(8, Math.min(free, height - MARGIN * 2) / 2);
   out.x = left + free / 2 - width / 2;

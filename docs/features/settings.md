@@ -8,7 +8,8 @@ Remember the owner's choices.
 
 ## Data model
 
-The table in TECH_SPEC section 5. Stored as one entry, `project-illusion:settings`, holding
+The table in TECH_SPEC section 5, including `showBubble`, `bubbleAutoHide` and `bubblePosition`
+(0.6.0). The player state (`media*`) is runtime state and is never saved. Stored as one entry, `project-illusion:settings`, holding
 `{ "version": 1, "settings": { ... } }`.
 
 ## Code map

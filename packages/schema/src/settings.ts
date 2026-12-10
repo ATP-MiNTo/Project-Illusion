@@ -29,6 +29,16 @@ export type Spin = (typeof SPIN_IDS)[number];
 export const DIRECTION_IDS = ['forward', 'reverse'] as const;
 export type BackgroundDirection = (typeof DIRECTION_IDS)[number];
 
+export const BUBBLE_POSITION_IDS = [
+  'topLeft',
+  'topCentre',
+  'topRight',
+  'bottomLeft',
+  'bottomCentre',
+  'bottomRight',
+] as const;
+export type BubblePosition = (typeof BUBBLE_POSITION_IDS)[number];
+
 /** The motion speeds the sliders offer, as multiples of the base speed. */
 export const SPEEDS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8] as const;
 
@@ -59,6 +69,9 @@ export interface Settings {
   keyboardReactions: boolean;
   hidden: boolean;
   autoHide: boolean;
+  showBubble: boolean;
+  bubbleAutoHide: boolean;
+  bubblePosition: BubblePosition;
   size: number;
   quality: QualityId;
   interval: Interval;
@@ -95,6 +108,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   keyboardReactions: true,
   hidden: false,
   autoHide: false,
+  showBubble: true,
+  bubbleAutoHide: false,
+  bubblePosition: 'bottomRight',
   size: 1,
   quality: 'auto',
   interval: 15,
@@ -129,6 +145,9 @@ const fieldSchemas = {
   keyboardReactions: z.boolean(),
   hidden: z.boolean(),
   autoHide: z.boolean(),
+  showBubble: z.boolean(),
+  bubbleAutoHide: z.boolean(),
+  bubblePosition: z.enum(BUBBLE_POSITION_IDS),
   size: z.number().min(SIZE_MIN).max(SIZE_MAX),
   quality: z.enum(QUALITY_IDS),
   interval: z.union([z.literal(5), z.literal(15), z.literal(25), z.literal(50), z.literal(100)]),
@@ -211,6 +230,9 @@ export function parseSettings(raw: unknown): Settings {
     keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),
     hidden: field(source, 'hidden', d.hidden),
     autoHide: field(source, 'autoHide', d.autoHide),
+    showBubble: field(source, 'showBubble', d.showBubble),
+    bubbleAutoHide: field(source, 'bubbleAutoHide', d.bubbleAutoHide),
+    bubblePosition: field(source, 'bubblePosition', d.bubblePosition),
     size: field(source, 'size', d.size),
     quality: field(source, 'quality', d.quality),
     interval: field(source, 'interval', d.interval),

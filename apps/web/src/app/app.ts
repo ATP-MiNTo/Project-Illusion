@@ -3,6 +3,8 @@ import type { Settings } from '@pi/schema';
 import { DomInputSource } from '../input/input-source.ts';
 import { loadSettings, saveSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
+import { MediaController } from '../media/media-controller.ts';
+import { MediaPoller } from '../media/media-poller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
 import type { AppState } from '../store/state.ts';
@@ -16,8 +18,10 @@ import { Viewport } from '../viewport/viewport.ts';
 import { AutoHide } from './auto-hide.ts';
 import { el } from './dom.ts';
 import { FullscreenController } from './fullscreen.ts';
-import { computeTarget } from './layout.ts';
+import { computeTarget, freeLeft } from './layout.ts';
 import type { Target } from './layout.ts';
+import { createMusicBubble } from './music-bubble.ts';
+import type { MusicBubble } from './music-bubble.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
 
@@ -36,23 +40,26 @@ export function startApp(root: HTMLElement): void {
   const target: Target = { x: 0, y: 0, radius: 100 };
 
   // Set once everything they need exists. Callbacks that can fire earlier check for null.
-  const late: { loop: FrameLoop | null; quality: QualityController | null } = {
+  const late: {
+    loop: FrameLoop | null;
+    quality: QualityController | null;
+    bubble: MusicBubble | null;
+  } = {
     loop: null,
     quality: null,
+    bubble: null,
   };
   let panelRight: () => number | null = () => null;
   let thumbsStale = true;
 
   const updatePlacement = (animate: boolean): void => {
     const s = store.get();
-    computeTarget(
-      target,
-      viewport.width,
-      viewport.height,
-      s.size,
-      s.panelOpen ? panelRight() : null,
-    );
-    placement.setTarget(target.x, target.y, target.radius, animate && !s.reducedMotion);
+    // One read of the panel edge feeds both the object and the music bubble.
+    const right = s.panelOpen ? panelRight() : null;
+    computeTarget(target, viewport.width, viewport.height, s.size, right);
+    const slide = animate && !s.reducedMotion;
+    placement.setTarget(target.x, target.y, target.radius, slide);
+    late.bubble?.setFreeLeft(right === null ? 0 : freeLeft(viewport.width, right), slide);
     late.loop?.markDirty();
   };
 
@@ -306,7 +313,43 @@ export function startApp(root: HTMLElement): void {
     }
   });
 
-  new AutoHide(store, panel.burger).start();
+  // Music bubble: fed by its own poller, which runs only while the bubble is on and the tab is
+  // visible. State goes to the store; the bubble reacts to store changes only.
+  const mediaPoller = new MediaPoller((m) => {
+    store.set({
+      mediaAvailable: m.available,
+      mediaActive: m.active,
+      mediaPlaying: m.playing,
+      mediaTitle: m.title,
+      mediaArtist: m.artist,
+      mediaApp: m.app,
+      mediaPosition: m.position,
+      mediaDuration: m.duration,
+      mediaCanSeek: m.canSeek,
+    });
+  });
+  const bubble = createMusicBubble(store, new MediaController(store, mediaPoller));
+  root.append(bubble.root);
+  late.bubble = bubble;
+  store.subscribe(
+    (s) => s.showBubble,
+    (on) => {
+      mediaPoller.setEnabled(on);
+    },
+    { immediate: true },
+  );
+  mediaPoller.start();
+
+  new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
+  const bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
+  bubbleHide.start();
+  // A bubble that comes back (a song starts) shows itself before it may fade again.
+  store.subscribe(
+    (s) => s.mediaActive && s.mediaAvailable,
+    () => {
+      bubbleHide.nudge();
+    },
+  );
   fullscreen.start();
   new WakeLockController(store).start();
   loop.start();

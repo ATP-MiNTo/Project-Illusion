@@ -7,6 +7,8 @@ export interface SegmentedItem<T extends string> {
 
 export interface SegmentedOptions<T extends string> {
   readonly label: string;
+  /** Extra class for the button group, for example to lay it out in two rows. */
+  readonly className?: string;
   readonly items: readonly SegmentedItem<T>[];
   readonly value: T;
   onChange(id: T): void;
@@ -22,7 +24,10 @@ export interface SegmentedHandle<T extends string> {
 /** A row of buttons of which exactly one is on. Each button says whether it is pressed. */
 export function createSegmented<T extends string>(o: SegmentedOptions<T>): SegmentedHandle<T> {
   const buttons = new Map<T, HTMLButtonElement>();
-  const group = el('div', { class: 'segmented', attrs: { role: 'group', 'aria-label': o.label } });
+  const group = el('div', {
+    class: o.className ? `segmented ${o.className}` : 'segmented',
+    attrs: { role: 'group', 'aria-label': o.label },
+  });
   for (const item of o.items) {
     const b = el('button', {
       class: 'segment',

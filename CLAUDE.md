@@ -14,7 +14,8 @@ Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
 - `packages/geometry` - impossible shape data, pure.
 - `packages/quality` - quality decision logic, pure.
 - `packages/colour` - theme colour calculation, pure.
-- `services/system-helper` - Vite plugin that reads CPU, memory and power on macOS and Windows.
+- `services/system-helper` - Vite plugin that reads CPU, memory and power, and reads and controls the
+  media player (six fixed commands), on macOS and Windows. Zero trust: see Security.
 - `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
 
@@ -47,8 +48,14 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 ## Security
 
 - Bind `127.0.0.1` only. The system helper rejects any other Host header.
-- The helper is read-only: one `GET` endpoint, no parameters, no CORS.
-- Run OS commands without a shell, with fixed arguments.
+- The helper reads the system and the media player. Its only action is six fixed media commands
+  (play, pause, toggle, next, previous, restart). `GET /api/system` takes no parameters. Every
+  `/api/media` request is checked in order, failing closed: path allow-list, Host, method (`OPTIONS`
+  refused), no query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no
+  body. Never send an `Access-Control-*` header. Commands are rate limited. No request data reaches
+  a command line. Do not log media titles.
+- Run OS commands without a shell, with fixed arguments. The one long-lived child is the
+  PowerShell media script, started from a path resolved from the module, never from input.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls.
 - Test hooks exist only in the e2e build.

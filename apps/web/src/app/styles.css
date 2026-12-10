@@ -616,6 +616,19 @@ button {
   cursor: pointer;
 }
 
+.switch-head {
+  margin: 0;
+}
+
+.switch-head .row-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .switch-input {
   position: absolute;
   right: 0;
@@ -859,14 +872,170 @@ button {
   cursor: not-allowed;
 }
 
+/* Music bubble */
+.bubble {
+  --free-left: 0px;
+  position: fixed;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 24px);
+  height: 44px;
+  padding: 0 6px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  transition: opacity 0.4s ease;
+}
+
+.bubble[data-position='topLeft'],
+.bubble[data-position='bottomLeft'] {
+  max-width: calc(100vw - max(68px, var(--free-left)) - 12px);
+}
+
+.bubble[data-position='topLeft'] {
+  top: 12px;
+  left: max(68px, var(--free-left));
+}
+
+.bubble[data-position='topCentre'] {
+  top: 12px;
+  left: calc(var(--free-left) + (100vw - var(--free-left)) / 2);
+  transform: translateX(-50%);
+}
+
+.bubble[data-position='topRight'] {
+  top: 12px;
+  right: 12px;
+}
+
+.bubble[data-position='bottomLeft'] {
+  bottom: 20px;
+  left: max(20px, var(--free-left));
+}
+
+.bubble[data-position='bottomCentre'] {
+  bottom: 20px;
+  left: calc(var(--free-left) + (100vw - var(--free-left)) / 2);
+  transform: translateX(-50%);
+}
+
+.bubble[data-position='bottomRight'] {
+  right: 20px;
+  bottom: 20px;
+}
+
+/* Set only while the panel opens or closes, so a resize never animates. */
+.bubble.is-sliding {
+  transition:
+    opacity 0.4s ease,
+    left 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bubble.is-faded {
+  opacity: 0;
+}
+
+.bubble.is-faded:focus-within {
+  opacity: 1;
+}
+
+/* One line. The artist wraps to a second, clipped line when it does not fit after the title. */
+.bubble-text {
+  display: flex;
+  flex-wrap: wrap;
+  height: 20px;
+  min-width: 0;
+  max-width: min(320px, calc(100vw - 200px));
+  padding: 0 8px 0 10px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.bubble-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.bubble-artist {
+  flex: none;
+  margin-left: 0.3em;
+  color: var(--muted);
+}
+
+.bubble-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.bubble-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bubble-play {
+  background: #fff;
+  color: #141414;
+}
+
+.bubble-play:hover {
+  background: var(--text);
+}
+
+.bubble-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.segmented-wrap {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented-wrap .segment:nth-child(-n + 3) {
+  border-bottom: 1px solid var(--line);
+}
+
+.segmented-wrap .segment:nth-child(3n) {
+  border-right: 0;
+}
+
+.segment:disabled:hover {
+  background: transparent;
+}
+
 .reduce-motion .collapse,
-.reduce-motion .collapse.is-collapsed {
+.reduce-motion .collapse.is-collapsed,
+.reduce-motion .bubble,
+.reduce-motion .bubble.is-sliding,
+.reduce-motion .bubble-btn {
   transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .collapse,
-  .collapse.is-collapsed {
+  .collapse.is-collapsed,
+  .bubble,
+  .bubble.is-sliding,
+  .bubble-btn {
     transition: none;
   }
 }

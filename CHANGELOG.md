@@ -6,6 +6,36 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Music bubble. A small dark pill with the song title, a skip-back button, a play or pause circle and a
+  skip-forward button, for the music playing on the computer (Spotify and Music on macOS, any player
+  with the media controls on Windows). It is hidden when nothing is playing or the system is not
+  supported. Previous restarts a song that is more than 3 s in and goes to the previous song on a
+  second press within 5 s; Next starts playing if the player was paused.
+- A "Music" group on page 2 with a "Show music bubble" switch at the right of the heading (off folds the rest of the group away), "Auto-hide music bubble" and a Position control
+  (top left, top centre, top right, bottom left, bottom centre, bottom right, shown as a 3 by 2 grid;
+  default bottom right), and a status line. New saved settings: `showBubble`, `bubbleAutoHide`, `bubblePosition`.
+- The bubble moves with the panel like the object: with the panel open, left positions sit at the
+  left edge of the free area and centre positions are centred in it, gliding with the panel.
+- Helper media API: `GET /api/media` and `POST /api/media/<action>` (play, pause, toggle, next,
+  previous, restart). Windows uses one persistent PowerShell child on `media.ps1` that starts on the
+  first request and stops after 60 s without requests; macOS uses fixed `osascript` scripts, at most
+  one round every 2 s. macOS asks once per app (Spotify, Music) to allow Automation.
+
+### Changed
+
+- The helper is no longer read-only: it can control the media player. It is zero trust: every
+  media request is checked for path, Host, method, query, the `X-Illusion-Client` header, `Origin`,
+  `Sec-Fetch-Site` and body, commands are rate limited, and no CORS header is ever sent. CLAUDE.md
+  and the docs state the new rules.
+- On Windows the app name is cleaned (for example "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
+  shows as "music.youtube.com"), and the title and artist read "Title – Artist" with a space before
+  the dash.
+- `AutoHide` takes the condition and the element, so the menu button and the music bubble share it.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

@@ -34,9 +34,9 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 ## 3. Repository layout
 
 ```
-apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,persistence,test}
+apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,persistence,test}
 packages/{schema,geometry,quality,colour}     scope @pi/*
-services/system-helper/
+services/system-helper/{src,src/media,scripts}
 e2e/
 scripts/
 docs/
@@ -75,6 +75,9 @@ previews live without a storage write.
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
+| `showBubble` | boolean | true |
+| `bubbleAutoHide` | boolean | false |
+| `bubblePosition` | `topLeft`, `topCentre`, `topRight`, `bottomLeft`, `bottomCentre`, `bottomRight` (`BUBBLE_POSITION_IDS`) | `bottomRight` |
 | `size` | 0.5 to 1.5 | 1 |
 | `quality` | `auto`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
@@ -208,10 +211,36 @@ them while Low holds, and show a note when the saved speed is above 2.
 ## 8. Security
 
 - Listen on `127.0.0.1` only.
-- The helper accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the served
-  port, takes no input and sends no CORS headers.
-- No shell: `execFile` with fixed arguments and a timeout.
-- The response holds three values and nothing that identifies the machine.
+- The helper is the one place where the page can act on the computer, so it is zero trust. It can
+  read the system (`GET /api/system`), read the media player and send it six commands. It can do
+  nothing else, and no input from a request ever reaches a command line.
+- `GET /api/system` accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the
+  served port, takes no input and sends no CORS headers.
+- Every `/api/media` request passes these checks in this order and fails closed:
+  1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
+     `toggle`, `next`, `previous`, `restart`); anything else under `/api/media` is 404.
+  2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
+  3. Method: `GET` for the state, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
+     so a CORS preflight fails.
+  4. No query string; else 400.
+  5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header
+     without a preflight, and the preflight fails.
+  6. `Origin`, when present, must be `http://127.0.0.1:<port>` or `http://localhost:<port>`; a
+     `POST` must carry one; else 403.
+  7. `Sec-Fetch-Site`, when present, must be `same-origin` (`none` is also accepted for a `GET`
+     typed in the address bar); else 403.
+  8. No body: a `Content-Length` above 0 or any `Transfer-Encoding` is 400.
+- Commands are rate limited: one in flight and at most 5 a second; extras get 429. A request that
+  fails any check never starts the Windows child process and never runs a command.
+- The helper never sends any `Access-Control-*` header, so no other origin can read a response.
+- No shell: `execFile` (macOS) or `spawn` with `shell: false` (Windows), fixed arguments and a
+  timeout. The only text written to the Windows child is one of six fixed words, and the macOS
+  scripts are constants chosen from a fixed table of two apps and six actions.
+- Responses hold only the documented fields. Title, artist and app are trimmed, stripped of control
+  and bidirectional-override characters and cut to 200 characters; the page shows them with
+  `textContent` only. Nothing that identifies the machine or the user is sent, and the helper logs
+  nothing about the media.
+- The page sends no body and no credentials (`credentials: 'omit'`).
 
 ## 9. System helper API
 
@@ -231,6 +260,54 @@ them while Low holds, and show a note when the saved speed is above 2.
 
 Do not use `os.loadavg()`: it is always zero on Windows. Concurrent requests share one reading.
 Cache power for 15 s. No battery means `mains`.
+
+### Media
+
+`GET /api/media` returns exactly these fields:
+
+```json
+{
+  "available": true,
+  "active": true,
+  "playing": true,
+  "title": "Song",
+  "artist": "Artist",
+  "app": "Spotify",
+  "position": 42,
+  "duration": 215,
+  "canSeek": true
+}
+```
+
+`available` is false where the system is not supported or the media API is missing (everything
+else is then `false` or `null`). `active` is false when no player is open. `position` and
+`duration` are seconds or `null`. Strings are at most 200 characters.
+
+`POST /api/media/<action>` with `action` one of `play`, `pause`, `toggle`, `next`, `previous`,
+`restart` (seek to 0). No query, no body. The answer is 204, or `{"ok":false}` with 429 (rate limit)
+or 503 (the player refused or is not there). The checks are in section 8.
+
+| | macOS | Windows | Other |
+|---|---|---|---|
+| State | `osascript` with fixed scripts, at most one round every 2 s, shared and cached. It checks with `/usr/bin/pgrep -x` whether Spotify and Music run (never launching them), then runs `/usr/bin/osascript` with fields joined by the unit separator, and prefers the one that is playing | One persistent child of `powershell.exe` (started by absolute path under `SystemRoot`) (Windows PowerShell 5.1, the WinRT projection is needed) running `services/system-helper/scripts/media.ps1`, which uses the Windows media transport controls session manager | `available: false` |
+| Commands | A fixed script per app and action | A fixed word written to the child's stdin: `Play`, `Pause`, `TogglePlayPause`, `Next`, `Previous`, `Restart` (seek to 0). The script runs only an exact match | none |
+| Process lifetime | None; each run ends in 4 s at most | Started on the first valid request. The script prints one JSON line when the state changed (checked every second) and after a command. Killed after 60 s without requests and when the server closes. If it exits, it restarts at most once every 30 s. Output lines over 8 KiB are ignored and every field is validated | none |
+| Permission | macOS asks once per app (Spotify, Music) to allow Automation | none | none |
+
+Because the script path is resolved from the module location and the child gets no input except the
+six words, the child cannot be made to run anything else. Any failure gives `available: false` or
+`active: false`, never an error with details.
+
+The page asks for the state every 2 s only while the tab is visible and "Show music bubble" is on,
+never overlapping, with `credentials: 'omit'`, `cache: 'no-store'` and a 4 s timeout. It writes the
+runtime `media*` store fields, which are never saved. After a command it asks for a fresh state at
+once. Clicks are ignored while a command is in flight.
+
+- Previous: if the song is more than 3 s in and the player can seek, it restarts the song and
+  remembers the press time; a second press within 5 s of that press goes to the previous song. At 3
+  s or less, with an unknown position, or without seeking, it goes to the previous song.
+- Next: sends `next`, then `play` when the player was paused, so the new song plays.
+- Play and pause: `toggle`.
 
 The page asks once per interval, in every quality mode (manual modes need it for the figures and
 Max gating), never overlapping, and not while hidden. The interval is the saved `interval` setting,
@@ -267,6 +344,18 @@ use its events too, so unplugging applies at once.
   each with `aria-pressed`); the layer is runtime state (`colourLayer`) and is never saved. The
   panel's colours are fixed CSS values: no code writes a CSS variable for colour.
 - The menu button hides only when auto-hide is on and the panel is closed.
+- The music bubble is a small DOM pill (title, previous, play or pause, next) driven only by store
+  changes: it has no per-frame work and updates the DOM only when a value changed. It is hidden when
+  media is not available or nothing is active, or when "Show music bubble" is off. The title is one
+  line with an ellipsis; the artist follows after an en dash only when it fits. It carries
+  `data-menu`, so key presses on its buttons do not count as keyboard reactions. With "Auto-hide
+  music bubble" on, it fades after 3 s without pointer movement or a key press (the same `AutoHide`
+  class as the menu button, with its own timer) and returns on movement, a key press or focus
+  inside it. Like the object, it follows the panel: `updatePlacement` passes the free area's left
+  edge (panel right plus 24 px, 0 when closed) to `setFreeLeft`, which sets one CSS variable;
+  left positions sit at that edge, centre positions are centred in the free area, and the left
+  edge animates over 320 ms only on a panel toggle. The Windows helper cleans the app id
+  (`friendlyAppName`). Page 2 has a "Music" group after Reactions, before the Performance and Menu groups. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is.
 - Fullscreen needs a click.
@@ -282,7 +371,13 @@ use its events too, so unplugging applies at once.
   and the real-time flash gap, input switches, per-layer speed and freeze, spin angle continuity,
   registries, quality logic, colour derivation, geometry, delta clamp, input normalisation, drag
   versus click, wake lock re-request, CPU calculation, and parsers for each OS command output using
-  saved samples.
+  saved samples. Media: the request checks one by one (wrong Host, missing `X-Illusion-Client`,
+  foreign `Origin`, `POST` without `Origin`, `Sec-Fetch-Site: cross-site`, `OPTIONS`, a query
+  string, a body, an unknown action, a `GET` on an action and a `POST` on the state), no
+  `Access-Control-*` header on any answer, the rate limit (one in flight, 5 a second), text
+  cleaning and the 200 character cap, the output line splitter with its 8 KiB cap, field-by-field
+  validation of the child's lines, the process lifetime (lazy start, 60 s idle stop, restart gap),
+  the Previous, Next and play logic, and the bubble settings fallback.
 - Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
   background, reaction switches, Spin shown only for the cube and the Rotation button following it,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
@@ -291,11 +386,15 @@ use its events too, so unplugging applies at once.
   triangle and a square differently and only at High and Max, reduced motion holding the colour, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
   errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
-  unreachable.
+  unreachable, the Music group and the bubble with a fake media helper (hidden when unavailable
+  or idle, title and artist, play and pause label, the three buttons call the right endpoints,
+  Previous restart then previous, Next while paused plays, position setting, auto-hide, collapsed
+  controls while Show is off, no key reaction from the bubble buttons).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
 - Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
-  systems, 8 hour run, flash check.
+  systems, the media bubble with Spotify and Music on macOS and with Spotify, the Windows media
+  player and a browser tab on Windows (including the macOS Automation prompt), 8 hour run, flash check.
 
 ## 12. CI
 
