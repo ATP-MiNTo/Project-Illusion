@@ -31,10 +31,18 @@ label.
    a battery counts as mains.
 4. The quality slider skips a greyed Max by remapping the input value in the direction of travel,
    for pointer and keyboard alike.
-5. The page polls `/api/system` once per saved interval in every mode. One reading is chained after
+5. While the level in use is Low, the effective motion speed of each layer is the lesser of the
+   saved speed and 2x (`effectiveObjectSpeed` and `effectiveBackgroundSpeed` in the store). The
+   saved speed is untouched and applies again when the level leaves Low. The motion sliders grey
+   the 4x and 8x stops and show a note; see [app-shell.md](app-shell.md).
+6. The page polls `/api/system` once per saved interval in every mode. One reading is chained after
    the last one finishes (`setTimeout`, never overlapping), it pauses while the tab is hidden, and a
    return to the tab reads at once only when a full interval has passed since the last reading
    finished, otherwise it waits the rest. A Battery Status API event asks for a reading through the same chain.
+
+6. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
+   is aborted and the helper stops capturing; the status line says "Paused at Low quality". It
+   resumes when the level leaves Low. See [sound.md](sound.md).
 
 ## Outside calls
 

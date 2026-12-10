@@ -1,9 +1,11 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, Vector2 } from 'three';
 import type { IUniform } from 'three';
 import type { InputSource } from '../input/input-source.ts';
+import { GRAVITY_EXTENT } from '../viewport/gravity.ts';
+import { FX_GLSL } from '../viewport/fx-glsl.ts';
 import { MAX_INSTANCES, ReactionStack } from './reactions.ts';
 import type { ReactionSpec } from './reactions.ts';
-import type { BackgroundEnv, BackgroundInstance } from './types.ts';
+import type { BackgroundEnv, BackgroundFrame, BackgroundInstance } from './types.ts';
 
 const VERTEX = /* glsl */ `
 void main() {
@@ -19,18 +21,84 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform vec2 uPointer;
 uniform float uPresence;
-// Key effects: x, y, age in scaled seconds (-1 is free), w a per-instance value.
+// Key effects: x, y, age in reaction seconds (-1 is free), w a per-instance value.
 uniform vec4 uKey[${MAX_INSTANCES}];
 uniform float uLife;
 // A phase offset the CPU drives for the effects that speed a pattern up.
 uniform float uPhase;
 uniform float uDetail;
-uniform vec3 uBgDark;
-uniform vec3 uBgMid;
-uniform vec3 uBgLine;
-uniform vec3 uBgAccent;
-uniform vec3 uFraserMid;
+uniform vec3 uBgDarkBase;
+uniform vec3 uBgMidBase;
+uniform vec3 uBgLineBase;
+uniform vec3 uBgAccentBase;
+uniform vec3 uFraserMidBase;
+// Colour animation: saturation scale, turn of the hue wheel, and how much of it this layer takes.
+uniform float uFxStrength;
+uniform float uFxHue;
+uniform float uFxRainbow;
+uniform float uFxSoundHue;
+// Smoothed loudness, 0 while Sound level is off. Only the backgrounds that react through the shader read it.
+uniform float uSound;
+// Gravity: the object's blurred silhouette, its centre and radius in drawing pixels and the
+// strength (uGravA), and the cosine and sine of its angle (uGravRot).
+uniform sampler2D uGravTex;
+uniform vec4 uGravA;
+uniform vec2 uGravRot;
 #define TAU 6.28318530718
+${FX_GLSL}
+// The theme colours as this pixel sees them. Each shader names its element with fxSetup, and the
+// rainbow turns the hue with the continuous index it is given.
+vec3 gDark;
+vec3 gMid;
+vec3 gLine;
+vec3 gAccent;
+vec3 gFraser;
+#define uBgDark gDark
+#define uBgMid gMid
+#define uBgLine gLine
+#define uBgAccent gAccent
+#define uFraserMid gFraser
+void fxSetup(float idx) {
+  float h = uFxHue + idx * 0.08;
+  gDark = fxApply(uBgDarkBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gMid = fxApply(uBgMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gLine = fxApply(uBgLineBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gAccent = fxApply(uBgAccentBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gFraser = fxApply(uFraserMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+}
+// Gravity: how far the sample moves toward the shape, in object radii, where the field is
+// steepest (the outline).
+#define GRAV_EXTENT ${GRAVITY_EXTENT.toFixed(2)}
+#define GRAV_PULL 0.16
+#define GRAV_TAP 0.08
+float gravField(vec2 q) {
+  return texture2D(uGravTex, q * (0.5 / GRAV_EXTENT) + 0.5).r;
+}
+// The pixel position in CSS pixels. With Gravity on, light bends round the outline of the object:
+// the position moves toward the shape along the slope of its blurred silhouette, so a triangle
+// bends the pattern differently from a square. Outside the field's box nothing moves.
+vec2 bendPos() {
+  vec2 f = gl_FragCoord.xy;
+  if (uGravA.w > 0.0001) {
+    vec2 d = (f - uGravA.xy) / uGravA.z;
+    if (dot(d, d) < 2.0 * GRAV_EXTENT * GRAV_EXTENT) {
+      // Into object space: undo the object's turn.
+      vec2 q = vec2(uGravRot.x * d.x + uGravRot.y * d.y, uGravRot.x * d.y - uGravRot.y * d.x);
+      float edge = max(abs(q.x), abs(q.y));
+      if (edge < GRAV_EXTENT) {
+        vec2 g = vec2(
+          gravField(q + vec2(GRAV_TAP, 0.0)) - gravField(q - vec2(GRAV_TAP, 0.0)),
+          gravField(q + vec2(0.0, GRAV_TAP)) - gravField(q - vec2(0.0, GRAV_TAP))
+        ) / (2.0 * GRAV_TAP);
+        // Back to screen axes. The pull falls to 0 at the field's edge.
+        vec2 pull = vec2(uGravRot.x * g.x - uGravRot.y * g.y, uGravRot.y * g.x + uGravRot.x * g.y);
+        float fade = 1.0 - smoothstep(0.7 * GRAV_EXTENT, GRAV_EXTENT, edge);
+        f += pull * (uGravA.z * GRAV_PULL * uGravA.w * fade);
+      }
+    }
+  }
+  return f / uDpr;
+}
 float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)); }
 `;
 
@@ -40,6 +108,21 @@ export interface ShaderBackgroundOptions {
   readonly period: number;
   /** What a key press does. */
   readonly reaction: ReactionSpec;
+  /**
+   * How Sound level moves this background: `time` runs the pattern clock faster, `shader` lets
+   * the fragment shader read `uSound`. Both follow the same eased loudness.
+   */
+  readonly sound: 'time' | 'shader';
+}
+
+/** Extra pattern speed at full loudness for the `time` backgrounds: x1.75. */
+export const SOUND_SPEED_GAIN = 0.75;
+/** How fast the loudness the background uses follows the smoothed level, per second. */
+const SOUND_EASE = 2;
+
+/** `t` into 0 to `period`, also for negative values. */
+function wrap(t: number, period: number): number {
+  return ((t % period) + period) % period;
 }
 
 /** Draws one fragment shader over the whole window. All state is preallocated. */
@@ -56,11 +139,15 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uDetail: IUniform<number> = { value: 2 };
   private readonly uLife: IUniform<number> = { value: 1 };
   private readonly uPhase: IUniform<number> = { value: 0 };
+  private readonly uSound: IUniform<number> = { value: 0 };
   private readonly reactions: ReactionStack;
   private time = 0;
+  private sound = 0;
+  private readonly soundMode: 'time' | 'shader';
 
   constructor(env: BackgroundEnv, options: ShaderBackgroundOptions) {
     this.period = options.period;
+    this.soundMode = options.sound;
     this.reactions = new ReactionStack(options.reaction);
     this.uLife.value = this.reactions.life;
     const t = env.theme;
@@ -77,12 +164,20 @@ export class ShaderBackground implements BackgroundInstance {
         uKey: { value: this.reactions.slots },
         uLife: this.uLife,
         uPhase: this.uPhase,
+        uSound: this.uSound,
         uDetail: this.uDetail,
-        uBgDark: { value: t.bgDark },
-        uBgMid: { value: t.bgMid },
-        uBgLine: { value: t.bgLine },
-        uBgAccent: { value: t.bgAccent },
-        uFraserMid: { value: t.fraserMid },
+        uBgDarkBase: { value: t.bgDark },
+        uBgMidBase: { value: t.bgMid },
+        uBgLineBase: { value: t.bgLine },
+        uBgAccentBase: { value: t.bgAccent },
+        uFraserMidBase: { value: t.fraserMid },
+        uFxStrength: env.fx.strengthBackground,
+        uFxHue: env.fx.hueBackground,
+        uFxRainbow: env.fx.rainbowBackground,
+        uFxSoundHue: env.fx.soundHueBackground,
+        uGravTex: env.gravity.texture,
+        uGravA: env.gravity.area,
+        uGravRot: env.gravity.rotation,
       },
       depthTest: false,
       depthWrite: false,
@@ -103,14 +198,22 @@ export class ShaderBackground implements BackgroundInstance {
   }
 
   setTime(seconds: number): void {
-    this.time = seconds % this.period;
+    this.time = wrap(seconds, this.period);
     this.uTime.value = this.time;
   }
 
-  update(dt: number, input: InputSource): void {
-    this.time = (this.time + dt) % this.period;
+  update(frame: Readonly<BackgroundFrame>, input: InputSource): void {
+    // The loudness the background follows eases in and out, so nothing jumps or flashes.
+    this.sound += (frame.sound - this.sound) * (1 - Math.exp(-frame.dtReal * SOUND_EASE));
+    const boost = this.soundMode === 'time' ? 1 + SOUND_SPEED_GAIN * this.sound : 1;
+    // The pattern clock is signed, so a reversed direction runs it backwards without a jump.
+    // Loud sound speeds it up; it still wraps at the period, so the loop stays seamless.
+    this.time = wrap(this.time + frame.dt * boost, this.period);
     this.uTime.value = this.time;
+    this.uSound.value = this.soundMode === 'shader' ? this.sound : 0;
 
+    // Smoothing and key effects use the capped, never negative clock.
+    const dt = frame.dtReact;
     const follow = 1 - Math.exp(-dt * 5);
     const target = this.uPointer.value;
     target.x += (input.x - target.x) * follow;
@@ -118,7 +221,7 @@ export class ShaderBackground implements BackgroundInstance {
     const presence = input.present ? 1 : 0;
     this.uPresence.value += (presence - this.uPresence.value) * (1 - Math.exp(-dt * 3));
 
-    this.reactions.update(dt, this.time, input);
+    this.reactions.update(frame, this.time, input);
     this.uPhase.value = this.reactions.phase;
   }
 

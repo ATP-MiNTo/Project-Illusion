@@ -18,7 +18,8 @@ illusion background, loops forever, and keeps the screen awake while visible.
 
 ## 3. Non-Goals (v1)
 
-- Sound (see [plans/sound.md](plans/sound.md)).
+- Sound effects played by the app (see [plans/sound.md](plans/sound.md)). Reacting to the sound the
+  computer plays is in scope, see 5.3.
 - Phones and tablets.
 - Hosting, accounts or sync.
 - Capturing keyboard or cursor input from other applications.
@@ -36,28 +37,68 @@ terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often ha
 Full-screen background, one object centred, burger button top left. The button expands with a
 transition into a larger panel. The product name is "Project Illusion".
 
-Panel contents, in exactly this order:
+The panel has two pages. A fixed header and a shared bottom stay in place; the middle swaps.
+
+Fixed header and page row, in this order:
 
 1. Header row: close button "X" on the left; logo (a small endless triangle, spinning slowly) and
    "Project Illusion"; fullscreen icon button (four rounded corner brackets) on the right
 2. Separator line
-3. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
-   the object; while it is hidden a plain eye reveals it
-4. Object picker (one scrolling row)
-5. Size slider (50% to 150%)
-6. Colour: 4 presets, hue slider, strength slider. It sits in the Object section but applies to the
-   whole app
-7. Motion slider for the object
-8. Rotation button: one button that switches between clockwise and counter-clockwise on each click
-9. Separator line
-10. "Background" heading and background picker (8, in two lines)
-11. Motion slider for the background
-12. Separator line
-13. "Performance": "Quality" label with the current quality beside it, then the quality slider;
-    "Update interval" label with the current interval beside it, then the interval slider (both
-    interval lines only when quality is Auto; the saved interval still applies in manual modes)
-14. Bottom of the panel: CPU and memory figures, auto-hide menu button toggle (default off), and a
-    footer with wake lock status and app version
+3. Page row: the page title on the left and a round chevron button on the right. On the first page
+   the title is "Shapes & colour" and the chevron points right ("Show motion and effects"). On the
+   second page the title is "Motion & effects" and the same button turns half a turn to point left
+   ("Show shapes and colour"). A click swaps the page with a short horizontal slide. With the system
+   "reduce motion" setting on, the swap is instant and the button does not turn.
+
+Page 1, "Shapes & colour":
+
+1. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
+   the object; while it is hidden a plain eye reveals it. While the object is hidden its other
+   controls go too (see "Hidden object" below)
+2. Object picker (one scrolling row)
+3. Size slider (50% to 150%)
+4. Separator line
+5. "Background" heading and the background picker (8, in two lines)
+6. Colour, under the background picker: an "Object | Background | Both" selector (default Both),
+   then 4 presets, a hue slider and a strength slider that edit the selected layer or both and
+   show their values (section 5.5)
+
+Page 2, "Motion & effects", in five groups:
+
+1. "Object": motion slider, the Rotation button, which switches between clockwise and
+   counter-clockwise on each click, the "Spin" switch (only while the cube is selected), the
+   "Floating", "White dwarf" and "Gravity" switches (section 5.2), and the "Breathe" and "Rainbow"
+   switches for the object colour, then its "Colour speed" slider, shown only while the object's
+   Breathe or Rainbow is on (section 5.5)
+2. "Background": motion slider, the Direction button (section 5.3), and the "Breathe" and
+   "Rainbow" switches for the background colour, then its own "Colour speed" slider, shown only
+   while the background's Breathe or Rainbow is on
+3. "Reactions": switches for Cursor and Keyboard, both on by default
+4. "Music": a "Show music bubble" switch at the right end of the heading (default on, no visible
+   label, named for screen readers). While it is off the rest of the group folds away. Below it: the
+   "Auto-hide music bubble" switch (default off), the "Position" control (a 3 by 2 grid: Top left, Top centre, Top right, Bottom
+   left, Bottom centre, Bottom right; default Bottom right) and a status line: "Not available on this system", "Nothing
+   playing" or "Playing from <app>". These rows collapse, and leave the tab order, while
+   "Show music bubble" is off (section 5.8)
+5. "Performance": "Quality" label with the current quality beside it, then the quality slider;
+   "Update interval" label with the current interval beside it, then the interval slider (both
+   interval lines only when quality is Auto; the saved interval still applies in manual modes);
+   CPU and memory figures
+
+Hidden object: while the object is hidden, page 1 shows only the "Object" heading row with the eye
+button; the object picker and the Size slider fold away with a short height and opacity transition
+(instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
+its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when
+the object is shown. The Colour group stays on page 1 under the background picker. Presets, Hue and Strength keep editing the background. On page 2 the whole "Object" group
+and the separator after it are hidden, and with it the object's Colour speed slider. Nothing is saved beyond the `hidden` setting, and showing
+the object restores every control as it was.
+
+Last on page 2, after Performance and a separator, a "Menu" group holds the auto-hide menu button
+toggle (default off); page 1 does not show it. Shared bottom of the panel on both pages: the
+fullscreen note when shown, and a footer with wake lock status and app version.
+
+The current page is not saved. It survives closing and reopening the panel and returns to page 1 on
+reload.
 
 Until a feature's milestone (section 8), its row shows as a disabled placeholder: the object picker
 (M3), the background picker (M4), size, colour, motion sliders, rotation, hide and auto-hide (M5),
@@ -70,27 +111,58 @@ While the panel is open, the object moves to the centre of the part of the windo
 does not cover, with a transition matching the panel's, and fits inside that area. It returns to
 the window centre when the panel closes. The background stays full window.
 
-Motion sliders: the object and the background each have their own speed, 0 to 2x in steps of 0.25,
-default 1x. Fully left (0) stops that layer completely, including its cursor and key reactions.
+Motion sliders: the object and the background each have their own speed. The steps are 0, 0.25,
+0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4 and 8x, evenly spaced on the slider, default 1x. Fully left (0)
+stops that layer completely, including its cursor and key reactions.
+
+Key effects never run faster than 2x. At 4x and 8x the idle pattern speeds up and the key effects
+stay at their 2x pace.
+
+While quality is Low, speeds above 2x are held at 2x. The saved speed is not changed and returns
+when quality leaves Low. The 4x and 8x stops are greyed and cannot be chosen, and a note under the
+slider says "Held at 2x while quality is Low" while the saved speed is above 2x.
+
+Reactions switches: Cursor off means the backgrounds see no pointer, so cursor effects ease out as
+when the pointer leaves. Keyboard off means key presses are not read.
 
 ### 5.2 Objects
 
-Seven objects in picker order. All have thickness, shading and shadow, never flat.
+Six objects in picker order. All have thickness, shading and shadow, never flat.
 
 | Object | Motion |
 |---|---|
 | Endless (Penrose) triangle (default) | Spins like a wheel in the screen plane |
-| Impossible cube | Fixed view, soft float, light travels the edges |
-| Impossible trident | Fixed view, soft float, light runs along the prongs |
+| Cube | Open box of six ring plates; light travels the edges; turns left to right when Spin is on |
 | Mobius strip | Turns freely in 3D, a ball travels the surface |
 | Impossible (Penrose) square, diamond orientation | Spins like a wheel |
 | Impossible (Penrose) pentagon | Spins like a wheel |
-| Impossible rhombus, shallow isometric frame | Fixed view, soft float |
+| Impossible rhombus, shallow isometric frame | Fixed view |
 
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
-counter-clockwise. A change of direction continues from the current angle, so the shape never
-jumps. The Rotation button is disabled for the other objects, and the chosen direction is kept.
-Direction does not affect backgrounds.
+counter-clockwise. The cube turns about its vertical axis (the Rotation button reads "Left to right" or "Right to left"), at the object's motion speed, while its "Spin"
+switch is on (default off); switching it off stops it where it is, with no jump back. A change of
+direction continues from the current angle, so the shape never jumps. The Rotation button is
+enabled exactly while the selected object turns, and disabled otherwise; the chosen direction is
+kept. Rotation affects objects only; backgrounds have their own Direction button (section 5.3).
+
+Floating (default on): every shape object bobs softly up and down. Off, the bob eases back to rest
+over about half a second and no shape jumps; on, it resumes. The Mobius strip moves on its own, so
+the switch is disabled for it, with the note "The Mobius strip moves on its own".
+
+White dwarf (default off), a switch that works on every object: the faces turn very light, still
+tinted by the object's hue and strength, and a soft bluish-white halo glows behind the object.
+
+Gravity (default off), an independent switch that works on every object. The background bends
+round the object's own shape, not a circle: a triangle bends the pattern differently from a square,
+and a spinning shape drags the bend round with it. The light is pulled toward the shape along the
+outline and the pull fades to nothing about half an object radius out. It follows the floating
+bob. Gravity runs only at High and Max, and is off at Medium and Low (the switch keeps its value).
+The Mobius strip tumbles in 3D, so its outline changes all the time; it bends the background round
+a soft disc instead.
+
+Both effects fade in and out over about a second and a half and respect reduced motion through the
+object's frozen clock. Every change is slow and smooth, under 1 Hz. The Mobius strip has no fixed
+outline, so its white dwarf halo also uses a soft disc. Thumbnails never show either effect.
 
 The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
 attaches it to the build session. It is not stored in the repo because it carries a stock image
@@ -112,6 +184,44 @@ slider is at 0.
 | Scintillating grid | Grid drifts | Brightens nearby intersections | Sparkle burst: a small cluster of intersections glows softly |
 | Zollner lines | Hatching travels | Changes hatch angle nearby | Hatch flip: one band's hatching eases to the other direction and back |
 | Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Spin kick: neighbouring rings turn faster for a moment, then ease back |
+
+Direction: one saved value, forward or reverse, shared by all backgrounds that have a direction (the warped grid and the Fraser spiral have none and always run forward). The Direction button
+shows the current direction in words that fit the active background, and a click switches it. A
+change never jumps: the pattern carries on from where it is, the other way.
+
+| Background | Forward | Reverse |
+|---|---|---|
+| Hypnotic tunnel | Inward | Outward |
+| Warped grid | No direction: button disabled | |
+| Moire rings | Drift forward | Drift back |
+| Op-art waves | Roll forward | Roll back |
+| Cafe wall | Slide | Slide swapped |
+| Scintillating grid | Drift forward | Drift back |
+| Zollner lines | Travel | Travel swapped |
+| Fraser spiral | No direction: button disabled | |
+
+Sound reactions (0.7.0): two switches on page 2 under Reactions, both off by default and disabled
+with a reason when the helper cannot capture system audio. They need the helper and use only
+numbers (loudness, bass, treble), never the sound itself.
+
+- Sound level: the background reacts to loudness, smoothly, never flashing.
+- Sound frequency: a bass beat starts the background's own key reaction (the Keyboard column) in
+  the middle of the screen. At most 2 beats a second. The Scintillating grid does not react to bass;
+  its sparkle burst starts on treble peaks instead and keeps its 0.7 s gap.
+
+| Background | Sound level | Sound frequency |
+|---|---|---|
+| Hypnotic tunnel | Rings move faster, up to 1.75x | Bass beat starts the speed burst |
+| Warped grid | Wobble grows by up to 80% | Bass beat ripples from the centre |
+| Moire rings | Second set drifts faster, up to 1.75x | Bass beat shrinks one ring |
+| Op-art waves | Waves grow taller by up to 60% | Bass beat sends a crest |
+| Cafe wall | Rows slide faster, up to 1.75x | Bass beat slides one row |
+| Scintillating grid | Discs brighten slowly | Treble peak starts a sparkle burst |
+| Zollner lines | Hatching travels faster, up to 1.75x | Bass beat flips one band |
+| Fraser spiral | Rings turn faster, up to 1.75x | Bass beat gives the spin kick |
+
+A background whose motion slider is 0 is frozen and ignores sound, like key presses. Sound pauses
+at Low quality and while the tab is hidden. Details: [sound](features/sound.md).
 
 Key effects stack: a new press adds an instance and never resets or restarts a running one, and at
 most 8 run at once per background. A press while all 8 are busy is dropped.
@@ -136,10 +246,48 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
 ### 5.5 Colour
 
 - Presets: Midnight, Ember, Lagoon, Graphite.
-- Hue (0 to 360) and strength (grey to vivid) sliders apply live to object, background and accent.
-  The Fraser spiral takes them on its middle tone only, which is mid grey (`#999`) at strength 0.
-- A preset moves both sliders to its values. Graphite starts grey.
+- The object and the background have their own colour: a preset, a hue (0 to 360) and a strength
+  (grey to vivid) each. They start the same (Midnight). Saves from before 0.5.0 carry one colour,
+  which becomes the starting value of both.
+- On page 1 an "Object | Background | Both" selector (not saved, starts on Both) chooses the layer.
+  The presets, the Hue slider and the Strength slider edit that layer and show its values, and a
+  preset button shows as pressed while the layer's hue and strength equal its values. With Both,
+  any change sets the same preset, hue or strength on both layers, the controls show the object's
+  values, and a preset shows as pressed only when both layers equal it. Sliders apply live.
+  The Fraser spiral takes the background colour on its middle tone only, which is mid grey (`#999`)
+  at strength 0.
+- A preset moves both sliders of the selected layer to its values. Graphite starts grey.
 - Contrast stays readable at every setting.
+- The panel never follows the chosen colours. All of its chrome (buttons, sliders, accent, switches,
+  segmented controls, page row and footer) has one fixed neutral grey look that nothing animates,
+  not even Breathe or Rainbow. Only the scenes and the thumbnails show the real colours. Object
+  thumbnails use the object colour and background thumbnails the background colour.
+- The presets, hue and strength are the base colour. Breathe, Rainbow and Colour speed, on page 2,
+  move each layer's colour away from it. Every one keeps each colour's lightness, so contrast holds.
+- Breathe (object and background, default off): eases the layer's strength between 45% and 100% of
+  its value along a smooth sine, one cycle in 8 s at 1x. The two layers breathe together, each only
+  if its own switch is on.
+- Rainbow (object and background, default off): the hue turns once round the colour wheel in 60 s
+  at 1x. On the object it also flows along the shape: along the route of the travelling light
+  where the shape has one, otherwise around its centre, and along the Mobius strip. On the
+  background each element (ring, band, row, cell or line) takes its own hue, and the pattern moves
+  with the time. The Fraser spiral changes its middle tone only; its dashes stay black and white. A
+  grey theme is lifted to a mild colour so the rainbow still shows.
+- Sound pulse and Sound hue (object and background, default off; they need the helper's audio and
+  are disabled with the reason without it). Sound pulse makes the layer's strength follow the
+  loudness of the sound the computer plays (45% at silence, 100% at full loudness); with Breathe
+  also on, the two multiply. Sound hue shifts the layer's hue by up to 40 degrees either way,
+  warmer with more bass and cooler with more treble, never faster than 60 degrees a second. A
+  Rainbow layer keeps its own hue and ignores Sound hue. Neither is affected by the Colour speed,
+  and neither shows the Colour speed slider. With no sound (not available, Low quality, tab hidden,
+  reduced motion) the layer eases back to its base colour.
+- Colour speed: one slider for the object and one for the background, each with the same eleven
+  steps as the motion sliders, default 1x, shown in its own group only while that layer's Breathe
+  or Rainbow is on. Each speed moves only its own layer's Breathe and hue. 0 freezes the colour
+  where it is. The
+  hue never moves faster than 60 degrees a second, and Breathe never runs faster than 4x. While
+  quality is Low, speeds above 2x are held at 2x, like the motion sliders. Reduced motion holds the
+  colour at the base colour.
 
 ### 5.6 Quality
 
@@ -159,14 +307,39 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 
 - The screen stays awake while the page is visible.
 - Fullscreen from the icon button in the panel header.
-- Keyboard reactions need window focus; cursor reactions need the pointer over the page. Input must
-  be designed so more sources can be added.
+- Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
+  be switched off in the panel (page 2, Reactions). Input must be designed so more sources can be
+  added. Sound is such a source: beats arrive through the same queue (section 5.3).
+- Sound capture starts only while a sound option is on, the tab is visible and quality is not Low,
+  and stops within 2 s when none applies.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
+- The music bubble is described in section 5.8.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
+- The colour layer chosen on page 1 is not remembered; the panel starts on Object. A save from
+  before 0.5.0 that holds one colour fills both the object and the background colour.
 - The screen also stays awake while both motion sliders are at 0.
-- With the system "reduce motion" setting on, the object and background start stopped for that
-  session. Saved speeds are not overwritten until the user moves a slider and releases it. The
-  object moves for the panel without a transition.
+- With the system "reduce motion" setting on, the object, the background and the colour start
+  stopped for that session, and the colour starts at the base colour. Saved speeds are not
+  overwritten until the user moves a slider and releases it. The object moves for the panel without
+  a transition. White dwarf and Gravity switch on and off as slow fades, and Gravity holds still
+  with the object under reduced motion.
+
+### 5.8 Music bubble
+
+A small dark, slightly translucent pill that controls the music playing on the computer: the song
+title on one line (cut with an ellipsis, the artist after an en dash only when it fits), then a
+skip-back button, a white play or pause circle and a skip-forward button. With no known title it
+shrinks to the three buttons. It is hidden when the system is not supported or nothing is playing.
+It sits at the chosen position (default bottom right; top left sits beside the menu button) and,
+like the object, moves with the panel: while the panel is open, left positions sit at the left edge
+of the free area and centre positions are centred in it. It can fade after 3 s without pointer movement or a key press, separately from the menu button.
+
+- Previous restarts the song when it is more than 3 s in; pressed again within 5 s it goes to the
+  previous song; within the first 3 s it goes to the previous song at once.
+- Next skips, and starts playing if the player was paused.
+- Works with Spotify and Music on macOS and with any player that uses the Windows media controls
+  (Spotify, the Windows media player, browser tabs). Elsewhere it stays hidden.
+- It reads and controls the player through the local helper only; it never sees the audio.
 
 ## 6. Non-Functional Requirements
 
@@ -178,7 +351,14 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 ### 6.2 Security and privacy
 
 - Local only. No external calls and no data collection.
-- The system helper is read-only and reachable only from the same computer.
+- The system helper is reachable only from the same computer and only from this page. It reads
+  CPU, memory, power and the current player's title, artist and position, and it measures the
+  loudness, bass and treble of the system audio. Its only actions are to play, pause, skip or
+  restart the current media player. It can do nothing else. The sound is analysed in memory and only
+  three numbers leave the helper, to this page; the sound is never recorded, stored or sent
+  anywhere, and the numbers are never logged. Every media and audio request is checked as in
+  [TECH_SPEC section 8](TECH_SPEC.md#8-security). macOS asks once for System Audio Recording
+  permission.
 
 ### 6.3 Reliability
 
@@ -188,7 +368,13 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 ### 6.4 Accessibility and safety
 
 - The menu works by keyboard.
-- Nothing flashes more than three times per second, including at 2x speed.
+- Nothing flashes more than three times per second, including at 2x speed. The one flashing key
+  effect keeps a fixed gap in real time between starts, so the rule holds at every speed. The idle
+  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check. Sound beats start at most twice a second, and the Scintillating grid's sparkle keeps its 0.7 s gap
+  in real time. Colour
+  animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
+  Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
+  smooth and under 1 Hz.
 
 ## 7. Risks and Open Items
 
@@ -211,6 +397,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | M4 | Eight backgrounds and input | Seamless loops and reactions; the Fraser spiral and cafe wall approved by eye |
 | M5 | Motion sliders, rotation, colour, size and hide, auto-hide, hover previews | All controls persist; a slider at 0 freezes its layer; a direction change never makes the shape jump |
 | M6 | System helper, quality levels, hardening | Readings and Max gating work on both systems; no oscillation; 8 hour run passes |
+| 0.6.0 | Music bubble and media control through the helper | Title and the three buttons work with Spotify and Music on macOS and with Spotify and a browser tab on Windows; every zero-trust check refuses as specified |
 
 ## 9. Success Criteria
 
@@ -224,19 +411,21 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 |---|---|
 | Meaning of "illusion" | Optical illusions |
 | Triangle motion | Wheel spin in the screen plane |
-| Other view-dependent shapes | Float; cube and trident do not turn |
+| Other view-dependent shapes | Float; the cube turns only when its Spin switch is on (0.5.0). The trident was removed in 0.5.0 |
 | Penrose stairs | Removed |
 | Backgrounds | All eight animated |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
-| Rotation | One button, clockwise or counter-clockwise, for the three spinning shapes |
+| Rotation | One button, clockwise or counter-clockwise, for the shapes that turn (three, and the cube with Spin on) |
 | Panel order | Object (with colour), Background, Performance |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
 | Cafe wall motion | Neighbouring rows slide opposite ways |
-| Colour | Presets plus hue and strength sliders |
+| Colour | The object and the background each have a preset, hue and strength, chosen by a selector on page 1. Breathe and Rainbow switches per layer and a Colour speed per layer are on page 2. The panel stays a fixed neutral grey (0.5.0) |
+| Object effects | Two independent switches: White dwarf, and Gravity, which bends the background round the object's own shape at High and above. The Sun look was dropped (0.5.0) |
 | Stack | Vite, TypeScript, Three.js, no React |
 | Platforms | Desktop, macOS and Windows |
 | Resource readings | Local helper, since a web page cannot read them |
+| Media control | Through the same helper, with zero-trust request checks, a fixed list of six actions and no other power (0.6.0) |
 | Frame timing in Auto | Reacts within seconds regardless of the interval |
-| Sound | Not before 1.0 |
+| Sound reactions | The helper meters the system audio (numbers only) for the background and colour reactions (0.7.0); sound effects played by the app stay out |
 | Versioning | Bump on every merge; 1.0.0 only on the owner's word |

@@ -10,7 +10,7 @@ export interface Face {
   readonly path?: readonly number[];
 }
 
-export type ShapeId = 'triangle' | 'cube' | 'trident' | 'square' | 'pentagon' | 'rhombus';
+export type ShapeId = 'triangle' | 'square' | 'pentagon' | 'rhombus';
 
 /**
  * Plain data for one impossible shape. Faces are listed in paint order: later faces cover earlier

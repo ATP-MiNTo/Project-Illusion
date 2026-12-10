@@ -1,7 +1,7 @@
 import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
-import type { BackgroundInstance } from '../backgrounds/types.ts';
+import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
 import { findObject } from '../objects/registry.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
@@ -44,7 +44,14 @@ export class Thumbnails {
   private readonly bytes = new Uint8Array(this.pixels.buffer);
   private readonly image = new ImageData(this.pixels, THUMB_WIDTH, THUMB_HEIGHT);
   private readonly input = new NullInput();
-  private readonly frame: ObjectFrame = { spin: 1 };
+  private readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
+  private readonly backgroundFrame: BackgroundFrame = {
+    dt: 0,
+    dtReact: 0,
+    dtReal: 0,
+    sign: 1,
+    sound: 0,
+  };
   private readonly cache = new Map<string, string>();
   private flatten: { source: HTMLCanvasElement; target: HTMLCanvasElement } | null = null;
   private preview: Preview | null = null;
@@ -62,9 +69,20 @@ export class Thumbnails {
     return this.preview !== null;
   }
 
-  /** Forgets cached images, after a colour change or a lost graphics context. */
-  clear(): void {
-    this.cache.clear();
+  /**
+   * Forgets cached images, after a lost graphics context (all of them) or after a colour change
+   * (only the kind whose colour changed: object thumbnails use the object colour, backgrounds the
+   * background colour).
+   */
+  clear(kind?: ThumbKind): void {
+    if (kind === undefined) {
+      this.cache.clear();
+      return;
+    }
+    const prefix = `${kind}:`;
+    for (const key of this.cache.keys()) {
+      if (key.startsWith(prefix)) this.cache.delete(key);
+    }
   }
 
   /** The cached image of one thumbnail as a data URL. Draws it first when needed. */
@@ -80,10 +98,14 @@ export class Thumbnails {
   private bake(kind: ThumbKind, id: string): string {
     if (this.viewport.contextLost) return '';
     const object =
-      kind === 'object' ? findObject(id as ObjectId).create(this.stage.objectEnv) : null;
+      kind === 'object' ? findObject(id as ObjectId).create(this.stage.plainEnv) : null;
     const background =
       kind === 'background'
-        ? findBackground(id as BackgroundId).create({ theme: this.theme })
+        ? findBackground(id as BackgroundId).create({
+            theme: this.theme,
+            fx: this.stage.plainFx,
+            gravity: this.stage.plainGravity,
+          })
         : null;
     background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
     background?.setDetail(2);
@@ -152,14 +174,19 @@ export class Thumbnails {
     canvas.width = THUMB_WIDTH;
     canvas.height = THUMB_HEIGHT;
     const object =
-      kind === 'object' ? findObject(id as ObjectId).create(this.stage.objectEnv) : null;
+      kind === 'object' ? findObject(id as ObjectId).create(this.stage.plainEnv) : null;
     const background =
       kind === 'background'
-        ? findBackground(id as BackgroundId).create({ theme: this.theme })
+        ? findBackground(id as BackgroundId).create({
+            theme: this.theme,
+            fx: this.stage.plainFx,
+            gravity: this.stage.plainGravity,
+          })
         : null;
     background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
     background?.setDetail(2);
     background?.setTime(background.period * 0.17);
+    this.frame.canSpin = kind === 'object' && findObject(id as ObjectId).spinning;
     this.attach(object, background);
     this.previewTime = 0;
     this.preview = { canvas, context, object, background };
@@ -183,7 +210,11 @@ export class Thumbnails {
     this.previewTime += dt;
     if (this.previewTime < PREVIEW_INTERVAL - 0.002) return true;
     p.object?.update(this.previewTime, this.frame);
-    p.background?.update(this.previewTime, this.input);
+    const bf = this.backgroundFrame;
+    bf.dt = this.previewTime;
+    bf.dtReact = this.previewTime;
+    bf.dtReal = this.previewTime;
+    p.background?.update(bf, this.input);
     this.previewTime = 0;
     this.draw();
     p.context.putImageData(this.image, 0, 0);

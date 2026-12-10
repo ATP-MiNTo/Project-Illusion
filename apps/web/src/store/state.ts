@@ -2,14 +2,27 @@ import type { Level, Power } from '@pi/quality';
 import type { Settings } from '@pi/schema';
 import { Store } from './store.ts';
 
+/** The two panel pages. Runtime only; the panel always starts on the first. */
+export type PanelPage = 'shapes' | 'motion';
+
+/** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
+export type ColourLayer = 'object' | 'background' | 'both';
+
+/** Why system audio is not available, as the helper reports it. */
+export type SoundReason = 'unsupported' | 'needs-permission' | 'needs-swiftc' | null;
+
 export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 
 /** Settings plus runtime state. Only the settings part is ever saved. */
 export interface AppState extends Settings {
   panelOpen: boolean;
+  page: PanelPage;
+  colourLayer: ColourLayer;
   /** Reduced motion stops a layer for the session without touching its saved speed. */
   reducedMotion: boolean;
   objectHeld: boolean;
+  objectColourHeld: boolean;
+  backgroundColourHeld: boolean;
   backgroundHeld: boolean;
   level: Level;
   maxAllowed: boolean;
@@ -21,6 +34,21 @@ export interface AppState extends Settings {
   wakeNote: string;
   fullscreen: boolean;
   fullscreenNote: string;
+  /** The player, as last reported by the helper. */
+  mediaAvailable: boolean;
+  mediaActive: boolean;
+  mediaPlaying: boolean;
+  mediaTitle: string | null;
+  mediaArtist: string | null;
+  mediaApp: string | null;
+  mediaPosition: number | null;
+  mediaDuration: number | null;
+  mediaCanSeek: boolean;
+  /** Whether the helper can capture system audio, and why not. */
+  soundAvailable: boolean;
+  soundReason: SoundReason;
+  /** True while the audio stream is open and delivering. */
+  soundListening: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -29,8 +57,12 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
   return new Store<AppState>({
     ...settings,
     panelOpen: false,
+    page: 'shapes',
+    colourLayer: 'both',
     reducedMotion,
     objectHeld: reducedMotion,
+    objectColourHeld: reducedMotion,
+    backgroundColourHeld: reducedMotion,
     backgroundHeld: reducedMotion,
     level: 'high',
     maxAllowed: false,
@@ -42,6 +74,18 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     wakeNote: '',
     fullscreen: false,
     fullscreenNote: '',
+    mediaAvailable: false,
+    mediaActive: false,
+    mediaPlaying: false,
+    mediaTitle: null,
+    mediaArtist: null,
+    mediaApp: null,
+    mediaPosition: null,
+    mediaDuration: null,
+    mediaCanSeek: false,
+    soundAvailable: false,
+    soundReason: null,
+    soundListening: false,
   });
 }
 
@@ -49,25 +93,66 @@ export function pickSettings(s: Readonly<AppState>): Settings {
   return {
     object: s.object,
     background: s.background,
-    preset: s.preset,
-    hue: s.hue,
-    strength: s.strength,
+    objectPreset: s.objectPreset,
+    objectHue: s.objectHue,
+    objectStrength: s.objectStrength,
+    backgroundPreset: s.backgroundPreset,
+    backgroundHue: s.backgroundHue,
+    backgroundStrength: s.backgroundStrength,
     objectSpeed: s.objectSpeed,
     backgroundSpeed: s.backgroundSpeed,
     spin: s.spin,
+    cubeSpin: s.cubeSpin,
+    floating: s.floating,
+    whiteDwarf: s.whiteDwarf,
+    gravity: s.gravity,
+    breatheObject: s.breatheObject,
+    breatheBackground: s.breatheBackground,
+    rainbowObject: s.rainbowObject,
+    rainbowBackground: s.rainbowBackground,
+    objectColourSpeed: s.objectColourSpeed,
+    backgroundColourSpeed: s.backgroundColourSpeed,
+    backgroundDirection: s.backgroundDirection,
+    cursorReactions: s.cursorReactions,
+    keyboardReactions: s.keyboardReactions,
+    soundLevel: s.soundLevel,
+    soundFrequency: s.soundFrequency,
+    soundPulseObject: s.soundPulseObject,
+    soundHueObject: s.soundHueObject,
+    soundPulseBackground: s.soundPulseBackground,
+    soundHueBackground: s.soundHueBackground,
     hidden: s.hidden,
     autoHide: s.autoHide,
+    showBubble: s.showBubble,
+    bubbleAutoHide: s.bubbleAutoHide,
+    bubblePosition: s.bubblePosition,
     size: s.size,
     quality: s.quality,
     interval: s.interval,
   };
 }
 
-/** The speed the frame loop uses: 0 while reduced motion holds the layer. */
+/** Fastest speed kept while quality is Low. Saved speeds above it come back with the level. */
+export const LOW_SPEED_CAP = 2;
+
+/** The speed the frame loop uses: 0 while reduced motion holds the layer, capped while Low. */
+function effectiveSpeed(saved: number, held: boolean, level: Level): number {
+  if (held) return 0;
+  return level === 'low' ? Math.min(saved, LOW_SPEED_CAP) : saved;
+}
+
 export function effectiveObjectSpeed(s: Readonly<AppState>): number {
-  return s.objectHeld ? 0 : s.objectSpeed;
+  return effectiveSpeed(s.objectSpeed, s.objectHeld, s.level);
+}
+
+export function effectiveObjectColourSpeed(s: Readonly<AppState>): number {
+  return effectiveSpeed(s.objectColourSpeed, s.objectColourHeld, s.level);
+}
+
+export function effectiveBackgroundColourSpeed(s: Readonly<AppState>): number {
+  return effectiveSpeed(s.backgroundColourSpeed, s.backgroundColourHeld, s.level);
 }
 
 export function effectiveBackgroundSpeed(s: Readonly<AppState>): number {
-  return s.backgroundHeld ? 0 : s.backgroundSpeed;
+  return effectiveSpeed(s.backgroundSpeed, s.backgroundHeld, s.level);
 }

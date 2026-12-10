@@ -8,7 +8,7 @@ One normalised view of cursor and keyboard that can take more sources later.
 
 ## Data model
 
-`{ x, y, present, keyCount, keyX(i), keyY(i), clearKeys() }`, with positions from 0 to 1 from the
+`{ x, y, present, keyCount, keyX(i), keyY(i), clearKeys(), pushBeat(x, y) }`, with positions from 0 to 1 from the
 top-left. `keyX(i)` and `keyY(i)` are where pending press `i` sits on a physical keyboard layout.
 At most 8 presses are pending, kept in one preallocated `Float32Array`, so a press allocates
 nothing.
@@ -34,6 +34,11 @@ frame cap, including a tick that skips drawing because both speeds are 0. A back
 is not updated, so it does not react, and presses sent meanwhile are dropped rather than played
 later. Pending presses are also cleared when the window loses focus.
 
+Sound beats (0.7.0): the frame loop calls `pushBeat(x, y)` when a bass beat (or, for the scintillating
+grid, a treble peak) arrives and Sound frequency is on. The point is the centre jittered to 0.3 to
+0.7 on both axes. It writes into the same preallocated queue as a key press and is cleared the same
+way. It is gated by `setBeatsEnabled` (the `soundFrequency` setting), not by the Keyboard switch.
+
 ## Outside calls
 
 None.
@@ -45,13 +50,21 @@ code is dropped as soon as it is mapped. At most 8 presses are pending; more are
 cleared on window blur and whenever the background does not update. Ignore menu keys (Tab, Escape,
 Enter, modifiers), modified shortcuts, key repeat, and keys pressed inside the menu. The space bar
 reacts, because a space inside the menu is already ignored. Cursor presence ends when the pointer
-leaves the page or the window loses focus.
+leaves the page or the window loses focus. With the Cursor switch off (`cursorReactions` false)
+`present` stays false and pointer moves are ignored, so cursor effects ease out as if the pointer had
+left. With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
+pending ones are cleared when it is turned off. The app sets both through
+`setCursorEnabled` and `setKeyboardEnabled` from a store subscription; backgrounds are unchanged.
+
+`pushBeat` shares the cap of 8 pending entries and drops extras. The detector allows at most 2 beats
+a second. A null source ignores it.
 
 ## Tests
 
 Planned: unit for normalisation, ignored keys, the layout table (every code maps inside 0 to 1, rows
 and neighbours in order, unknown codes get a point in range), pending cap of 8, no allocation per
-press, cleared on blur, and no reaction or replay while stopped (including with both speeds at 0).
+press, cleared on blur, no reaction or replay while stopped (including with both speeds at 0), and the two switches (no
+presence with the cursor off, nothing queued and pending cleared with the keyboard off).
 Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions

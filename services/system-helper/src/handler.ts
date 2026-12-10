@@ -10,7 +10,7 @@ export function isAllowedHost(host: string | undefined, port: number | undefined
   return h === `127.0.0.1:${port}` || h === `localhost:${port}`;
 }
 
-function send(res: ServerResponse, status: number, body: string, allow?: string): void {
+export function send(res: ServerResponse, status: number, body: string, allow?: string): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

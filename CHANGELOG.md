@@ -6,6 +6,151 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- Sound reactions. The helper listens to what the computer is playing and sends the page numbers
+  only (loudness, bass, treble), never the sound. Windows uses WASAPI loopback in a small inline C#
+  program inside `audio.ps1`; macOS 14.2 or later uses a Core Audio process tap in `audio-tap.swift`,
+  compiled locally on first use (needs the Xcode command line tools; macOS asks once for System
+  Audio Recording permission). Other systems report "not available".
+- Helper API: `GET /api/audio` (availability) and `GET /api/audio/stream` (about 30 lines a second).
+  Both pass the same zero-trust checks as the media endpoints. The capture child runs only while the
+  page holds one stream open, one at a time, and stops within 2 s after it closes.
+- Page 2 Reactions: "Sound level" and "Sound frequency" switches (new saved settings `soundLevel` and
+  `soundFrequency`, both off) and a status line. Sound level speeds up or intensifies each
+  background; Sound frequency starts the background's key reaction on a bass beat (at most 2 a
+  second; the scintillating grid sparkles on treble peaks instead).
+- Sound colour as per-layer switches next to Breathe and Rainbow, for the object and for the
+  background (new saved settings `soundPulseObject`, `soundHueObject`, `soundPulseBackground` and
+  `soundHueBackground`, all off). "Sound pulse" makes the layer's strength follow the loudness (and
+  multiplies with Breathe); "Sound hue" shifts its hue up to 40 degrees, bass warmer and treble
+  cooler, at most 60 degrees a second. A Rainbow layer keeps its own hue. They ignore the Colour
+  speed, are disabled without audio, and ease back to the base colour when the sound stops.
+- Sound pauses while quality is at Low, while the tab is hidden and when the helper cannot capture.
+
+### Changed
+
+- CLAUDE.md Security section and the helper repo-map line describe the audio child and the local
+  compile (approved core architecture change). The media request checks are now `checkRequest` and
+  also guard the audio paths.
+
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Music bubble. A small dark pill with the song title, a skip-back button, a play or pause circle and a
+  skip-forward button, for the music playing on the computer (Spotify and Music on macOS, any player
+  with the media controls on Windows). It is hidden when nothing is playing or the system is not
+  supported. Previous restarts a song that is more than 3 s in and goes to the previous song on a
+  second press within 5 s; Next starts playing if the player was paused.
+- A "Music" group on page 2 with a "Show music bubble" switch at the right of the heading (off folds the rest of the group away), "Auto-hide music bubble" and a Position control
+  (top left, top centre, top right, bottom left, bottom centre, bottom right, shown as a 3 by 2 grid;
+  default bottom right), and a status line. New saved settings: `showBubble`, `bubbleAutoHide`, `bubblePosition`.
+- The bubble moves with the panel like the object: with the panel open, left positions sit at the
+  left edge of the free area and centre positions are centred in it, gliding with the panel.
+- Helper media API: `GET /api/media` and `POST /api/media/<action>` (play, pause, toggle, next,
+  previous, restart). Windows uses one persistent PowerShell child on `media.ps1` that starts on the
+  first request and stops after 60 s without requests; macOS uses fixed `osascript` scripts, at most
+  one round every 2 s. macOS asks once per app (Spotify, Music) to allow Automation.
+
+### Changed
+
+- The helper is no longer read-only: it can control the media player. It is zero trust: every
+  media request is checked for path, Host, method, query, the `X-Illusion-Client` header, `Origin`,
+  `Sec-Fetch-Site` and body, commands are rate limited, and no CORS header is ever sent. CLAUDE.md
+  and the docs state the new rules.
+- On Windows the app name is cleaned (for example "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
+  shows as "music.youtube.com"), and the title and artist read "Title – Artist" with a space before
+  the dash.
+- `AutoHide` takes the condition and the element, so the menu button and the music bubble share it.
+
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- Hiding the object also hides its controls. Page 1 keeps only the Object heading and the eye
+  button, the Colour selector switches to Background (Object disabled, earlier choice restored on
+  show), and page 2 drops the Object group; Colour speed counts only visible layers.
+
+- Page 1 colour. The Colour group moves under the background picker, and the "Colour for" selector
+  gains a third option, Both, now the default: presets, Hue and Strength change the object and the
+  background together and show the object's values. Both is disabled with Object while the object
+  is hidden.
+- Colour modes. A "Mode" control (Fixed or Breathe) under the colour sliders. Breathe eases the
+  strength between 45% and 100% along a smooth sine, one cycle in 8 s at 1x.
+- "Rainbow object" and "Rainbow background" switches. The hue turns once round the colour wheel in
+  60 s at 1x. On the object it flows along the shape (along the travelling light, around the
+  centre, or along the Mobius strip); on the background every ring, band, row, cell or line takes
+  its own hue, and the Fraser spiral changes its middle tone only.
+- A "Colour speed" slider for the object and another for the background, with the same eleven steps
+  and Low hold as the motion sliders. Each sits in its layer's group on page 2 after Breathe and
+  Rainbow, shows only while that layer's Breathe or Rainbow is on, and moves only that layer's
+  colour. Reduced motion starts the colour frozen at the base colour; moving a slider releases
+  only its own layer.
+- The panel accent and the other interface colours follow the animated colour, refreshed at most
+  four times a second. Thumbnails keep the base colour.
+- A "Spin" switch for the cube. When on, the cube turns about the vertical axis like a turntable at
+  the object's motion speed, and the Rotation button is enabled for it. For the cube the button reads
+  "Left to right" and "Right to left" (the saved `cw` and `ccw`); the other objects keep "Clockwise"
+  and "Counter-clockwise".
+- A "Floating" switch. Off eases the bob back to rest in half a second; on resumes it. It is
+  disabled for the Mobius strip, which moves on its own.
+- A "Star look" control: White dwarf (very light faces and a soft bluish-white halo) and Sun
+  close-up (adds a rippling corona, slow prominences and a faint lens flare, and at High and Max
+  light rays and a gravity bend of the background). It works on every object, fades in and out
+  slowly and never flashes.
+- New settings `cubeSpin`, `floating`, `starLook`, `colourMode`, `rainbowObject`,
+  `rainbowBackground`, `objectColourSpeed` and `backgroundColourSpeed` (a saved
+  `colourSpeed` becomes the fallback of both), each validated on its own.
+
+### Fixed
+
+- The Fraser spiral has no direction: its Direction button is disabled and it always runs forward.
+  The warped grid, which also has none, no longer runs reversed when the saved direction is reverse.
+
+### Changed
+
+- Every shape object now bobs, not only the cube and the rhombus. The bob is vertical only.
+- The cube is now called "Cube".
+- Cube rebuilt as an open 3D box of six ring plates; Spin turns it left to right or right to left. Its rest pose follows the owner's reference drawing, turned 36 degrees and tilted 24.2 degrees with a vertical squash of 0.835, and its plates are one border deep, so the outline and every line seen through the openings match the drawing.
+  It is real depth-tested geometry seen from an isometric view, after the owner's reference drawing.
+- The backgrounds read their colours through a shared colour helper and their position through the
+  gravity bend; with the star look off the picture is unchanged.
+
+### Removed
+
+- The Impossible trident. A saved trident falls back to the endless triangle.
+
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- A second panel page, "Motion & effects", reached by a round chevron button in a page row under
+  the header. The page holds the object and background motion sliders, Rotation, the new Direction
+  button, Reactions switches and Performance with the CPU and memory figures. The chevron turns
+  half a turn and the pages swap with a short slide; with reduced motion the swap is instant.
+- A background Direction button, saved as `backgroundDirection`. Its wording suits each background
+  (for example Inward and Outward for the tunnel) and the warped grid has none. A change continues
+  from the current time and never jumps.
+- Cursor and Keyboard switches under Reactions, saved as `cursorReactions` and `keyboardReactions`.
+- Motion speeds of 4x and 8x. The slider now has 11 evenly spaced steps.
+- A Low quality hold: while quality is Low, speeds above 2x run at 2x, the 4x and 8x stops are greyed
+  and a note explains. The saved speed comes back when quality leaves Low.
+
+### Changed
+
+- The "Auto-hide menu button" switch moves from the shared bottom to page 2, as the last item after
+  Performance, in a new "Menu" group. Page 1 no longer shows it; the shared bottom keeps only the
+  footer and the fullscreen note. Behaviour and saving are unchanged.
+- Page 1 "Shapes & colour" now holds Object, Size, Colour and the Background picker. The auto-hide
+  switch and the footer stay at the bottom of both pages. The open page is kept while the panel is
+  closed and reopened, and resets to page 1 on reload.
+- Key effects never run faster than 2x, whatever the motion speed. The scintillating grid's gap
+  between flashes is now a fixed 0.7 s of real time.
+- A saved speed is now valid only if it is one of the 11 steps.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

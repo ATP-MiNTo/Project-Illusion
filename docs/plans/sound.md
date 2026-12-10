@@ -1,7 +1,9 @@
 # Plan: sound
 
-Not scheduled. Not before 1.0.
+Built in 0.7.0 as sound reactions: the helper meters the system audio (numbers only) and the
+backgrounds and the colour react to it. See [features/sound.md](../features/sound.md).
 
-- Optional sound effects, off by default.
-- Browsers need a click before audio can play.
-- An audio source could also feed `InputSource` so backgrounds react to it.
+Still not planned, and not before 1.0:
+
+- Sound effects played by the app (Browsers need a click before audio can play.)
+- A fuller spectrum (more than loudness, bass and treble).

@@ -1,14 +1,25 @@
 import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
-import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEED_STEP } from '@pi/schema';
+import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEEDS } from '@pi/schema';
+import type { BubblePosition } from '@pi/schema';
 import type { Settings } from '@pi/schema';
+import { findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
-import type { AppState, AppStore } from '../store/state.ts';
-import { effectiveBackgroundSpeed, effectiveObjectSpeed } from '../store/state.ts';
-import type { Thumbnails } from '../viewport/thumbnails.ts';
+import { canSpin } from '../objects/types.ts';
+import { wantsSound } from '../sound/sound-controller.ts';
+import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
+import {
+  LOW_SPEED_CAP,
+  effectiveBackgroundSpeed,
+  effectiveBackgroundColourSpeed,
+  effectiveObjectColourSpeed,
+  effectiveObjectSpeed,
+} from '../store/state.ts';
+import type { ThumbKind, Thumbnails } from '../viewport/thumbnails.ts';
 import { el, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
+import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
 
 export interface PanelContext {
@@ -19,8 +30,8 @@ export interface PanelContext {
   commit(patch: Partial<Settings>): void;
   /** Sets state without saving. For the live preview while a slider is dragged. */
   preview(patch: Partial<AppState>): void;
-  /** Colour changed for good: rebuild the thumbnails. */
-  colourSettled(): void;
+  /** The colour of one layer changed for good: rebuild its thumbnails. */
+  colourSettled(kind: ThumbKind): void;
   toggleFullscreen(): void;
   setPanelOpen(open: boolean): void;
 }
@@ -44,6 +55,63 @@ const QUALITY_LABELS: Readonly<Record<string, string>> = {
 
 function speedText(v: number): string {
   return `${String(v)}x`;
+}
+
+const COLOUR_LAYER_LABELS: Readonly<Record<ColourLayer, string>> = {
+  object: 'Object',
+  background: 'Background',
+  both: 'Both',
+};
+
+/** The settings patch for one colour layer. Each field is optional. */
+function layerPatch(
+  layer: ColourLayer,
+  v: { preset?: PresetId; hue?: number; strength?: number },
+): Partial<Settings> {
+  const patch: Partial<Settings> = {};
+  if (layer !== 'background') {
+    if (v.preset !== undefined) patch.objectPreset = v.preset;
+    if (v.hue !== undefined) patch.objectHue = v.hue;
+    if (v.strength !== undefined) patch.objectStrength = v.strength;
+  }
+  if (layer !== 'object') {
+    if (v.preset !== undefined) patch.backgroundPreset = v.preset;
+    if (v.hue !== undefined) patch.backgroundHue = v.hue;
+    if (v.strength !== undefined) patch.backgroundStrength = v.strength;
+  }
+  return patch;
+}
+
+/** The hue and strength of one colour layer. Both shows the object's. */
+function layerValues(s: Readonly<AppState>, layer: ColourLayer): { hue: number; strength: number } {
+  return layer === 'background'
+    ? { hue: s.backgroundHue, strength: s.backgroundStrength }
+    : { hue: s.objectHue, strength: s.objectStrength };
+}
+
+/** Rebuild the thumbnails of every layer the selection touches. */
+function settleColour(ctx: PanelContext, layer: ColourLayer): void {
+  if (layer !== 'background') ctx.colourSettled('object');
+  if (layer !== 'object') ctx.colourSettled('background');
+}
+
+const BUBBLE_POSITION_LABELS: Readonly<Record<BubblePosition, string>> = {
+  topLeft: 'Top left',
+  topCentre: 'Top centre',
+  topRight: 'Top right',
+  bottomLeft: 'Bottom left',
+  bottomCentre: 'Bottom centre',
+  bottomRight: 'Bottom right',
+};
+
+const SPEED_LIST: readonly number[] = SPEEDS;
+const LOW_SPEED_INDEX = SPEED_LIST.indexOf(LOW_SPEED_CAP);
+/** Only the whole-number stops carry a label, so the eleven stops fit the width. */
+const SPEED_STOPS = SPEEDS.map((v) => (v === 0 || Number.isInteger(v) ? speedText(v) : ''));
+
+function speedIndex(v: number): number {
+  const i = SPEED_LIST.indexOf(v);
+  return i < 0 ? SPEED_LIST.indexOf(1) : i;
 }
 
 /** The logo: the endless triangle from the geometry package, drawn as inline SVG. */
@@ -85,6 +153,123 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const { store } = ctx;
   const state = store.get();
 
+  type SwitchKey =
+    | 'autoHide'
+    | 'showBubble'
+    | 'bubbleAutoHide'
+    | 'cursorReactions'
+    | 'keyboardReactions'
+    | 'soundLevel'
+    | 'soundFrequency'
+    | 'soundPulseObject'
+    | 'soundHueObject'
+    | 'soundPulseBackground'
+    | 'soundHueBackground'
+    | 'cubeSpin'
+    | 'floating'
+    | 'whiteDwarf'
+    | 'gravity'
+    | 'breatheObject'
+    | 'breatheBackground'
+    | 'rainbowObject'
+    | 'rainbowBackground';
+
+  function createSwitch(
+    id: string,
+    label: string,
+    key: SwitchKey,
+    accessibleName?: string,
+  ): { readonly root: HTMLLabelElement; readonly input: HTMLInputElement } {
+    const input = el('input', {
+      class: 'switch-input',
+      attrs: { type: 'checkbox', role: 'switch', id },
+    });
+    // Two groups carry a "Breathe" and a "Rainbow" switch, so the spoken name says which layer.
+    if (accessibleName) input.setAttribute('aria-label', accessibleName);
+    input.checked = state[key];
+    input.addEventListener('change', () => {
+      ctx.commit({ [key]: input.checked });
+    });
+    store.subscribe(
+      (s) => s[key],
+      (v) => {
+        input.checked = v;
+      },
+    );
+    const root = el(
+      'label',
+      { class: 'switch-row', attrs: { for: id } },
+      el('span', { class: 'row-label', text: label }),
+      input,
+      el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+    );
+    return { root, input };
+  }
+
+  function createMotion(
+    label: string,
+    key: 'objectSpeed' | 'backgroundSpeed' | 'objectColourSpeed' | 'backgroundColourSpeed',
+    heldKey: 'objectHeld' | 'backgroundHeld' | 'objectColourHeld' | 'backgroundColourHeld',
+    effective: (s: Readonly<AppState>) => number,
+  ): HTMLElement {
+    const lowCap = (index: number): number =>
+      store.get().level === 'low' ? Math.min(index, LOW_SPEED_INDEX) : index;
+    const slider = createSlider({
+      label,
+      className: 'slider-stops',
+      min: 0,
+      max: SPEEDS.length - 1,
+      step: 1,
+      value: speedIndex(effective(state)),
+      stops: SPEED_STOPS,
+      format: (i) => speedText(SPEEDS[i] ?? 1),
+      onInput: (v) => {
+        const index = lowCap(v);
+        const speed = SPEEDS[index] ?? 1;
+        if (index !== v) {
+          // The stops above 2x cannot be picked while Low holds the speed.
+          slider.setValue(index);
+          if (speed === effective(store.get())) return;
+        }
+        ctx.preview({ [heldKey]: false, [key]: speed });
+      },
+      onChange: (v) => {
+        const index = lowCap(v);
+        const speed = SPEEDS[index] ?? 1;
+        if (index !== v) {
+          slider.setValue(index);
+          if (speed === effective(store.get())) return;
+        }
+        ctx.commit({ [key]: speed });
+      },
+    });
+    const note = el('p', {
+      class: 'note',
+      text: `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low`,
+      attrs: { role: 'status' },
+    });
+    note.hidden = true;
+    const root = el('div', { class: 'motion' }, slider.root, note);
+    store.subscribe(
+      (s) => `${String(effective(s))}|${s.level}|${String(s[key])}`,
+      () => {
+        const s = store.get();
+        const speed = effective(s);
+        const low = s.level === 'low';
+        slider.setValue(speedIndex(speed));
+        slider.setValueText(speedText(speed));
+        slider.stopLabels.forEach((stop, i) => {
+          const off = low && i > LOW_SPEED_INDEX;
+          stop.classList.toggle('is-disabled', off);
+          stop.title = off ? `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low` : '';
+        });
+        note.hidden = !(low && s[key] > LOW_SPEED_CAP);
+      },
+      { immediate: true },
+    );
+    return root;
+  }
+
   // 1. Header row: close, logo and name, fullscreen.
   const closeButton = iconButton('Close menu', 'close', 'close-btn');
   const fullscreenButton = iconButton('Enter fullscreen', 'fullscreen');
@@ -109,7 +294,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el('h2', { class: 'section-title', text: 'Object', attrs: { id: 'object-heading' } }),
     visibilityButton,
   );
-
   // 4. Object picker.
   const objectPicker = createObjectPicker(ctx.thumbs, (id) => {
     ctx.commit({ object: id });
@@ -131,6 +315,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   });
 
+  // The picker and the Size slider collapse while the object is hidden.
+  const objectCollapse = el(
+    'div',
+    { class: 'collapse' },
+    el('div', { class: 'collapse-inner' }, objectPicker.root, size.root),
+  );
+
   // 6. Colour: presets, hue, strength.
   const presetButtons = new Map<PresetId, HTMLButtonElement>();
   const presets = el('div', {
@@ -149,8 +340,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       el('span', { text: p.label }),
     );
     b.addEventListener('click', () => {
-      ctx.commit({ preset: id, hue: p.hue, strength: p.strength });
-      ctx.colourSettled();
+      const layer = store.get().colourLayer;
+      ctx.commit(layerPatch(layer, { preset: id, hue: p.hue, strength: p.strength }));
+      settleColour(ctx, layer);
     });
     presetButtons.set(id, b);
     presets.append(b);
@@ -161,14 +353,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     min: 0,
     max: 360,
     step: 1,
-    value: state.hue,
+    value: layerValues(state, state.colourLayer).hue,
     format: (v) => `${String(Math.round(v))}°`,
     onInput: (v) => {
-      ctx.preview({ hue: v });
+      ctx.preview(layerPatch(store.get().colourLayer, { hue: v }));
     },
     onChange: (v) => {
-      ctx.commit({ hue: v });
-      ctx.colourSettled();
+      const layer = store.get().colourLayer;
+      ctx.commit(layerPatch(layer, { hue: v }));
+      settleColour(ctx, layer);
     },
   });
   const strength = createSlider({
@@ -177,40 +370,115 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     min: 0,
     max: 100,
     step: 1,
-    value: state.strength,
+    value: layerValues(state, state.colourLayer).strength,
     format: (v) => `${String(Math.round(v))}%`,
     onInput: (v) => {
-      ctx.preview({ strength: v });
+      ctx.preview(layerPatch(store.get().colourLayer, { strength: v }));
     },
     onChange: (v) => {
-      ctx.commit({ strength: v });
-      ctx.colourSettled();
+      const layer = store.get().colourLayer;
+      ctx.commit(layerPatch(layer, { strength: v }));
+      settleColour(ctx, layer);
     },
   });
+  // Which layer the presets, hue and strength edit. Runtime only: it always starts on Both.
+  const colourLayer = createSegmented<ColourLayer>({
+    label: 'Colour for',
+    items: (Object.keys(COLOUR_LAYER_LABELS) as ColourLayer[]).map((id) => ({
+      id,
+      label: COLOUR_LAYER_LABELS[id],
+    })),
+    value: state.colourLayer,
+    onChange: (id) => {
+      ctx.preview({ colourLayer: id });
+    },
+  });
+
+  // The colour layer chosen before the object was hidden.
+  let layerBeforeHide: ColourLayer | null = null;
+
+  // Motion sliders: eleven steps, with 4x and 8x held back while quality is Low.
+  const objectMotion = createMotion('Motion', 'objectSpeed', 'objectHeld', effectiveObjectSpeed);
+  const backgroundMotion = createMotion(
+    'Motion',
+    'backgroundSpeed',
+    'backgroundHeld',
+    effectiveBackgroundSpeed,
+  );
+  // Colour speed per layer. Each shows only while that layer's Breathe or Rainbow is on.
+  const objectColourMotion = createMotion(
+    'Colour speed',
+    'objectColourSpeed',
+    'objectColourHeld',
+    effectiveObjectColourSpeed,
+  );
+  const backgroundColourMotion = createMotion(
+    'Colour speed',
+    'backgroundColourSpeed',
+    'backgroundColourHeld',
+    effectiveBackgroundColourSpeed,
+  );
+  // Breathe and Rainbow per layer. They live on the second page, with the object effects.
+  const breatheObjectRow = createSwitch(
+    'breathe-object',
+    'Breathe',
+    'breatheObject',
+    'Breathe object colour',
+  );
+  const rainbowObjectRow = createSwitch(
+    'rainbow-object',
+    'Rainbow',
+    'rainbowObject',
+    'Rainbow object colour',
+  );
+  const breatheBackgroundRow = createSwitch(
+    'breathe-background',
+    'Breathe',
+    'breatheBackground',
+    'Breathe background colour',
+  );
+  const rainbowBackgroundRow = createSwitch(
+    'rainbow-background',
+    'Rainbow',
+    'rainbowBackground',
+    'Rainbow background colour',
+  );
+
+  // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
+  const soundPulseObjectRow = createSwitch(
+    'sound-pulse-object',
+    'Sound pulse',
+    'soundPulseObject',
+    'Sound pulse object colour',
+  );
+  const soundHueObjectRow = createSwitch(
+    'sound-hue-object',
+    'Sound hue',
+    'soundHueObject',
+    'Sound hue object colour',
+  );
+  const soundPulseBackgroundRow = createSwitch(
+    'sound-pulse-background',
+    'Sound pulse',
+    'soundPulseBackground',
+    'Sound pulse background colour',
+  );
+  const soundHueBackgroundRow = createSwitch(
+    'sound-hue-background',
+    'Sound hue',
+    'soundHueBackground',
+    'Sound hue background colour',
+  );
+
   const colour = el(
     'div',
     { class: 'group', attrs: { role: 'group', 'aria-label': 'Colour' } },
     el('div', { class: 'group-title', text: 'Colour' }),
+    colourLayer.root,
     presets,
     hue.root,
     strength.root,
   );
-
-  // 7. Object motion.
-  const objectMotion = createSlider({
-    label: 'Motion',
-    min: 0,
-    max: 2,
-    step: SPEED_STEP,
-    value: effectiveObjectSpeed(state),
-    format: speedText,
-    onInput: (v) => {
-      ctx.preview({ objectHeld: false, objectSpeed: v });
-    },
-    onChange: (v) => {
-      ctx.commit({ objectSpeed: v });
-    },
-  });
 
   // 8. Rotation button.
   const rotationText = el('span', { text: 'Clockwise' });
@@ -230,20 +498,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ctx.commit({ background: id });
   });
 
-  // 11. Background motion.
-  const backgroundMotion = createSlider({
-    label: 'Motion',
-    min: 0,
-    max: 2,
-    step: SPEED_STEP,
-    value: effectiveBackgroundSpeed(state),
-    format: speedText,
-    onInput: (v) => {
-      ctx.preview({ backgroundHeld: false, backgroundSpeed: v });
-    },
-    onChange: (v) => {
-      ctx.commit({ backgroundSpeed: v });
-    },
+  // Direction button. Its label comes from the active background.
+  const directionLabel = el('span', { class: 'wide-btn-label', text: 'Direction' });
+  const directionText = el('span');
+  const direction = el(
+    'button',
+    { class: 'wide-btn', attrs: { type: 'button' } },
+    icon('direction'),
+    directionLabel,
+    directionText,
+  );
+  direction.addEventListener('click', () => {
+    ctx.commit({
+      backgroundDirection: store.get().backgroundDirection === 'forward' ? 'reverse' : 'forward',
+    });
   });
 
   // 13. Performance: quality and update interval.
@@ -293,7 +561,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   });
 
-  // 14. Bottom: figures, auto-hide, footer.
+  // 14. Bottom: figures, switches, footer.
   const cpuText = el('span', { class: 'figure-value', text: '--' });
   const memoryText = el('span', { class: 'figure-value', text: '--' });
   const figures = el(
@@ -307,20 +575,55 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       memoryText,
     ),
   );
-  const autoHide = el('input', {
-    class: 'switch-input',
-    attrs: { type: 'checkbox', role: 'switch', id: 'auto-hide' },
+  const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
+  const cursorRow = createSwitch('cursor-reactions', 'Cursor', 'cursorReactions');
+  const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
+  const soundLevelRow = createSwitch('sound-level', 'Sound level', 'soundLevel');
+  const soundFrequencyRow = createSwitch('sound-frequency', 'Sound frequency', 'soundFrequency');
+  const soundStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+
+  // Object effects: the cube's spin, the bob, the white dwarf and gravity.
+  const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
+  const floatingRow = createSwitch('floating', 'Floating', 'floating');
+  const whiteDwarfRow = createSwitch('white-dwarf', 'White dwarf', 'whiteDwarf');
+  const gravityRow = createSwitch('gravity', 'Gravity', 'gravity');
+  // Music: the bubble's switches, its corner and what the helper reports.
+  const showBubbleRow = createSwitch(
+    'show-bubble',
+    'Show music bubble',
+    'showBubble',
+    'Show music bubble',
+  );
+  showBubbleRow.root.classList.add('switch-head');
+  const bubbleAutoHideRow = createSwitch(
+    'bubble-auto-hide',
+    'Auto-hide music bubble',
+    'bubbleAutoHide',
+  );
+  const bubblePosition = createSegmented<BubblePosition>({
+    label: 'Position',
+    className: 'segmented-wrap',
+    items: (Object.keys(BUBBLE_POSITION_LABELS) as BubblePosition[]).map((id) => ({
+      id,
+      label: BUBBLE_POSITION_LABELS[id],
+    })),
+    value: state.bubblePosition,
+    onChange: (id) => {
+      ctx.commit({ bubblePosition: id });
+    },
   });
-  autoHide.checked = state.autoHide;
-  autoHide.addEventListener('change', () => {
-    ctx.commit({ autoHide: autoHide.checked });
-  });
-  const autoHideRow = el(
-    'label',
-    { class: 'switch-row', attrs: { for: 'auto-hide' } },
-    el('span', { class: 'row-label', text: 'Auto-hide menu button' }),
-    autoHide,
-    el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+  const mediaStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  // The rest of the Music group collapses while the bubble is off.
+  const musicCollapse = el(
+    'div',
+    { class: 'collapse' },
+    el(
+      'div',
+      { class: 'collapse-inner' },
+      bubbleAutoHideRow.root,
+      bubblePosition.root,
+      mediaStatus,
+    ),
   );
   const wakeText = el('span', { class: 'footer-wake', attrs: { role: 'status' } });
   const fullscreenNote = el('p', { class: 'note', attrs: { role: 'status' } });
@@ -332,55 +635,105 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el('span', { class: 'footer-version', text: `v${ctx.version}` }),
   );
 
+  // Page row: the page title and the button that swaps pages. Header and bottom stay fixed.
+  const pageTitle = el('h2', { class: 'page-title', attrs: { id: 'page-title' } });
+  const pageToggle = iconButton('Show motion and effects', 'chevron-right', 'page-toggle');
+  const pageBar = el('div', { class: 'page-bar' }, pageTitle, pageToggle);
+
+  const group = (title: string, headingId: string, ...children: Node[]): HTMLElement =>
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': headingId } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', { class: 'section-title', text: title, attrs: { id: headingId } }),
+      ),
+      ...children,
+    );
+
+  const shapesPage = el(
+    'div',
+    { class: 'page page-from-left', attrs: { id: 'page-shapes' } },
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
+      objectHead,
+      objectCollapse,
+    ),
+    el('hr', { class: 'separator' }),
+    group('Background', 'background-heading', backgroundPicker.root, colour),
+  );
+  // The Object group and its separator are hidden while the object is hidden.
+  const objectMotionGroup = group(
+    'Object',
+    'object-motion-heading',
+    objectMotion,
+    rotation,
+    cubeSpinRow.root,
+    floatingRow.root,
+    whiteDwarfRow.root,
+    gravityRow.root,
+    breatheObjectRow.root,
+    rainbowObjectRow.root,
+    soundPulseObjectRow.root,
+    soundHueObjectRow.root,
+    objectColourMotion,
+  );
+  const objectMotionSeparator = el('hr', { class: 'separator' });
+  const motionPage = el(
+    'div',
+    { class: 'page page-from-right', attrs: { id: 'page-motion' } },
+    objectMotionGroup,
+    objectMotionSeparator,
+    group(
+      'Background',
+      'background-motion-heading',
+      backgroundMotion,
+      direction,
+      breatheBackgroundRow.root,
+      rainbowBackgroundRow.root,
+      soundPulseBackgroundRow.root,
+      soundHueBackgroundRow.root,
+      backgroundColourMotion,
+    ),
+    el('hr', { class: 'separator' }),
+    group(
+      'Reactions',
+      'reactions-heading',
+      cursorRow.root,
+      keyboardRow.root,
+      soundLevelRow.root,
+      soundFrequencyRow.root,
+      soundStatus,
+    ),
+    el('hr', { class: 'separator' }),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
+        showBubbleRow.root,
+      ),
+      musicCollapse,
+    ),
+    el('hr', { class: 'separator' }),
+    group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
+    el('hr', { class: 'separator' }),
+    group('Menu', 'menu-heading', autoHideRow.root),
+  );
+  motionPage.hidden = true;
+
   const panel = el(
     'aside',
     { class: 'panel', attrs: { id: 'panel', 'aria-label': 'Menu', inert: '' } },
     header,
     el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
-      objectHead,
-      objectPicker.root,
-      size.root,
-      colour,
-      objectMotion.root,
-      rotation,
-    ),
-    el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'background-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h2', {
-          class: 'section-title',
-          text: 'Background',
-          attrs: { id: 'background-heading' },
-        }),
-      ),
-      backgroundPicker.root,
-      backgroundMotion.root,
-    ),
-    el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'performance-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h2', {
-          class: 'section-title',
-          text: 'Performance',
-          attrs: { id: 'performance-heading' },
-        }),
-      ),
-      quality.root,
-      qualityNote,
-      interval.root,
-    ),
-    el('div', { class: 'panel-bottom' }, figures, autoHideRow, fullscreenNote, footer),
+    pageBar,
+    el('div', { class: 'pages' }, shapesPage, motionPage),
+    el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
   );
 
   const burger = iconButton('Open menu', 'burger', 'burger');
@@ -396,6 +749,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
   fullscreenButton.addEventListener('click', () => {
     ctx.toggleFullscreen();
+  });
+  pageToggle.addEventListener('click', () => {
+    ctx.preview({ page: store.get().page === 'shapes' ? 'motion' : 'shapes' });
   });
   visibilityButton.addEventListener('click', () => {
     ctx.commit({ hidden: !store.get().hidden });
@@ -413,13 +769,139 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   );
   store.subscribe(
+    (s) => s.page,
+    (page, previous) => {
+      const onShapes = page === 'shapes';
+      const label = onShapes ? 'Show motion and effects' : 'Show shapes and colour';
+      pageTitle.textContent = onShapes ? 'Shapes & colour' : 'Motion & effects';
+      pageToggle.setAttribute('aria-label', label);
+      pageToggle.title = label;
+      pageToggle.classList.toggle('is-flipped', !onShapes);
+      shapesPage.hidden = !onShapes;
+      motionPage.hidden = onShapes;
+      // The picker measures its arrows, which needs the page to be visible.
+      if (onShapes && page !== previous) objectPicker.layout();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
     (s) => s.object,
     (id) => {
       objectPicker.select(id);
       const entry = OBJECTS.find((o) => o.id === id);
-      const spins = entry?.spinning ?? false;
+      cubeSpinRow.root.hidden = !(entry?.spinOptional ?? false);
+      const floats = entry?.floats ?? false;
+      floatingRow.input.disabled = !floats;
+      floatingRow.root.classList.toggle('is-disabled', !floats);
+      floatingRow.root.title = floats ? '' : 'The Mobius strip moves on its own';
+    },
+    { immediate: true },
+  );
+  // The Rotation button and the motion read the same answer: `canSpin`.
+  store.subscribe(
+    (s) => `${s.object}|${String(s.cubeSpin)}`,
+    () => {
+      const s = store.get();
+      const entry = OBJECTS.find((o) => o.id === s.object);
+      const spins = entry ? canSpin(entry, s.cubeSpin) : false;
       rotation.disabled = !spins;
       rotation.title = spins ? 'Switch the spin direction' : 'This object does not spin';
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.colourLayer,
+    (layer) => {
+      colourLayer.setValue(layer);
+    },
+  );
+  // Each Colour speed shows only while its layer's Breathe or Rainbow is on.
+  store.subscribe(
+    (s) => s.breatheObject || s.rainbowObject,
+    (on) => {
+      objectColourMotion.hidden = !on;
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.bubblePosition,
+    (position) => {
+      bubblePosition.setValue(position);
+    },
+  );
+  // The other Music controls fold away with the Show switch; inert takes them out of the tab order.
+  store.subscribe(
+    (s) => s.showBubble,
+    (on) => {
+      musicCollapse.classList.toggle('is-collapsed', !on);
+      musicCollapse.toggleAttribute('inert', !on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => `${String(s.mediaAvailable)}|${String(s.mediaActive)}|${s.mediaApp ?? ''}`,
+    () => {
+      const s = store.get();
+      mediaStatus.textContent = !s.mediaAvailable
+        ? 'Not available on this system'
+        : !s.mediaActive
+          ? 'Nothing playing'
+          : s.mediaApp
+            ? `Playing from ${s.mediaApp}`
+            : 'Playing';
+    },
+    { immediate: true },
+  );
+  // The sound switches need audio from the helper. They are disabled, with the reason, without it.
+  const soundRows = [
+    soundLevelRow,
+    soundFrequencyRow,
+    soundPulseObjectRow,
+    soundHueObjectRow,
+    soundPulseBackgroundRow,
+    soundHueBackgroundRow,
+  ];
+  store.subscribe(
+    (s) =>
+      `${String(s.soundAvailable)}|${String(s.soundReason)}|${String(s.soundListening)}|${s.level}|${String(wantsSound(s))}`,
+    () => {
+      const s = store.get();
+      const off = !s.soundAvailable;
+      const reason =
+        s.soundReason === 'needs-permission'
+          ? 'Needs System Audio Recording permission'
+          : s.soundReason === 'needs-swiftc'
+            ? 'Needs Xcode command line tools'
+            : 'Not available on this system';
+      for (const row of soundRows) {
+        row.input.disabled = off;
+        row.root.classList.toggle('is-disabled', off);
+        row.root.title = off ? reason : '';
+      }
+      soundStatus.textContent = off
+        ? reason
+        : !wantsSound(s)
+          ? 'Off'
+          : s.level === 'low'
+            ? 'Paused at Low quality'
+            : s.soundListening
+              ? 'Listening'
+              : 'Starting';
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.breatheBackground || s.rainbowBackground,
+    (on) => {
+      backgroundColourMotion.hidden = !on;
+    },
+    { immediate: true },
+  );
+  // Gravity runs at High and Max only. The switch stays free; the hint says why nothing shows.
+  store.subscribe(
+    (s) => s.level === 'low' || s.level === 'medium',
+    (short) => {
+      gravityRow.root.title = short ? 'Gravity runs at High and Max quality' : '';
     },
     { immediate: true },
   );
@@ -437,6 +919,22 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       visibilityButton.setAttribute('aria-label', label);
       visibilityButton.title = label;
       setIcon(visibilityButton, hidden ? 'eye' : 'eye-off');
+      // Hidden controls leave the tab order; the collapse itself is a CSS transition.
+      objectCollapse.classList.toggle('is-collapsed', hidden);
+      objectCollapse.toggleAttribute('inert', hidden);
+      objectMotionGroup.hidden = hidden;
+      objectMotionSeparator.hidden = hidden;
+      // Colour for: Background only while hidden, the earlier choice comes back on show.
+      colourLayer.setDisabled('object', hidden, 'The object is hidden');
+      colourLayer.setDisabled('both', hidden, 'The object is hidden');
+      if (hidden) {
+        layerBeforeHide = store.get().colourLayer;
+        if (layerBeforeHide !== 'background') ctx.preview({ colourLayer: 'background' });
+      } else if (layerBeforeHide !== null) {
+        const back = layerBeforeHide;
+        layerBeforeHide = null;
+        if (store.get().colourLayer !== back) ctx.preview({ colourLayer: back });
+      }
     },
     { immediate: true },
   );
@@ -447,42 +945,57 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       size.setValueText(`${String(Math.round(v * 100))}%`);
     },
   );
+  // The colour controls show the layer that is selected.
   store.subscribe(
-    (s) => `${String(s.hue)}|${String(s.strength)}`,
+    (s) => {
+      const v = layerValues(s, s.colourLayer);
+      return `${s.colourLayer}|${String(v.hue)}|${String(v.strength)}|${String(s.backgroundHue)}|${String(s.backgroundStrength)}`;
+    },
     () => {
       const s = store.get();
-      hue.setValue(s.hue);
-      hue.setValueText(`${String(Math.round(s.hue))}°`);
-      strength.setValue(s.strength);
-      strength.setValueText(`${String(Math.round(s.strength))}%`);
+      const v = layerValues(s, s.colourLayer);
+      hue.setValue(v.hue);
+      hue.setValueText(`${String(Math.round(v.hue))}°`);
+      strength.setValue(v.strength);
+      strength.setValueText(`${String(Math.round(v.strength))}%`);
       for (const [id, b] of presetButtons) {
         const p = PRESETS[id];
-        b.setAttribute('aria-pressed', String(p.hue === s.hue && p.strength === s.strength));
+        const pressed =
+          p.hue === v.hue &&
+          p.strength === v.strength &&
+          (s.colourLayer !== 'both' ||
+            (p.hue === s.backgroundHue && p.strength === s.backgroundStrength));
+        b.setAttribute('aria-pressed', String(pressed));
       }
-      panel.style.setProperty('--hue', String(s.hue));
-      panel.style.setProperty('--strength', String(s.strength / 100));
     },
     { immediate: true },
   );
   store.subscribe(
-    (s) => effectiveObjectSpeed(s),
-    (v) => {
-      objectMotion.setValue(v);
-      objectMotion.setValueText(speedText(v));
+    (s) => `${s.background}|${s.backgroundDirection}`,
+    () => {
+      const s = store.get();
+      const labels = findBackground(s.background).direction;
+      direction.disabled = !labels;
+      direction.title = labels ? 'Switch the direction' : 'This background has no direction';
+      directionText.textContent = labels ? labels[s.backgroundDirection] : '';
+      direction.setAttribute(
+        'aria-label',
+        labels ? `Direction: ${labels[s.backgroundDirection]}` : 'Direction',
+      );
+      direction.classList.toggle(
+        'is-ccw',
+        labels !== undefined && s.backgroundDirection === 'reverse',
+      );
     },
+    { immediate: true },
   );
   store.subscribe(
-    (s) => effectiveBackgroundSpeed(s),
-    (v) => {
-      backgroundMotion.setValue(v);
-      backgroundMotion.setValueText(speedText(v));
-    },
-  );
-  store.subscribe(
-    (s) => s.spin,
-    (spin) => {
-      rotationText.textContent = spin === 'cw' ? 'Clockwise' : 'Counter-clockwise';
-      rotation.classList.toggle('is-ccw', spin === 'ccw');
+    (s) => `${s.spin}|${s.object}`,
+    () => {
+      const s = store.get();
+      const labels = (OBJECTS.find((o) => o.id === s.object) ?? OBJECTS[0])?.spinLabels;
+      rotationText.textContent = (s.spin === 'cw' ? labels?.[0] : labels?.[1]) ?? '';
+      rotation.classList.toggle('is-ccw', s.spin === 'ccw');
     },
     { immediate: true },
   );
@@ -537,12 +1050,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.memory,
     (v) => {
       memoryText.textContent = v === null ? '--' : `${String(Math.round(v))}%`;
-    },
-  );
-  store.subscribe(
-    (s) => s.autoHide,
-    (v) => {
-      autoHide.checked = v;
     },
   );
   store.subscribe(

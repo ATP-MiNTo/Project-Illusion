@@ -34,9 +34,9 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 ## 3. Repository layout
 
 ```
-apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,persistence,test}
+apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,persistence,test}
 packages/{schema,geometry,quality,colour}     scope @pi/*
-services/system-helper/
+services/system-helper/{src,src/media,src/audio,scripts}
 e2e/
 scripts/
 docs/
@@ -61,15 +61,32 @@ previews live without a storage write.
 |---|---|---|
 | `object` | object id | `triangle` |
 | `background` | background id | `tunnel` |
-| `preset`, `hue`, `strength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
-| `objectSpeed`, `backgroundSpeed` | 0 to 2, step 0.25 | 1 |
+| `objectPreset`, `objectHue`, `objectStrength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
+| `backgroundPreset`, `backgroundHue`, `backgroundStrength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
+| `objectSpeed`, `backgroundSpeed` | one of 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8 (`SPEEDS`) | 1 |
 | `spin` | `cw`, `ccw` | `cw` |
+| `cubeSpin` | boolean | false |
+| `floating` | boolean | true |
+| `whiteDwarf`, `gravity` | boolean | false |
+| `breatheObject`, `breatheBackground` | boolean | false |
+| `rainbowObject`, `rainbowBackground` | boolean | false |
+| `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
+| `colourSpeed` | one of `SPEEDS` | 1 |
+| `backgroundDirection` | `forward`, `reverse` | `forward` |
+| `cursorReactions`, `keyboardReactions` | boolean | true |
+| `soundLevel`, `soundFrequency` | boolean | false |
+| `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
 | `hidden`, `autoHide` | boolean | false |
+| `showBubble` | boolean | true |
+| `bubbleAutoHide` | boolean | false |
+| `bubblePosition` | `topLeft`, `topCentre`, `topRight`, `bottomLeft`, `bottomCentre`, `bottomRight` (`BUBBLE_POSITION_IDS`) | `bottomRight` |
 | `size` | 0.5 to 1.5 | 1 |
 | `quality` | `auto`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
 
-The level Auto picks is never saved.
+A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
+`triangle`. The level Auto picks is never saved. The panel page is runtime state and is never saved. The
+storage version stays 1: a field missing from an older entry falls back to its default alone.
 
 ## 6. Quality logic
 
@@ -110,6 +127,11 @@ Auto from system CPU:
 Render scale is separate from device pixel ratio, so a level change does not cause a resize every
 frame. At a given motion setting, real-time animation speed is the same at every level.
 
+Low holds motion speeds: while the level in use is Low, the effective speed of each layer is the
+lesser of the saved speed and 2. The saved value is untouched and applies again when the level
+leaves Low. The motion sliders show the effective speed, grey the 4x and 8x stops and cannot select
+them while Low holds, and show a note when the saved speed is above 2.
+
 ## 7. Objects and rendering
 
 - One `WebGLRenderer` for the whole app, orthographic camera.
@@ -118,8 +140,15 @@ frame. At a given motion setting, real-time animation speed is the same at every
   `apps/web/src/objects` turns that data into Three.js meshes, using a split mesh or explicit render
   order for the join.
 - Use per-face shading and a soft drop shadow, not real-time shadow maps, which can expose the join.
-- Wheel spin rotates about the view axis only. Float is vertical movement or in-plane tilt only.
+- Wheel spin rotates about the view axis only. Float is vertical movement only (a bob of
+  `position.y`), so it never fights the spin. `Floating` off eases its amount to 0 in about half a
+  second and the phase carries on when it comes back.
 - Every spinning shape fits the view at all angles.
+- One answer to "does this object turn now": `canSpin(entry, cubeSpin)` in `objects/types.ts`
+  (`spinning` for the always-spinning shapes, `spinOptional` for the cube). The Rotation button
+  and the object (through `ObjectFrame.canSpin`) both read it. A cube that stops keeps its angle. The cube is real 3D geometry
+  (`buildFrameBox`, depth tested) that turns about the vertical axis, not a wheel spin; its button
+  text comes from `ObjectEntry.spinLabels`.
 - Spinning shapes accumulate their angle from elapsed time, speed and direction (`spin`), so a
   change of speed or direction continues from the current angle.
 - While the panel is open, the object's centre moves to the centre of the uncovered part of the
@@ -127,10 +156,54 @@ frame. At a given motion setting, real-time animation speed is the same at every
   canvas size do not change.
 - The Mobius strip is ordinary geometry and may turn freely.
 - Backgrounds are full-screen shaders drawn by the same renderer.
+- Colour. Settings carry one colour per layer (preset, hue and strength). `deriveTheme(object,
+  background)` is pure: the object roles (faces, highlight) come from the object colour and the
+  background roles (`bgDark`, `bgMid`, `bgLine`, `bgAccent`, `fraserMid`) from the background colour;
+  it runs only when one of the four values changes. The panel does not use the theme: its colours
+  are fixed CSS values (the Graphite preset at strength 0), and nothing writes a CSS variable for
+  colour. Saves from before 0.5.0 hold one `preset`, `hue` and `strength`; `parseSettings` uses
+  them, each checked alone, as the fallback of both layers, and the saved shape no longer has them
+  (the storage version stays 1).
+- Colour animation. `ColourFx` holds six shared uniforms: a strength multiplier for the object and
+  one for the background (Breathe moves each only when its own `breathe` switch is on), a hue turn
+  for each, and one rainbow amount for each. Each layer has its own breathe and hue clocks, advanced
+  by the real delta times that layer's effective colour speed (0 while held; the Breathe clock
+  capped at 4x, the hue at 60 degrees a second). The loop does not idle while either layer moves.
+  A GLSL helper (`viewport/fx-glsl.ts`, `fxApply`) converts each role colour to HSL, moves the hue,
+  scales the saturation and converts back, so each role keeps its lightness. Object shaders add a
+  per-fragment hue offset (`vPath`, the angle round the centre, or the Mobius running angle).
+  Background shaders call `fxSetup(index)` with an element index (tunnel ring, grid cell, moire ring,
+  wave band, cafe row, scintillating node, Zollner line, Fraser ring) at the start of `main`.
+  Thumbnails use a `ColourFx` and `StarFx` that never move.
+- White dwarf and Gravity (`objects/star-fx.ts`, `star-pieces.ts`, `viewport/gravity.ts`). `StarFx`
+  eases three uniforms (face, halo, bend) towards their targets: the first two follow `whiteDwarf`,
+  the bend follows `gravity` at detail 2 or more while the object shows. The face lightness is the
+  same `fxApply` helper (top .97, left .9, right .8, dark .66). The halo is a quad behind the body
+  drawn additively. Both it and Gravity read the object's wide-blurred silhouette: baked once, on
+  first need, by `ShadowBaker.bakeWide` into a 256 px render target (half floats where the card can
+  draw to them, so the slope has no 8-bit steps), and baked again on context restore. The blur
+  spread is about 0.2 object units, so the field reaches about half a radius past the outline. The
+  Mobius strip tumbles in 3D, so it bakes a disc of radius 0.9 instead (halo and gravity alike).
+  `GravityField` (one for the live scene, one that stays off for thumbnails) holds the shared
+  uniforms every background reads: the texture, a `vec4` of the object's centre in drawing pixels
+  (bob included), radius in drawing pixels and strength, and the cosine and sine of the object's
+  angle. `ObjectInstance.pose` gives the angle and the bob each frame without allocation. In the
+  background header `bendPos()` returns early when the strength is 0, or outside the texture's box;
+  otherwise it rotates the pixel into object space, takes the 4-tap gradient of the field, and moves
+  the position toward the shape by `gradient x radius x 0.16 x strength`, fading to 0 at the field's
+  edge. The shape's outline shapes the pull, so a triangle and a square bend differently. Every
+  background shader calls `bendPos()` for its position.
 - Thumbnails render once through the same renderer and are cached as images. Only the hovered tile
-  animates. Rebuild them when a colour drag ends.
+  animates. Rebuild them when a colour drag ends, only for the kind whose colour changed (object thumbnails use the object colour, background thumbnails the background colour).
 - The frame loop is time-based, clamps large deltas, and applies the frame cap. Each layer's time
-  advances by the delta times its own speed. A layer at speed 0 is frozen: it takes no time, cursor
+  advances by the delta times its own speed. The background's pattern clock is signed: it advances
+  by the delta times its speed times the direction (`backgroundDirection`, +1 or -1) and wraps into
+  its period for negative values too, so a direction change continues from the current time. Key
+  effects (ageing, phase offsets, surge) use a separate reaction clock of the delta times the lesser
+  of the speed and 2, never negative, so they never run faster than 2x. The scintillating grid's
+  flash gap is measured in real time. The frame passes these as three numbers (`dt`, `dtReact`,
+  `dtReal`) and a direction `sign` in one reused object. A background without direction labels (warped grid, Fraser spiral) always gets +1. Phase-driven key effects (tunnel speed burst,
+  Fraser spin kick) step by `sign` and so follow the direction. A layer at speed 0 is frozen: it takes no time, cursor
   or key input, and key presses sent meanwhile are dropped, not played later.
 - With both speeds at 0, the picture is still redrawn when something visible changes (selection,
   colour, size, visibility, quality level, window size, panel position, restored graphics context).
@@ -140,10 +213,52 @@ frame. At a given motion setting, real-time animation speed is the same at every
 ## 8. Security
 
 - Listen on `127.0.0.1` only.
-- The helper accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the served
-  port, takes no input and sends no CORS headers.
-- No shell: `execFile` with fixed arguments and a timeout.
-- The response holds three values and nothing that identifies the machine.
+- The helper is the one place where the page can act on the computer, so it is zero trust. It can
+  read the system (`GET /api/system`), read the media player and send it six commands, and meter
+  the system audio as three numbers. It can do nothing else, and no input from a request ever
+  reaches a command line.
+- `GET /api/system` accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the
+  served port, takes no input and sends no CORS headers.
+- Every `/api/media` and `/api/audio` request passes these checks in this order and fails closed:
+  1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
+     `toggle`, `next`, `previous`, `restart`), or `/api/audio` or `/api/audio/stream`; anything
+     else under `/api/media` or `/api/audio` is 404.
+  2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
+  3. Method: `GET` for the state and for both audio paths, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
+     so a CORS preflight fails.
+  4. No query string; else 400.
+  5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header
+     without a preflight, and the preflight fails.
+  6. `Origin`, when present, must be `http://127.0.0.1:<port>` or `http://localhost:<port>`; a
+     `POST` must carry one; else 403.
+  7. `Sec-Fetch-Site`, when present, must be `same-origin` (`none` is also accepted for a `GET`
+     typed in the address bar); else 403.
+  8. No body: a `Content-Length` above 0 or any `Transfer-Encoding` is 400.
+- Commands are rate limited: one in flight and at most 5 a second; extras get 429. A request that
+  fails any check never starts the Windows child process and never runs a command.
+- Audio: the capture child is the second long-lived child (the first is the Windows media child).
+  It runs only while one `GET /api/audio/stream` is open, one stream at a time (a new valid stream
+  ends the previous one), and is stopped (stdin closed, then killed) within 2 s after the last
+  stream closes, when the server closes and when the process exits. It restarts at most once every
+  30 s after a crash. Its stdin accepts no commands. Each output line is capped at 256 characters
+  and validated (finite numbers, clamped to 0 to 1) before it is forwarded; at most about 50 lines
+  a second are forwarded; a full socket drops frames and never queues them. The stream ends when
+  the request closes. Audio values are never logged. Windows compiles the shipped inline C# of
+  `audio.ps1` in memory with the .NET compiler of Windows. macOS compiles the shipped
+  `audio-tap.swift` with `/usr/bin/swiftc -O` (fixed arguments, 120 s timeout) into
+  `.start-cache/audio-tap/<first 16 hex of the SHA-256 of the source>/`, a folder of mode 0700 that
+  holds the copy that was compiled. The binary is run only from the folder of the current source
+  hash, only when the folder and binary belong to this user, are not links and are not group or
+  world writable. No prebuilt binary, third-party code or download exists.
+- The helper never sends any `Access-Control-*` header, so no other origin can read a response.
+- No shell: `execFile` (macOS) or `spawn` with `shell: false` (Windows), fixed arguments and a
+  timeout. The only text written to the Windows child is one of six fixed words, and the macOS
+  scripts are constants chosen from a fixed table of two apps and six actions.
+- Responses hold only the documented fields. Title, artist and app are trimmed, stripped of control
+  and bidirectional-override characters and cut to 200 characters; the page shows them with
+  `textContent` only. Nothing that identifies the machine or the user is sent, and the helper logs
+  nothing about the media.
+- The page sends no body and no credentials (`credentials: 'omit'`).
 
 ## 9. System helper API
 
@@ -164,45 +279,199 @@ frame. At a given motion setting, real-time animation speed is the same at every
 Do not use `os.loadavg()`: it is always zero on Windows. Concurrent requests share one reading.
 Cache power for 15 s. No battery means `mains`.
 
+### Media
+
+`GET /api/media` returns exactly these fields:
+
+```json
+{
+  "available": true,
+  "active": true,
+  "playing": true,
+  "title": "Song",
+  "artist": "Artist",
+  "app": "Spotify",
+  "position": 42,
+  "duration": 215,
+  "canSeek": true
+}
+```
+
+`available` is false where the system is not supported or the media API is missing (everything
+else is then `false` or `null`). `active` is false when no player is open. `position` and
+`duration` are seconds or `null`. Strings are at most 200 characters.
+
+`POST /api/media/<action>` with `action` one of `play`, `pause`, `toggle`, `next`, `previous`,
+`restart` (seek to 0). No query, no body. The answer is 204, or `{"ok":false}` with 429 (rate limit)
+or 503 (the player refused or is not there). The checks are in section 8.
+
+| | macOS | Windows | Other |
+|---|---|---|---|
+| State | `osascript` with fixed scripts, at most one round every 2 s, shared and cached. It checks with `/usr/bin/pgrep -x` whether Spotify and Music run (never launching them), then runs `/usr/bin/osascript` with fields joined by the unit separator, and prefers the one that is playing | One persistent child of `powershell.exe` (started by absolute path under `SystemRoot`) (Windows PowerShell 5.1, the WinRT projection is needed) running `services/system-helper/scripts/media.ps1`, which uses the Windows media transport controls session manager | `available: false` |
+| Commands | A fixed script per app and action | A fixed word written to the child's stdin: `Play`, `Pause`, `TogglePlayPause`, `Next`, `Previous`, `Restart` (seek to 0). The script runs only an exact match | none |
+| Process lifetime | None; each run ends in 4 s at most | Started on the first valid request. The script prints one JSON line when the state changed (checked every second) and after a command. Killed after 60 s without requests and when the server closes. If it exits, it restarts at most once every 30 s. Output lines over 8 KiB are ignored and every field is validated | none |
+| Permission | macOS asks once per app (Spotify, Music) to allow Automation | none | none |
+
+Because the script path is resolved from the module location and the child gets no input except the
+six words, the child cannot be made to run anything else. Any failure gives `available: false` or
+`active: false`, never an error with details.
+
+The page asks for the state every 2 s only while the tab is visible and "Show music bubble" is on,
+never overlapping, with `credentials: 'omit'`, `cache: 'no-store'` and a 4 s timeout. It writes the
+runtime `media*` store fields, which are never saved. After a command it asks for a fresh state at
+once. Clicks are ignored while a command is in flight.
+
+- Previous: if the song is more than 3 s in and the player can seek, it restarts the song and
+  remembers the press time; a second press within 5 s of that press goes to the previous song. At 3
+  s or less, with an unknown position, or without seeking, it goes to the previous song.
+- Next: sends `next`, then `play` when the player was paused, so the new song plays.
+- Play and pause: `toggle`.
+
 The page asks once per interval, in every quality mode (manual modes need it for the figures and
 Max gating), never overlapping, and not while hidden. The interval is the saved `interval` setting,
 also in manual modes, where the slider is hidden. Where the browser Battery Status API exists,
 use its events too, so unplugging applies at once.
 
+### Audio
+
+`GET /api/audio` returns exactly `{ "available": boolean, "reason": "unsupported" | "needs-permission" | "needs-swiftc" | null }`.
+`GET /api/audio/stream` answers `200 application/x-ndjson` with `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` and `X-Accel-Buffering: no`, and sends one line about 30 times a
+second until the request closes:
+
+```json
+{"l":0.420,"b":0.310,"t":0.100}
+```
+
+`l` is loudness (a soft log curve over -60 dB to 0 dB), `b` bass (20 to 250 Hz) and `t` treble
+(4 to 12 kHz), each 0 to 1 with a slow-decaying peak as automatic gain for `b` and `t`. Where audio
+cannot be captured the stream ends at once with no line.
+
+| | macOS | Windows | Other |
+|---|---|---|---|
+| Needs | macOS 14.2 or later (Darwin 23.2), Xcode command line tools (`xcode-select -p`), System Audio Recording permission (asked once) | Windows with the default playback device; nothing to install | none |
+| Capture | `audio-tap.swift`, a Core Audio process tap: stereo global tap, private aggregate device, an IOProc that reads float samples | `audio.ps1`: inline C#, WASAPI shared-mode loopback of the default render device by COM interop, float32 or int16 | `available: false`, `unsupported` |
+| Analysis | Two biquad band filters per band (cheaper than an FFT): bass 20 Hz high-pass then 4th-order 250 Hz low-pass, treble 4th-order 4 kHz high-pass then 12 kHz low-pass, RMS every 33 ms | Same | none |
+| Reasons | `unsupported` (older macOS), `needs-swiftc` (no tools or the compile failed), `needs-permission` (the tap could not be created) | `unsupported` (loopback not possible) | `unsupported` |
+
+A program that cannot capture prints `{"available":false}` (macOS adds a reason) once and idles
+until stdin closes; the helper then reports the reason for 30 s and ends the stream.
+
+The page (`apps/web/src/sound`) asks `GET /api/audio` once at start-up, then keeps one stream with
+`fetch` and a stream reader (an `EventSource` cannot send the client header), with
+`X-Illusion-Client: 1`, `credentials: 'omit'` and `cache: 'no-store'`. The stream runs only while
+Sound level, Sound frequency or any of the four per-layer Sound pulse and Sound hue switches is on, the tab is visible,
+the helper reports available and the governor level in use is not Low; otherwise the fetch is
+aborted. It retries after 2, 4, 8 s up to 30 s. Lines are capped at 256 characters and validated.
+One preallocated `SoundLevels` object is refilled every frame (attack 40 ms, release 250 ms; a beat
+is a bass onset over its running mean, with a 0.5 s pause, so at most 2 a second).
+
 ## 10. Front end
 
 - Plain DOM and CSS. A small store with subscribe and selectors.
-- Registries list objects and backgrounds. Each implements `create`, `update(dt, input, theme)` and
-  `dispose`. Adding one changes no core or UI code.
+- Registries list objects and backgrounds. Each implements `create`, `update(frame, input)` and
+  `dispose`; an entry may carry direction labels. Adding one changes no core or UI code.
 - `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
-- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu). Icon buttons are real
+- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a fixed header and page row,
+  two pages and a shared bottom. A page swap hides the old page and shows the other, which plays a
+  short CSS slide (transform and opacity only). The chevron is one button that turns half a turn
+  with a CSS transition; with reduced motion the swap is instant and the button does not turn. Focus
+  stays on the chevron. The page is runtime state in the store. Icon buttons are real
   buttons with accessible names. The header logo needs no second graphics context.
-- Sliders are native range inputs; the quality and interval sliders have labelled stops and a dot
-  thumb.
-- Reduced motion: both layers run at an effective speed of 0 for the session, and their sliders show
-  0. Moving a slider releases that layer, and its new value saves on release. Until then the saved
-  speed is kept.
+- Sliders are native range inputs; the quality, interval and motion sliders are index based with
+  labelled stops and a dot thumb.
+- `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
+  With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
+  pending ones are cleared. Backgrounds are unchanged.
+- Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
+  is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
+  Zollner, Fraser) advances the pattern clock by `dt x (1 + 0.75 x sound)`, still wrapped at the
+  period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
+  `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
+  `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
+  reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,
+  `soundHueObject` and `soundHueBackground` (turns), added in `fxApply` for layers without a
+  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.45 + 0.55 x level` and
+  Sound hue slews `soundHue` towards `clamp(treble - bass) x 40` degrees (at most 60 degrees a
+  second), both only while sound is fresh and that layer's colour is not held; otherwise they ease
+  back to the base, and the loop sleeps once settled.
+- Reduced motion: the object, the background and the colour run at an effective speed of 0 for the
+  session, and their sliders show 0; the colour starts at the base colour. Moving a slider releases
+  that layer, and its new value saves on release. Until then the saved speed is kept.
+- Each Colour speed slider is the motion slider with a different label (`objectColourSpeed` with
+  `objectColourHeld`, `backgroundColourSpeed` with `backgroundColourHeld`, the same Low hold). It
+  sits in its layer's group on page 2, after the Breathe and Rainbow switches, and shows only while
+  one of that layer's two is on. A saved `colourSpeed` from before the split is the fallback of
+  both fields and is no longer written. The Object | Background colour selector is a segmented control (a group of buttons,
+  each with `aria-pressed`); the layer is runtime state (`colourLayer`) and is never saved. The
+  panel's colours are fixed CSS values: no code writes a CSS variable for colour.
 - The menu button hides only when auto-hide is on and the panel is closed.
+- The music bubble is a small DOM pill (title, previous, play or pause, next) driven only by store
+  changes: it has no per-frame work and updates the DOM only when a value changed. It is hidden when
+  media is not available or nothing is active, or when "Show music bubble" is off. The title is one
+  line with an ellipsis; the artist follows after an en dash only when it fits. It carries
+  `data-menu`, so key presses on its buttons do not count as keyboard reactions. With "Auto-hide
+  music bubble" on, it fades after 3 s without pointer movement or a key press (the same `AutoHide`
+  class as the menu button, with its own timer) and returns on movement, a key press or focus
+  inside it. Like the object, it follows the panel: `updatePlacement` passes the free area's left
+  edge (panel right plus 24 px, 0 when closed) to `setFreeLeft`, which sets one CSS variable;
+  left positions sit at that edge, centre positions are centred in the free area, and the left
+  edge animates over 320 ms only on a panel toggle. The Windows helper cleans the app id
+  (`friendlyAppName`). Page 2 has a "Music" group after Reactions, before the Performance and Menu groups. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is.
 - Fullscreen needs a click.
 
 ## 11. Testing
 
-- Unit: settings fallback (including `spin`), per-layer speed and freeze, spin angle continuity,
+- Unit: settings fallback (including `spin`, `backgroundDirection`, the reaction switches, the
+  speed set, a saved `trident`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, the breathe
+  and rainbow switches, `objectColourSpeed`, `backgroundColourSpeed` (with the old `colourSpeed` as fallback), and the move from one saved colour to a colour per layer), the colour clock (Breathe range and period, the hue rate cap, frozen
+  at 0, per-layer Breathe), `deriveTheme` giving object roles from the object colour and background
+  roles from the background colour, `canSpin`, the float ease, the effect easing and the Gravity
+  detail target, the Low speed hold, signed background time with negative wrap, the reaction clock cap
+  and the real-time flash gap, input switches, per-layer speed and freeze, spin angle continuity,
   registries, quality logic, colour derivation, geometry, delta clamp, input normalisation, drag
   versus click, wake lock re-request, CPU calculation, and parsers for each OS command output using
-  saved samples.
-- Playwright: start-up, menu and its order, motion sliders at 0, rotation button, object position
+  saved samples. Media: the request checks one by one (wrong Host, missing `X-Illusion-Client`,
+  foreign `Origin`, `POST` without `Origin`, `Sec-Fetch-Site: cross-site`, `OPTIONS`, a query
+  string, a body, an unknown action, a `GET` on an action and a `POST` on the state), no
+  `Access-Control-*` header on any answer, the rate limit (one in flight, 5 a second), text
+  cleaning and the 200 character cap, the output line splitter with its 8 KiB cap, field-by-field
+  validation of the child's lines, the process lifetime (lazy start, 60 s idle stop, restart gap),
+  the Previous, Next and play logic, and the bubble settings fallback. Audio: the same request
+  checks for `/api/audio` and `/api/audio/stream` (including an unknown sub-path and `Allow`),
+  no `Access-Control-*` header, the line parser (NaN, huge numbers, long lines, extra fields),
+  the stream limit (a second stream ends the first), backpressure (frames dropped, never queued),
+  the child lifetime with a fake child (start on open, stop within 2 s after the last close and on
+  server close, restart gap, nothing started by a rejected request), the macOS hash folder and
+  ownership checks, the analyser (attack, release, freshness), the beat detector (at most 2 a
+  second), Low quality and a hidden tab pausing the stream, the 2, 4, 8 to 30 s backoff, and the
+  settings fallback for `soundLevel`, `soundFrequency` and the four per-layer sound switches.
+- Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
+  background, reaction switches, Spin shown only for the cube and the Rotation button following it,
+  Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
+  Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
+  Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a
+  triangle and a square differently and only at High and Max, reduced motion holding the colour, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
   errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
-  unreachable.
+  unreachable, the Music group and the bubble with a fake media helper (hidden when unavailable
+  or idle, title and artist, play and pause label, the three buttons call the right endpoints,
+  Previous restart then previous, Next while paused plays, position setting, auto-hide, collapsed
+  controls while Show is off, no key reaction from the bubble buttons), and the sound switches
+  with a fake audio helper (disabled with each reason, status line, the stream opens only while
+  needed and aborts at Low, beats start the reaction, the per-layer Sound pulse and Sound hue
+  colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
-- Manual: illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
-  systems, 8 hour run, flash check.
+- Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
+  systems, the media bubble with Spotify and Music on macOS and with Spotify, the Windows media
+  player and a browser tab on Windows (including the macOS Automation prompt), sound on both
+  systems (the Windows loopback, the macOS compile and the System Audio Recording prompt, the helper
+  child ending when the stream closes), 8 hour run, flash check.
 
 ## 12. CI
 
@@ -235,4 +504,4 @@ See [PRD.md section 8](PRD.md#8-milestones).
 
 ## 16. Later
 
-Sound, more objects and backgrounds, more input sources.
+Sound effects, more objects and backgrounds, more input sources.

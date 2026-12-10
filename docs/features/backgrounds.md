@@ -1,6 +1,6 @@
 # Backgrounds
 
-Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [input.md](input.md), [quality.md](quality.md).
+Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [input.md](input.md), [quality.md](quality.md), [colour.md](colour.md), [star-look.md](star-look.md).
 
 ## Purpose
 
@@ -9,7 +9,21 @@ Eight moving illusion backgrounds that react to the cursor and to the keyboard.
 ## Data model
 
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
-Setting `backgroundSpeed`.
+Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
+(`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
+Direction button shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
+disabled and the loop always runs it forward (sign 1), whatever direction is saved:
+
+| Background | Forward | Reverse |
+| --- | --- | --- |
+| Hypnotic tunnel | Inward | Outward |
+| Warped grid | none | none |
+| Moire rings | Drift forward | Drift back |
+| Op-art waves | Roll forward | Roll back |
+| Cafe wall | Slide | Slide swapped |
+| Scintillating grid | Drift forward | Drift back |
+| Zollner lines | Travel | Travel swapped |
+| Fraser spiral | none | none |
 
 Fraser spiral shape (lengths are fractions of the ring's radius unless said otherwise):
 
@@ -23,6 +37,13 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 | Ring offset | Each outer ring is offset 9 degrees from the one inside |
 | Reference ring radius | 45.7/632 of the window's shorter side |
 | Smallest ring | None inside 4 px radius |
+
+Sound (0.7.0, see [sound.md](sound.md)): each registry entry has a `sound` mode in its options and a
+`beat` in its entry. `sound: 'time'` (tunnel, moire, cafe, Zollner, Fraser) advances the pattern
+clock by `dt x (1 + 0.75 x sound)`. `sound: 'shader'` reads `uSound`: grid wobble x(1 + 0.8 x
+sound), waves heights x(1 + 0.6 x sound), scintillating discs `+ 0.35 x sound` brightness. `beat` is
+`bass` for all but the scintillating grid (`treble`). `BackgroundFrame.sound` is the smoothed
+loudness, 0 while Sound level is off; the background eases it again (about 0.5 s) so nothing jumps.
 
 ## Code map
 
@@ -38,14 +59,14 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 
 ## Key flows
 
-Each frame: update from time (scaled by `backgroundSpeed`) and input, then draw behind the object.
+Each frame: update from time and input (see the clocks below), then draw behind the object.
 At speed 0 the background is frozen and ignores cursor and keys; presses sent meanwhile are dropped,
 not played when motion resumes.
 
 Key effects use one fixed array `uKey[8]` of `vec4` per background: x and y from 0 to 1 from the
-bottom-left (the key's place, where used), z the age in scaled seconds (-1 is free) and w a
+bottom-left (the key's place, where used), z the age in reaction seconds (-1 is free) and w a
 per-instance value (a ring, row or band number, a direction or a seed). Two more uniforms: `uLife`
-(the life of an instance) and `uPhase`. Ages advance in scaled time. Every pending press in a frame
+(the life of an instance) and `uPhase`. Ages advance in reaction time. Every pending press in a frame
 starts an instance while a slot is free. A press never resets or restarts a running instance. With
 all 8 busy the press is dropped. Shaders loop over the 8 slots and skip free ones at once.
 
@@ -54,6 +75,17 @@ running instances are summed (capped), multiplied by a rate and by the time step
 `uPhase`, which wraps at the pattern's repeat: one ring for the tunnel, one black and white pair of
 dashes (a tenth of a turn) for the Fraser spiral. The shader then adds `uPhase` and costs the same
 as idle.
+
+Three clocks, passed in one reused `BackgroundFrame` (`dt`, `dtReact`, `dtReal`, `sign`). The pattern clock
+`dt` is the real delta times `backgroundSpeed`, negative when the direction is `reverse`, and the
+background's time wraps into the loop period for negative values too
+(`((t % p) + p) % p`), so a direction change continues from the current time and never jumps. The
+reaction clock `dtReact` is the real delta times the lesser of the speed and 2, never negative: it
+ages key effects, drives the phase offset and the surge, and smooths the pointer, so key effects
+never run faster than 2x. `dtReal` is the real delta and times the flash gap. `sign` is 1 or -1 by
+direction: the phase offset steps by `sign` times its step (wrapped for negative values) and is added
+to the signed pattern time in the shaders, so the tunnel's speed burst and the Fraser spin kick follow
+the direction. Ages and the flash gap stay unsigned.
 
 Times below are at 1x. Time wraps at the loop period, so a long run keeps full precision:
 
@@ -85,6 +117,30 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   about 3 s, then ease back. The dashes stay pure black and white and the middle tone is not
   changed.
 
+Colour animation (0.5.0). The header in `base.ts` renames the theme uniforms (`uBgDarkBase` and so
+on) and defines `uBgDark`, `uBgMid`, `uBgLine`, `uBgAccent` and `uFraserMid` as globals that each
+shader fills with `fxSetup(index)`. `fxSetup` runs the shared `fxApply` helper
+([colour.md](colour.md)) on each colour with the background's Breathe strength multiplier and, when Rainbow
+background is on, a hue offset of the clock plus 0.08 of a turn per element index. The index is
+continuous, never floored, so the hue flows smoothly through lines, fills, rows or rings with no
+visible step: tunnel `w - 0.25`; grid `(q.x + q.y) / cell` on the bent position; moire the radius of
+each set over the spacing, summed; waves `u / 2 + 0.25`; cafe `p.y / T + p.x / 2T`; scintillating
+`g.x + g.y`; Zollner `q.y / S`; Fraser `log(dist / r0) / log(4/3)`, for the middle tone only (the
+dashes stay pure black and white). Nothing is rebuilt: three shared uniforms (`uFxStrength`,
+`uFxHue`, `uFxRainbow`, the background's own) are the only per-frame colour change. Thumbnails pass a `ColourFx` that
+never moves.
+
+Gravity (0.5.0). The shared `GravityField` ([star-look.md](star-look.md)) is passed in the
+background environment and read by reference: `uGravTex` (the object's blurred silhouette),
+`uGravA` (the object's centre and radius in drawing pixels, bob included, and the strength) and
+`uGravRot` (cosine and sine of the object's angle). `bendPos()` returns the pixel position in CSS
+pixels. With strength 0, or outside the texture's box, it is plain `gl_FragCoord`. Inside, it
+rotates the pixel into object space, takes the slope of the silhouette with 4 taps, and moves the
+position toward the shape along it, falling to 0 at the field's edge; so the bend follows the
+object's outline. Every shader takes its position from `bendPos()`. The stage places the field
+every drawn frame, with strength above 0 only while Gravity runs at High or Max. Thumbnails pass a
+field that stays off.
+
 ## Outside calls
 
 None.
@@ -94,10 +150,11 @@ None.
 Seamless loop. Moves with no input unless the speed is 0. Dimmed, except the Fraser spiral. Each
 takes a detail setting from the quality level (edge softness, and extra wobble or glow terms at
 higher detail). No flashing above three per second at 2x speed. Only the scintillating sparkle is a
-flash, so only it has a gap: starts are at least 0.7 s apart in scaled time (3 per second at 2x),
-and a press inside the gap is dropped. The other effects have no gap. Every effect is a soft ease,
+flash, so only it has a gap: starts are at least 0.7 s apart in real time at any speed (under
+3 per second), and a press inside the gap is dropped. The other effects have no gap. Every effect is a soft ease,
 with no hard on or off. The speed burst and the spin kick cap their extra speed (1.2 rings per
-second and 0.84 rad per second) so a pattern never cycles faster than 3 times per second at 2x.
+second and 0.84 rad per second) so a pattern never cycles faster than 3 times per second at 2x. Key effects are capped at 2x speed
+whatever the motion setting.
 
 Key effects stack and are capped at 8 per background. A press adds an instance and never resets
 running ones; a press with no free slot is dropped.
@@ -110,17 +167,31 @@ presses do not brighten it.
 Backgrounds read `InputSource` only, and an ESLint rule bans DOM event listeners in this folder.
 Everything the update touches is allocated once.
 
+Sound: a background at speed 0 is not updated, so it ignores sound level and beats. Beats come in
+through `InputSource.pushBeat` and use the same reaction stack as key presses: the cap of 8 running
+instances and the scintillating grid's 0.7 s real-time gap still apply, and the beat detector allows
+at most 2 beats a second. The `time` mode still wraps the clock at the period, so the loop stays
+seamless. The sound adds no allocation per frame.
+
 ## Tests
 
-Planned: Playwright switches every background and presses keys on each with no console or shader
+Planned: unit tests that `fxSetup` indices are whole numbers that change only at pattern edges (by
+sampling), that Gravity strength 0 leaves the position unchanged, and that the Fraser dashes stay
+black and white under Rainbow; Playwright switches every background and presses keys on each with no console or shader
 errors; loop period unit tests (including cafe wall and Fraser); unit tests that speed 0 freezes
-time and input; key effect unit tests on `ReactionStack`: a press during a running effect does not
+time and input; signed time wrap for negative values and no jump when the direction changes;
+direction labels per entry (none for the warped grid and the Fraser spiral), and that a background without labels runs forward under a saved reverse; key effect unit tests on `ReactionStack`: a press during a running effect does not
 reset it, all pending presses in a frame start (not one per frame), the cap holds at 8 and the 9th
-press is dropped with running ones untouched, the 0.7 s gap applies to the scintillating grid only,
+press is dropped with running ones untouched, the 0.7 s gap applies to the scintillating grid only and counts real time at 4x and 8x, reaction
+ageing is capped at 2x,
 speed 0 drops presses instead of replaying them, and the phase offset stays inside its wrap; manual
 flash and frame cost checks (frame time with 8 running effects against idle, on every background);
 owner approves the Fraser spiral and cafe wall by eye. Tests are not written yet (deferred by the
 owner).
+
+Planned (sound): the time multiplier (1 at silence, 1.75 at full loudness, still wrapped), `uSound`
+set only for `shader` backgrounds, no reaction at speed 0, a beat starts the reaction and the
+scintillating grid reacts to treble only. Not written yet.
 
 ## Known gaps and decisions
 
@@ -134,3 +205,7 @@ owner).
 - The scintillating grid, Zollner lines and warped grid are drafts for the owner's eye.
 - Key effect sizes, speeds and lives are first drafts for the owner's eye. The speed burst and spin
   kick are kept slow on purpose, to stay inside the flash rule at 2x.
+- Speeds of 4x and 8x move the idle pattern 4 to 8 times faster. The high-contrast backgrounds (the
+  scintillating grid, Zollner lines, the Fraser spiral, the moire rings and the cafe wall) need the
+  manual flash check at 4x and 8x, because the idle motion is not capped. Quality Low holds speeds
+  at 2x.

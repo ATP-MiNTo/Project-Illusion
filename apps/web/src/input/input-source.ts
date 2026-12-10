@@ -18,6 +18,11 @@ export interface InputSource {
   /** Vertical position of pending press `i`, 0 to 1 from the top. Only a layout position. */
   keyY(i: number): number;
   clearKeys(): void;
+  /**
+   * A sound beat: queues a reaction at (x, y) like a key press would, without any key. Dropped
+   * unless sound beats are on.
+   */
+  pushBeat(x: number, y: number): void;
 }
 
 /** A source that never reacts. Used for thumbnails. */
@@ -35,6 +40,9 @@ export class NullInput implements InputSource {
   clearKeys(): void {
     // Nothing is ever pending.
   }
+  pushBeat(): void {
+    // Thumbnails never react.
+  }
 }
 
 const MENU_KEYS = new Set(['Tab', 'Escape', 'Enter', 'Shift', 'Control', 'Alt', 'Meta']);
@@ -44,6 +52,9 @@ export class DomInputSource implements InputSource {
   x = 0.5;
   y = 0.5;
   present = false;
+  private cursorOn = true;
+  private keyboardOn = true;
+  private beatsOn = false;
   private count = 0;
   private readonly keys = new Float32Array(MAX_PENDING_KEYS * 2);
 
@@ -63,7 +74,32 @@ export class DomInputSource implements InputSource {
     this.count = 0;
   }
 
+  /** Off: the cursor is never present, so cursor effects ease out as if it had left. */
+  setCursorEnabled(on: boolean): void {
+    this.cursorOn = on;
+    if (!on) this.present = false;
+  }
+
+  /** Off: presses are not queued, and the ones waiting are dropped. */
+  setKeyboardEnabled(on: boolean): void {
+    this.keyboardOn = on;
+    if (!on) this.count = 0;
+  }
+
+  /** Sound beats are queued only while the Sound frequency setting is on. */
+  setBeatsEnabled(on: boolean): void {
+    this.beatsOn = on;
+  }
+
+  pushBeat(x: number, y: number): void {
+    if (!this.beatsOn || this.count >= MAX_PENDING_KEYS) return;
+    this.keys[this.count * 2] = x;
+    this.keys[this.count * 2 + 1] = y;
+    this.count += 1;
+  }
+
   private readonly onMove = (e: PointerEvent): void => {
+    if (!this.cursorOn) return;
     this.x = Math.min(1, Math.max(0, e.clientX / Math.max(1, window.innerWidth)));
     this.y = Math.min(1, Math.max(0, e.clientY / Math.max(1, window.innerHeight)));
     this.present = true;
@@ -80,7 +116,8 @@ export class DomInputSource implements InputSource {
   };
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || MENU_KEYS.has(e.key)) return;
+    if (!this.keyboardOn || e.repeat || e.ctrlKey || e.metaKey || e.altKey || MENU_KEYS.has(e.key))
+      return;
     const target = e.target;
     if (target instanceof Element && target.closest('[data-menu]')) return;
     if (this.count >= MAX_PENDING_KEYS) return;

@@ -15,9 +15,9 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream]
   end
-  OS[macOS or Windows]
+  OS[macOS or Windows<br/>system readings, media player and system audio]
 
   UI --> STORE --> LOOP
   UI -- panel open or closed --> LOOP
@@ -25,6 +25,9 @@ flowchart LR
   LOOP -- frame timing --> Q
   H -- CPU, memory, power --> Q
   Q -- level --> LOOP
+  UI -- music bubble commands --> H
+  H -- title, artist, position --> UI
+  H -- loudness, bass, treble --> IN
   H --> OS
 ```
 
@@ -62,6 +65,45 @@ sequenceDiagram
   Q-->>P: level and whether Max is allowed
 ```
 
+## Media flow
+
+```mermaid
+sequenceDiagram
+  participant B as Music bubble
+  participant P as Media poller
+  participant H as System helper
+  participant M as Media player
+
+  P->>H: GET /api/media (every 2 s, only while visible and the bubble is on)
+  H->>H: zero-trust checks (path, Host, method, query, header, Origin, Sec-Fetch-Site)
+  H->>M: read state (Windows child process or macOS osascript)
+  H-->>P: nine fields
+  P-->>B: store change, DOM update only if a value changed
+  B->>H: POST /api/media/action (one at a time)
+  H->>M: fixed command
+  B->>P: ask for a fresh state
+```
+
+## Sound flow
+
+```mermaid
+sequenceDiagram
+  participant L as Frame loop
+  participant S as Sound controller
+  participant H as System helper
+  participant A as Audio capture child
+
+  S->>H: GET /api/audio (availability, once)
+  S->>H: GET /api/audio/stream (only while a sound option is on, tab visible, level not Low)
+  H->>H: zero-trust checks, one stream at a time
+  H->>A: start (second child), stdin kept open
+  A-->>H: {"l","b","t"} about 30 a second
+  H-->>S: validated lines (drops frames while the socket is full)
+  L->>S: step (smooth, beat flags)
+  L->>L: level to backgrounds and colour, beats to the key queue (at most 2 a second)
+  S-->>H: abort when not needed, the child stops within 2 s
+```
+
 ## Cross-cutting rules
 
 ### Calls and performance
@@ -78,7 +120,13 @@ sequenceDiagram
 
 ### Security
 
-- Loopback only. Read-only helper. No external calls. See TECH_SPEC section 8.
+- Loopback only. No external calls. See TECH_SPEC section 8.
+- The helper is zero trust: it reads the system, the media player and the system audio (as numbers
+  only, never stored or sent) and its only action is six fixed media commands. The audio child is
+  the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Every
+  `/api/media` and `/api/audio` request passes the path, Host, method, query,
+  `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are rate
+  limited, and no CORS header is ever sent. No request input reaches a command line.
 
 ### Package boundaries
 
@@ -99,8 +147,11 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Built |
 | Pickers | [features/pickers.md](features/pickers.md) | Built |
 | Colour | [features/colour.md](features/colour.md) | Built |
+| White dwarf and Gravity | [features/star-look.md](features/star-look.md) | Built |
 | Quality | [features/quality.md](features/quality.md) | Built |
 | System helper | [features/system-helper.md](features/system-helper.md) | Built |
+| Music bubble | [features/music-bubble.md](features/music-bubble.md) | Built |
+| Sound | [features/sound.md](features/sound.md) | Built |
 | Input | [features/input.md](features/input.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |

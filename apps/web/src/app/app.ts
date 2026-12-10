@@ -1,11 +1,15 @@
-import { deriveTheme, toHex } from '@pi/colour';
+import { deriveTheme } from '@pi/colour';
 import type { Settings } from '@pi/schema';
 import { DomInputSource } from '../input/input-source.ts';
 import { loadSettings, saveSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
+import { MediaController } from '../media/media-controller.ts';
+import { MediaPoller } from '../media/media-poller.ts';
+import { SoundController } from '../sound/sound-controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
 import type { AppState } from '../store/state.ts';
+import { ColourFx } from '../viewport/colour-fx.ts';
 import { FrameLoop } from '../viewport/loop.ts';
 import { Placement } from '../viewport/placement.ts';
 import { Stage } from '../viewport/stage.ts';
@@ -15,26 +19,12 @@ import { Viewport } from '../viewport/viewport.ts';
 import { AutoHide } from './auto-hide.ts';
 import { el } from './dom.ts';
 import { FullscreenController } from './fullscreen.ts';
-import { computeTarget } from './layout.ts';
+import { computeTarget, freeLeft } from './layout.ts';
 import type { Target } from './layout.ts';
+import { createMusicBubble } from './music-bubble.ts';
+import type { MusicBubble } from './music-bubble.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
-
-function applyThemeVariables(theme: ReturnType<typeof deriveTheme>): void {
-  const root = document.documentElement.style;
-  root.setProperty('--accent', toHex(theme.accent));
-  const [pr, pg, pb] = theme.panel;
-  root.setProperty(
-    '--panel-bg',
-    `rgba(${String(Math.round(pr * 255))}, ${String(Math.round(pg * 255))}, ${String(Math.round(pb * 255))}, 0.9)`,
-  );
-  root.setProperty('--text', toHex(theme.text));
-  root.setProperty('--muted', toHex(theme.textMuted));
-  root.setProperty('--s-top', toHex(theme.top));
-  root.setProperty('--s-left', toHex(theme.left));
-  root.setProperty('--s-right', toHex(theme.right));
-  root.setProperty('--s-dark', toHex(theme.dark));
-}
 
 function showFatal(root: HTMLElement, message: string): void {
   root.replaceChildren(el('div', { class: 'fatal', attrs: { role: 'alert' }, text: message }));
@@ -51,23 +41,26 @@ export function startApp(root: HTMLElement): void {
   const target: Target = { x: 0, y: 0, radius: 100 };
 
   // Set once everything they need exists. Callbacks that can fire earlier check for null.
-  const late: { loop: FrameLoop | null; quality: QualityController | null } = {
+  const late: {
+    loop: FrameLoop | null;
+    quality: QualityController | null;
+    bubble: MusicBubble | null;
+  } = {
     loop: null,
     quality: null,
+    bubble: null,
   };
   let panelRight: () => number | null = () => null;
   let thumbsStale = true;
 
   const updatePlacement = (animate: boolean): void => {
     const s = store.get();
-    computeTarget(
-      target,
-      viewport.width,
-      viewport.height,
-      s.size,
-      s.panelOpen ? panelRight() : null,
-    );
-    placement.setTarget(target.x, target.y, target.radius, animate && !s.reducedMotion);
+    // One read of the panel edge feeds both the object and the music bubble.
+    const right = s.panelOpen ? panelRight() : null;
+    computeTarget(target, viewport.width, viewport.height, s.size, right);
+    const slide = animate && !s.reducedMotion;
+    placement.setTarget(target.x, target.y, target.radius, slide);
+    late.bubble?.setFreeLeft(right === null ? 0 : freeLeft(viewport.width, right), slide);
     late.loop?.markDirty();
   };
 
@@ -95,25 +88,38 @@ export function startApp(root: HTMLElement): void {
     showFatal(root, 'Project Illusion needs WebGL, which this browser could not start.');
     return;
   }
-  const stage = new Stage(viewport, theme);
+  const fx = new ColourFx();
+  fx.reset(settings);
+  const stage = new Stage(viewport, theme, fx);
   const thumbs = new Thumbnails(viewport, stage, theme);
 
-  // Theme: colours for the scenes and for the interface.
+  // Theme: colours for the scenes only. The object roles come from the object colour and the
+  // background roles from the background colour. The scenes shift the base colour in the shaders;
+  // the panel has its own fixed neutral look and never follows any of this.
   const applyTheme = (): void => {
     const s = store.get();
-    const derived = deriveTheme(s.hue, s.strength);
-    theme.set(derived);
-    applyThemeVariables(derived);
+    theme.set(
+      deriveTheme(
+        { hue: s.objectHue, strength: s.objectStrength },
+        { hue: s.backgroundHue, strength: s.backgroundStrength },
+      ),
+    );
     late.loop?.markDirty();
   };
   applyTheme();
-  store.subscribe((s) => `${String(s.hue)}|${String(s.strength)}`, applyTheme);
+  store.subscribe(
+    (s) =>
+      `${String(s.objectHue)}|${String(s.objectStrength)}|${String(s.backgroundHue)}|${String(s.backgroundStrength)}`,
+    applyTheme,
+  );
 
   // Saving: buttons on click, sliders on release. Previews never write.
   const commit = (patch: Partial<Settings>): void => {
     const release: Partial<AppState> = {};
     if (patch.objectSpeed !== undefined) release.objectHeld = false;
     if (patch.backgroundSpeed !== undefined) release.backgroundHeld = false;
+    if (patch.objectColourSpeed !== undefined) release.objectColourHeld = false;
+    if (patch.backgroundColourSpeed !== undefined) release.backgroundColourHeld = false;
     store.set({ ...patch, ...release });
     saveSettings(pickSettings(store.get()));
   };
@@ -129,8 +135,8 @@ export function startApp(root: HTMLElement): void {
     version: __APP_VERSION__,
     commit,
     preview,
-    colourSettled: () => {
-      thumbs.clear();
+    colourSettled: (kind) => {
+      thumbs.clear(kind);
       if (store.get().panelOpen) panelState.refreshThumbnails();
       else thumbsStale = true;
     },
@@ -213,19 +219,81 @@ export function startApp(root: HTMLElement): void {
     (s) => s.spin,
     () => late.loop?.markDirty(),
   );
+  store.subscribe(
+    (s) => s.backgroundDirection,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) => `${String(s.cubeSpin)}|${String(s.floating)}`,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) =>
+      `${String(s.breatheObject)}|${String(s.breatheBackground)}|${String(s.rainbowObject)}|${String(s.rainbowBackground)}|${String(s.objectColourSpeed)}|${String(s.backgroundColourSpeed)}`,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) => s.whiteDwarf,
+    (on) => {
+      stage.setWhiteDwarf(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.gravity,
+    (on) => {
+      stage.setGravity(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.cursorReactions,
+    (on) => {
+      input.setCursorEnabled(on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.soundFrequency,
+    (on) => {
+      input.setBeatsEnabled(on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.keyboardReactions,
+    (on) => {
+      input.setKeyboardEnabled(on);
+    },
+    { immediate: true },
+  );
 
-  // Reduced motion: both layers start stopped for the session. Saved speeds stay as they are.
+  // Reduced motion: all five clocks start stopped for the session, and the colour goes back to
+  // the base colour. Saved speeds stay as they are.
   const applyReduced = (): void => {
     const on = reducedQuery.matches;
     document.documentElement.classList.toggle('reduce-motion', on);
-    store.set({ reducedMotion: on, objectHeld: on, backgroundHeld: on });
+    store.set({
+      reducedMotion: on,
+      objectHeld: on,
+      backgroundHeld: on,
+      objectColourHeld: on,
+      backgroundColourHeld: on,
+    });
+    if (on) {
+      fx.reset(store.get());
+      late.loop?.markDirty();
+    }
   };
   document.documentElement.classList.toggle('reduce-motion', reducedQuery.matches);
   reducedQuery.addEventListener('change', applyReduced);
 
   // Loop, quality and the background services.
   const quality = new QualityController(store, viewport, stage);
-  const loop = new FrameLoop(store, viewport, stage, placement, input, {
+  const sound = new SoundController(store);
+  const loop = new FrameLoop(store, viewport, stage, placement, input, sound, {
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
@@ -254,7 +322,44 @@ export function startApp(root: HTMLElement): void {
     }
   });
 
-  new AutoHide(store, panel.burger).start();
+  // Music bubble: fed by its own poller, which runs only while the bubble is on and the tab is
+  // visible. State goes to the store; the bubble reacts to store changes only.
+  const mediaPoller = new MediaPoller((m) => {
+    store.set({
+      mediaAvailable: m.available,
+      mediaActive: m.active,
+      mediaPlaying: m.playing,
+      mediaTitle: m.title,
+      mediaArtist: m.artist,
+      mediaApp: m.app,
+      mediaPosition: m.position,
+      mediaDuration: m.duration,
+      mediaCanSeek: m.canSeek,
+    });
+  });
+  const bubble = createMusicBubble(store, new MediaController(store, mediaPoller));
+  root.append(bubble.root);
+  late.bubble = bubble;
+  store.subscribe(
+    (s) => s.showBubble,
+    (on) => {
+      mediaPoller.setEnabled(on);
+    },
+    { immediate: true },
+  );
+  mediaPoller.start();
+  sound.start();
+
+  new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
+  const bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
+  bubbleHide.start();
+  // A bubble that comes back (a song starts) shows itself before it may fade again.
+  store.subscribe(
+    (s) => s.mediaActive && s.mediaAvailable,
+    () => {
+      bubbleHide.nudge();
+    },
+  );
   fullscreen.start();
   new WakeLockController(store).start();
   loop.start();
