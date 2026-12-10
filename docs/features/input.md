@@ -8,7 +8,7 @@ One normalised view of cursor and keyboard that can take more sources later.
 
 ## Data model
 
-`{ x, y, present, keyCount, keyX(i), keyY(i), clearKeys(), pushBeat(x, y) }`, with positions from 0 to 1 from the
+`{ x, y, present, keyCount, keyX(i), keyY(i), clearKeys(), pushBeat(x, y), pushNotice(x, y) }`, with positions from 0 to 1 from the
 top-left. `keyX(i)` and `keyY(i)` are where pending press `i` sits on a physical keyboard layout.
 At most 8 presses are pending, kept in one preallocated `Float32Array`, so a press allocates
 nothing.
@@ -39,6 +39,11 @@ grid, a treble peak) arrives and Sound frequency is on. The point is the centre 
 0.7 on both axes. It writes into the same preallocated queue as a key press and is cleared the same
 way. It is gated by `setBeatsEnabled` (the `soundFrequency` setting), not by the Keyboard switch.
 
+Notice reactions (0.8.0): `pushNotice(x, y)` writes into the same queue for a notice from HomeBase
+(see [notifications.md](notifications.md)). It is not gated by `soundFrequency` or the Keyboard
+switch; the caller checks `notificationReactions`. The frame loop's `markDirty` keeps the press from
+being dropped while the scene is idle. A null source ignores it.
+
 ## Outside calls
 
 None.
@@ -57,7 +62,7 @@ pending ones are cleared when it is turned off. The app sets both through
 `setCursorEnabled` and `setKeyboardEnabled` from a store subscription; backgrounds are unchanged.
 
 `pushBeat` shares the cap of 8 pending entries and drops extras. The detector allows at most 2 beats
-a second. A null source ignores it.
+a second. A null source ignores it. `pushNotice` shares the cap of 8 pending entries.
 
 ## Tests
 

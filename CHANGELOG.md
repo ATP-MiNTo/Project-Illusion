@@ -6,6 +6,34 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- `homebase.json` so [HomeBase](https://github.com/ATP-MiNTo/Homebase) can list, update and start the
+  app (id `illusion`, opened at `http://illusion.localhost:4300`) and deliver notifications to it.
+  The README and the app shell doc describe it.
+- Notifications. HomeBase can post messages from the apps it runs, such as PRDashboards (`from` in `homebase.json` is `["*"]`, so any app HomeBase runs can send; HomeBase only approves it), (`pr.merged`, `pr.new`, `ticket.moved`,
+  `ci.failed`) to `POST /homebase/notify` on the helper. The helper verifies them, cleans the text
+  and relays it to the page over `GET /api/notify` (availability) and `GET /api/notify/stream`.
+  Messages that arrive more than 10 minutes after they were created are accepted but not shown.
+- A notice toast in the top right corner: the sending app, kind, title and body on one line, 8 s, then it fades;
+  up to 5 wait; click, Enter, Escape or the close button dismisses it. Red accent for a failed CI run,
+  green for a merged pull request. Each notice is announced by a hidden live region.
+- Notice reactions: each notice presses the background's key reaction at fixed points (three for a
+  merge, two for a failed CI run, one for the others, at least 550 ms apart) through the new `pushNotice` on the input
+  source.
+- Settings `notifications` and `notificationReactions` (both on), and a Notifications group on page 2
+  after Music with a status line ("Off", "Waiting for HomeBase", "Connected").
+
+### Changed
+
+- Security rules: `POST /homebase/notify` is the one route that takes a body (at most 64 KiB). It is
+  not a page request and has its own ordered checks: path, Host, method, query, token, no `Origin` or
+  `Sec-Fetch-Site`, JSON type, bounded length, rate limit, a bounded timed read, timestamp window and
+  an HMAC-SHA256 signature checked before the JSON is parsed. Page requests keep their rules, and
+  `/api/notify` joins the page allow-list. The helper's `cleanText` now takes a length cap.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

@@ -34,9 +34,9 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 ## 3. Repository layout
 
 ```
-apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,persistence,test}
+apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,notify,persistence,test}
 packages/{schema,geometry,quality,colour}     scope @pi/*
-services/system-helper/{src,src/media,src/audio,scripts}
+services/system-helper/{src,src/media,src/audio,src/notify,scripts}
 e2e/
 scripts/
 docs/
@@ -76,6 +76,7 @@ previews live without a storage write.
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `soundLevel`, `soundFrequency` | boolean | false |
 | `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
+| `notifications`, `notificationReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
 | `showBubble` | boolean | true |
 | `bubbleAutoHide` | boolean | false |
@@ -250,6 +251,24 @@ them while Low holds, and show a note when the saved speed is above 2.
   holds the copy that was compiled. The binary is run only from the folder of the current source
   hash, only when the folder and binary belong to this user, are not links and are not group or
   world writable. No prebuilt binary, third-party code or download exists.
+- Notices: two kinds of request. The page's `GET /api/notify` and `GET /api/notify/stream` pass the
+  eight checks above (read-only, like the audio paths). HomeBase's `POST /homebase/notify` is not
+  from the page, so it has its own ordered checks, failing closed with a short fixed JSON error:
+  path exactly `/homebase/notify` (a sub-path is 404); one Host header, `127.0.0.1:<port>` or
+  `localhost:<port>` (403); `POST` only (405 with `Allow: POST`, `OPTIONS` too); no query (400);
+  `HOMEBASE_HUB_TOKEN` set and 43 characters of base64url (else 503 `{"error":"unavailable"}`); no
+  `Origin` and no `Sec-Fetch-Site`, since a browser always adds one (403); `Content-Type:
+  application/json` (415); no `Transfer-Encoding` and a `Content-Length` of digits, 1 to 65536 (400,
+  411, 413); a token bucket of 10 a second with burst 30 (429 with `Retry-After: 1`); a raw body
+  read capped at the stated length within 2 s (413, 400, or the request is destroyed); `X-HomeBase-Timestamp`
+  digits within 300 s and `X-HomeBase-Signature` equal to `sha256=` and the hex HMAC-SHA256 of
+  `timestamp + "." + body` keyed with the token, compared with `timingSafeEqual` (401), all before
+  the JSON is parsed; the envelope (version 1, id like the header, from a valid app id (`^[a-z0-9-]{1,32}$`) other than `illusion`, to
+  `illusion`; the senders are the `from` list in `homebase.json` (`["*"]`), approved in HomeBase, not filtered here, a type in `NOTICE_TYPES`, a title, a date; 422). It is the only route with a body.
+  Ids are remembered (last 1000) and repeats are answered 200 and not relayed. Title and body are
+  cleaned and cut to 120 and 240 characters, `data` is dropped, nothing is logged and the token is
+  never logged or echoed. The stream is one at a time, `{}` every 25 s, with at most 20 lines
+  waiting for a slow socket.
 - The helper never sends any `Access-Control-*` header, so no other origin can read a response.
 - No shell: `execFile` (macOS) or `spawn` with `shell: false` (Windows), fixed arguments and a
   timeout. The only text written to the Windows child is one of six fixed words, and the macOS
@@ -366,6 +385,18 @@ aborted. It retries after 2, 4, 8 s up to 30 s. Lines are capped at 256 characte
 One preallocated `SoundLevels` object is refilled every frame (attack 40 ms, release 250 ms; a beat
 is a bass onset over its running mean, with a 0.5 s pause, so at most 2 a second).
 
+### Notifications
+
+`GET /api/notify` returns `{ "available": boolean }` (a HomeBase token is set).
+`GET /api/notify/stream` answers `200 application/x-ndjson` (headers as the audio stream) with one
+line per notice, `{"id","type","priority","title","body","createdAt"}`, and `{}` every 25 s; 503
+when there is no token. `POST /homebase/notify` answers 202 with `{}` (200 for an id seen before).
+The page (`apps/web/src/notify`) checks `GET /api/notify` once at start-up and again on becoming
+visible, at most every 30 s while unavailable, and keeps one `fetch` stream only while
+`notifications` is on, the helper is available and the tab is visible (backoff 2, 4, 8 s up to
+30 s). Lines are capped at 1024 characters and validated field by field. Notices show in a toast
+and may press the background's key reaction (see [notifications.md](features/notifications.md)).
+
 ## 10. Front end
 
 - Plain DOM and CSS. A small store with subscribe and selectors.
@@ -450,6 +481,9 @@ is a bass onset over its running mean, with a 0.5 s pause, so at most 2 a second
   ownership checks, the analyser (attack, release, freshness), the beat detector (at most 2 a
   second), Low quality and a hidden tab pausing the stream, the 2, 4, 8 to 30 s backoff, and the
   settings fallback for `soundLevel`, `soundFrequency` and the four per-layer sound switches.
+  Notifications: the webhook checks in order, the signature and timestamp, the envelope, dedupe,
+  the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
+  queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
 - Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
   background, reaction switches, Spin shown only for the cube and the Rotation button following it,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer

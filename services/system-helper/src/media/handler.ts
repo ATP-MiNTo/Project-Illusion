@@ -34,7 +34,7 @@ export function createMediaHandler(backend: MediaBackend, now: () => number = Da
       return;
     }
     const route = verdict.route;
-    if (route.kind === 'audio' || route.kind === 'audio-stream') {
+    if (route.kind !== 'state' && route.kind !== 'action') {
       send(res, 404, '{"error":"not found"}');
       return;
     }

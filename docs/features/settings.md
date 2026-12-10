@@ -9,7 +9,7 @@ Remember the owner's choices.
 ## Data model
 
 The table in TECH_SPEC section 5, including `showBubble`, `bubbleAutoHide` and `bubblePosition`
-(0.6.0). The player state (`media*`) is runtime state and is never saved. Stored as one entry, `project-illusion:settings`, holding
+(0.6.0) and `notifications` and `notificationReactions` (0.8.0, both default true). The player state (`media*`) is runtime state and is never saved. Stored as one entry, `project-illusion:settings`, holding
 `{ "version": 1, "settings": { ... } }`.
 
 ## Code map
@@ -37,7 +37,7 @@ None.
 Storage errors never stop the app. A bad field falls back alone; a saved `object` of `trident` (removed in 0.5.0) becomes `triangle`, an
 non-boolean `whiteDwarf`, `gravity`, `breatheObject`, `breatheBackground`, `soundLevel`, `soundFrequency`, `soundPulseObject`,
 `soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `cubeSpin`,
-`rainbowObject` or `rainbowBackground` becomes false, a non-boolean `floating` becomes true, a
+`rainbowObject` or `rainbowBackground` becomes false, a non-boolean `notifications` or `notificationReactions` becomes true, a non-boolean `floating` becomes true, a
 `objectColourSpeed` or `backgroundColourSpeed` that is not one of `SPEEDS` becomes 1 (a valid legacy `colourSpeed` from before the split is used for both instead, and is not written again), an invalid `spin` becomes `cw`, an invalid
 `backgroundDirection` becomes `forward`, and a non-boolean `cursorReactions` or `keyboardReactions`
 becomes true. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
@@ -54,7 +54,7 @@ slice they select changed. An ESLint rule bans `localStorage` outside `persisten
 
 ## Tests
 
-Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed` and the legacy `colourSpeed`), the speed
+Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed` and the legacy `colourSpeed`), the speed
 set (4 and 8 valid, 3 invalid), speed 0 kept, an entry from 0.3.0 loading with new defaults, the Low
 hold leaving the saved speed alone, reduced motion
 not overwriting speeds, throwing storage. Tests are not written yet (deferred by the owner).

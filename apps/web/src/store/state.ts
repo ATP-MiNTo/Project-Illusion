@@ -49,6 +49,10 @@ export interface AppState extends Settings {
   soundReason: SoundReason;
   /** True while the audio stream is open and delivering. */
   soundListening: boolean;
+  /** Whether the helper has a HomeBase token, so notices can arrive. */
+  notifyAvailable: boolean;
+  /** True while the notice stream is open. */
+  notifyConnected: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -86,6 +90,8 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     soundAvailable: false,
     soundReason: null,
     soundListening: false,
+    notifyAvailable: false,
+    notifyConnected: false,
   });
 }
 
@@ -121,6 +127,8 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     soundHueObject: s.soundHueObject,
     soundPulseBackground: s.soundPulseBackground,
     soundHueBackground: s.soundHueBackground,
+    notifications: s.notifications,
+    notificationReactions: s.notificationReactions,
     hidden: s.hidden,
     autoHide: s.autoHide,
     showBubble: s.showBubble,

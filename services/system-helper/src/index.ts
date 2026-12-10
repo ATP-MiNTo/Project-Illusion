@@ -2,6 +2,10 @@ import type { Plugin } from 'vite';
 import { createAudioHandler } from './audio/handler.ts';
 import { createAudioBackend } from './audio/service.ts';
 import { SYSTEM_PATH, createHandler } from './handler.ts';
+import { createNotifyHandler } from './notify/handler.ts';
+import { NoticeHub } from './notify/hub.ts';
+import { isValidToken } from './notify/signature.ts';
+import { createWebhookHandler } from './notify/webhook.ts';
 import { createMediaHandler } from './media/handler.ts';
 import { createMediaBackend } from './media/service.ts';
 import { SystemReader } from './reader.ts';
@@ -14,8 +18,9 @@ interface Closable {
 
 /**
  * Serves `GET /api/system`, the media endpoints (`GET /api/media`, `POST /api/media/<action>`)
- * and the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`) from both the dev server
- * and the preview server.
+ * the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`), the notice endpoints for the
+ * page (`GET /api/notify`, `GET /api/notify/stream`) and HomeBase's signed `POST /homebase/notify`
+ * from both the dev server and the preview server.
  */
 export function systemHelper(): Plugin {
   const handler = createHandler(new SystemReader());
@@ -23,14 +28,22 @@ export function systemHelper(): Plugin {
   const mediaHandler = createMediaHandler(media);
   const audio = createAudioBackend();
   const audioHandler = createAudioHandler(audio);
+  // HomeBase sets the token for this run. It is read once, never logged and never sent anywhere.
+  const rawToken = process.env.HOMEBASE_HUB_TOKEN;
+  const token = isValidToken(rawToken) ? rawToken : null;
+  const hub = new NoticeHub(Date.now);
+  const webhook = createWebhookHandler({ token, hub, now: Date.now });
+  const notify = createNotifyHandler(hub, token !== null);
   // The capture child also ends when this process does, whatever way it ends.
   process.once('exit', () => {
     audio.dispose();
+    notify.dispose();
   });
   const closeWith = (httpServer: Closable | null): void => {
     httpServer?.once('close', () => {
       media.dispose();
       audio.dispose();
+      notify.dispose();
     });
   };
   return {
@@ -39,12 +52,16 @@ export function systemHelper(): Plugin {
       server.middlewares.use(handler);
       server.middlewares.use(mediaHandler);
       server.middlewares.use(audioHandler);
+      server.middlewares.use(webhook);
+      server.middlewares.use(notify);
       closeWith(server.httpServer);
     },
     configurePreviewServer(server) {
       server.middlewares.use(handler);
       server.middlewares.use(mediaHandler);
       server.middlewares.use(audioHandler);
+      server.middlewares.use(webhook);
+      server.middlewares.use(notify);
       closeWith(server.httpServer);
     },
   };

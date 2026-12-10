@@ -341,6 +341,18 @@ of the free area and centre positions are centred in it. It can fade after 3 s w
   (Spotify, the Windows media player, browser tabs). Elsewhere it stays hidden.
 - It reads and controls the player through the local helper only; it never sees the audio.
 
+### 5.9 Notifications
+
+When HomeBase forwards a message from an app it runs, such as PRDashboards, (pull request opened or merged, ticket moved, CI
+failed) while the app runs, a small dark pill appears in the top right corner for 8 s with the kind
+of message, its title and, when there is one, its body, then fades. Several messages show one after
+the other (up to 5 wait). It can be dismissed by click, Enter, Escape or its close button. A failed
+CI run has a red accent and a merged pull request a green one. Each message also gives the
+background a short reaction (a few presses at fixed points). Two switches on page 2, "Show
+notifications" and "Notification reactions", turn them off. Messages more than 10 minutes old when
+they arrive are never shown. Run without HomeBase, the app shows "Waiting for HomeBase". See
+[notifications.md](features/notifications.md).
+
 ## 6. Non-Functional Requirements
 
 ### 6.1 Performance
@@ -359,6 +371,9 @@ of the free area and centre positions are centred in it. It can fade after 3 s w
   anywhere, and the numbers are never logged. Every media and audio request is checked as in
   [TECH_SPEC section 8](TECH_SPEC.md#8-security). macOS asks once for System Audio Recording
   permission.
+- HomeBase can send messages to the app. They arrive only through a signed local request that the
+  helper verifies (token, signature, timestamp) before anything else, are cleaned and cut short, and
+  are shown as text only. See [TECH_SPEC section 8](TECH_SPEC.md#8-security).
 
 ### 6.3 Reliability
 
@@ -428,4 +443,5 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Media control | Through the same helper, with zero-trust request checks, a fixed list of six actions and no other power (0.6.0) |
 | Frame timing in Auto | Reacts within seconds regardless of the interval |
 | Sound reactions | The helper meters the system audio (numbers only) for the background and colour reactions (0.7.0); sound effects played by the app stay out |
+| Notifications | HomeBase pushes signed messages from apps it runs, such as PRDashboards, to the helper, which relays cleaned text to the page as a toast and a short background reaction (0.8.0) |
 | Versioning | Bump on every merge; 1.0.0 only on the owner's word |

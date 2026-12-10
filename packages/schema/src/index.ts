@@ -23,4 +23,16 @@ export type {
   Settings,
   Spin,
 } from './settings.ts';
+export {
+  APP_ID_PATTERN,
+  NOTICE_BODY_MAX,
+  NOTICE_PRIORITIES,
+  NOTICE_TITLE_MAX,
+  NOTICE_TYPES,
+  isAppId,
+  isNoticePriority,
+  isNoticeType,
+} from './notice.ts';
+export type { NoticePriority, NoticeType } from './notice.ts';
+export { cleanText } from './text.ts';
 export { STORAGE_KEY, STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';

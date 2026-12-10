@@ -10,13 +10,14 @@ Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
   `objects/`, `backgrounds/`, `input/`, `quality/`, `persistence/`, `test/`.
-- `packages/schema` - settings types and zod validation.
+- `packages/schema` - settings types and zod validation, and the notice types.
 - `packages/geometry` - impossible shape data, pure.
 - `packages/quality` - quality decision logic, pure.
 - `packages/colour` - theme colour calculation, pure.
 - `services/system-helper` - Vite plugin that reads CPU, memory and power, reads and controls the
   media player (six fixed commands) and meters system audio as numbers only, on macOS and Windows.
-  Zero trust: see Security.
+  Zero trust: see Security. Also receives HomeBase's signed notices.
+- `homebase.json` - the manifest HomeBase reads (start command, notifications).
 - `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
 
@@ -52,14 +53,22 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 - The helper reads the system, the media player and the system audio. Its only actions are six
   fixed media commands (play, pause, toggle, next, previous, restart) and metering audio as numbers
   only (loudness, bass, treble), which are never stored or sent anywhere. `GET /api/system` takes
-  no parameters. Every `/api/media` and `/api/audio` request is checked in order, failing closed:
-  path allow-list, single Host, method (`OPTIONS` refused), no query, `X-Illusion-Client: 1`,
-  `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never send an `Access-Control-*`
-  header. Commands are rate limited. No request data reaches a command line. Do not log media
-  titles or audio values.
+  no parameters. Page requests: every `/api/media`, `/api/audio` and `/api/notify` request is
+  checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
+  query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
+  send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
+  line. Do not log media titles, audio values, notice titles or bodies, or the token.
+- HomeBase's `POST /homebase/notify` is not a page request and has its own ordered checks (path,
+  Host, method, query, token, no `Origin` or `Sec-Fetch-Site`, JSON type, bounded `Content-Length`,
+  rate limit, bounded timed read, timestamp, HMAC signature with `HOMEBASE_HUB_TOKEN`, then the
+  envelope). It is the only route that takes a body (max 64 KiB, signed). Verify the signature
+  before parsing; clean text; ignore `data`; never log or echo the token.
 - Run OS commands without a shell, with fixed arguments. There are at most two long-lived
   children: the PowerShell media script (Windows) and the audio child. Both are started from paths
   resolved from the module, never from input.
+- The notice stream (`GET /api/notify/stream`) is one at a time, with a heartbeat timer that exists
+  only while it is open, at most 20 lines waiting for a slow socket, and is ended when the server
+  closes.
 - The audio child runs only while one `GET /api/audio/stream` is open: one stream at a time, stopped
   within 2 s after the last one closes and when the server closes, restarted at most once every 30
   s, output validated line by line, and its stdin accepts no commands. Windows compiles the

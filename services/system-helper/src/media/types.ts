@@ -1,3 +1,5 @@
+import { cleanText } from '../../../../packages/schema/src/text.ts';
+
 /** The only commands the helper will ever send to a media player. */
 export const MEDIA_ACTIONS = ['play', 'pause', 'toggle', 'next', 'previous', 'restart'] as const;
 export type MediaAction = (typeof MEDIA_ACTIONS)[number];
@@ -41,36 +43,8 @@ export interface MediaBackend {
   dispose(): void;
 }
 
-export const MAX_TEXT = 200;
+export { cleanText };
 const MAX_SECONDS = 10_000_000;
-
-function isStripped(code: number): boolean {
-  return (
-    code <= 0x1f ||
-    (code >= 0x7f && code <= 0x9f) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
-}
-
-/** Control and bidirectional override characters removed, trimmed, capped at 200 characters. */
-export function cleanText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  // Work on a bounded prefix so a huge string costs nothing.
-  const head = value.slice(0, MAX_TEXT * 4);
-  let out = '';
-  for (let i = 0; i < head.length; i++) {
-    if (!isStripped(head.charCodeAt(i))) out += head[i];
-  }
-  out = out.trim().slice(0, MAX_TEXT);
-  // Do not end on half of a surrogate pair.
-  const last = out.charCodeAt(out.length - 1);
-  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
-  return out === '' ? null : out;
-}
 
 /**
  * A readable app name from a Windows app id. Takes the part after `!` (unless it is "App"),
