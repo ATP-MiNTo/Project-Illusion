@@ -33,15 +33,21 @@ None.
 
 ## Rules and invariants
 
-Storage errors never stop the app. A bad field falls back alone; an invalid `spin` becomes `cw`. A
-saved speed of 0 is valid; a speed that is not a multiple of 0.25 falls back to 1. A missing hue or
+Storage errors never stop the app. A bad field falls back alone; an invalid `spin` becomes `cw`, an invalid
+`backgroundDirection` becomes `forward`, and a non-boolean `cursorReactions` or `keyboardReactions`
+becomes true. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
+steps of 0.25, 4, 8) falls back to 1. The storage version stays 1, so an entry saved before 0.4.0
+loads with the new fields at their defaults. The Low quality hold changes only the effective speed,
+never the saved one. The panel page is runtime state and is never saved. A missing hue or
 strength falls back to the saved preset's values. Saving another setting never writes the
 reduced-motion stop over a saved speed. No writes in the frame loop. Subscribers fire only when the
 slice they select changed. An ESLint rule bans `localStorage` outside `persistence/`.
 
 ## Tests
 
-Planned: unit for defaults, bad values (including speeds and `spin`), speed 0 kept, reduced motion
+Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection` and the reaction switches), the speed
+set (4 and 8 valid, 3 invalid), speed 0 kept, an entry from 0.3.0 loading with new defaults, the Low
+hold leaving the saved speed alone, reduced motion
 not overwriting speeds, throwing storage. Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions

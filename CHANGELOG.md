@@ -6,6 +6,31 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- A second panel page, "Motion & effects", reached by a round chevron button in a page row under
+  the header. The page holds the object and background motion sliders, Rotation, the new Direction
+  button, Reactions switches and Performance with the CPU and memory figures. The chevron turns
+  half a turn and the pages swap with a short slide; with reduced motion the swap is instant.
+- A background Direction button, saved as `backgroundDirection`. Its wording suits each background
+  (for example Inward and Outward for the tunnel) and the warped grid has none. A change continues
+  from the current time and never jumps.
+- Cursor and Keyboard switches under Reactions, saved as `cursorReactions` and `keyboardReactions`.
+- Motion speeds of 4x and 8x. The slider now has 11 evenly spaced steps.
+- A Low quality hold: while quality is Low, speeds above 2x run at 2x, the 4x and 8x stops are greyed
+  and a note explains. The saved speed comes back when quality leaves Low.
+
+### Changed
+
+- Page 1 "Shapes & colour" now holds Object, Size, Colour and the Background picker. The auto-hide
+  switch and the footer stay at the bottom of both pages. The open page is kept while the panel is
+  closed and reopened, and resets to page 1 on reload.
+- Key effects never run faster than 2x, whatever the motion speed. The scintillating grid's gap
+  between flashes is now a fixed 0.7 s of real time.
+- A saved speed is now valid only if it is one of the 11 steps.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

@@ -1,6 +1,6 @@
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
-import type { BackgroundInstance } from '../backgrounds/types.ts';
+import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import type { InputSource } from '../input/input-source.ts';
 import { findObject } from '../objects/registry.ts';
 import { ShadowBaker } from '../objects/shadow.ts';
@@ -14,6 +14,7 @@ export class Stage {
   readonly shadow: ShadowBaker;
   readonly objectEnv: ObjectEnv;
   readonly frame: ObjectFrame = { spin: 1 };
+  private readonly backgroundFrame: BackgroundFrame = { dt: 0, dtReact: 0, dtReal: 0, sign: 1 };
   object: ObjectInstance | null = null;
   background: BackgroundInstance | null = null;
   objectId: ObjectId | null = null;
@@ -68,8 +69,20 @@ export class Stage {
     this.object?.update(dt, this.frame);
   }
 
-  updateBackground(dt: number, input: InputSource): void {
-    this.background?.update(dt, input);
+  /** `dt` is signed by direction, `dtReact` is capped at 2x, `dtReal` is unscaled, `sign` is the direction. */
+  updateBackground(
+    dt: number,
+    dtReact: number,
+    dtReal: number,
+    sign: number,
+    input: InputSource,
+  ): void {
+    const f = this.backgroundFrame;
+    f.dt = dt;
+    f.dtReact = dtReact;
+    f.dtReal = dtReal;
+    f.sign = sign;
+    this.background?.update(f, input);
   }
 
   place(placement: Placement): void {

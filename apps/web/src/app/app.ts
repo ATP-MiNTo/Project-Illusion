@@ -213,6 +213,24 @@ export function startApp(root: HTMLElement): void {
     (s) => s.spin,
     () => late.loop?.markDirty(),
   );
+  store.subscribe(
+    (s) => s.backgroundDirection,
+    () => late.loop?.markDirty(),
+  );
+  store.subscribe(
+    (s) => s.cursorReactions,
+    (on) => {
+      input.setCursorEnabled(on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.keyboardReactions,
+    (on) => {
+      input.setKeyboardEnabled(on);
+    },
+    { immediate: true },
+  );
 
   // Reduced motion: both layers start stopped for the session. Saved speeds stay as they are.
   const applyReduced = (): void => {

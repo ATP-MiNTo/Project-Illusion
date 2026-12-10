@@ -9,7 +9,20 @@ Eight moving illusion backgrounds that react to the cursor and to the keyboard.
 ## Data model
 
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
-Setting `backgroundSpeed`.
+Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
+(`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
+Direction button shows; an entry without it (the warped grid) has no direction:
+
+| Background | Forward | Reverse |
+| --- | --- | --- |
+| Hypnotic tunnel | Inward | Outward |
+| Warped grid | none | none |
+| Moire rings | Drift forward | Drift back |
+| Op-art waves | Roll forward | Roll back |
+| Cafe wall | Slide | Slide swapped |
+| Scintillating grid | Drift forward | Drift back |
+| Zollner lines | Travel | Travel swapped |
+| Fraser spiral | Turn | Turn swapped |
 
 Fraser spiral shape (lengths are fractions of the ring's radius unless said otherwise):
 
@@ -38,14 +51,14 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 
 ## Key flows
 
-Each frame: update from time (scaled by `backgroundSpeed`) and input, then draw behind the object.
+Each frame: update from time and input (see the clocks below), then draw behind the object.
 At speed 0 the background is frozen and ignores cursor and keys; presses sent meanwhile are dropped,
 not played when motion resumes.
 
 Key effects use one fixed array `uKey[8]` of `vec4` per background: x and y from 0 to 1 from the
-bottom-left (the key's place, where used), z the age in scaled seconds (-1 is free) and w a
+bottom-left (the key's place, where used), z the age in reaction seconds (-1 is free) and w a
 per-instance value (a ring, row or band number, a direction or a seed). Two more uniforms: `uLife`
-(the life of an instance) and `uPhase`. Ages advance in scaled time. Every pending press in a frame
+(the life of an instance) and `uPhase`. Ages advance in reaction time. Every pending press in a frame
 starts an instance while a slot is free. A press never resets or restarts a running instance. With
 all 8 busy the press is dropped. Shaders loop over the 8 slots and skip free ones at once.
 
@@ -54,6 +67,17 @@ running instances are summed (capped), multiplied by a rate and by the time step
 `uPhase`, which wraps at the pattern's repeat: one ring for the tunnel, one black and white pair of
 dashes (a tenth of a turn) for the Fraser spiral. The shader then adds `uPhase` and costs the same
 as idle.
+
+Three clocks, passed in one reused `BackgroundFrame` (`dt`, `dtReact`, `dtReal`, `sign`). The pattern clock
+`dt` is the real delta times `backgroundSpeed`, negative when the direction is `reverse`, and the
+background's time wraps into the loop period for negative values too
+(`((t % p) + p) % p`), so a direction change continues from the current time and never jumps. The
+reaction clock `dtReact` is the real delta times the lesser of the speed and 2, never negative: it
+ages key effects, drives the phase offset and the surge, and smooths the pointer, so key effects
+never run faster than 2x. `dtReal` is the real delta and times the flash gap. `sign` is 1 or -1 by
+direction: the phase offset steps by `sign` times its step (wrapped for negative values) and is added
+to the signed pattern time in the shaders, so the tunnel's speed burst and the Fraser spin kick follow
+the direction. Ages and the flash gap stay unsigned.
 
 Times below are at 1x. Time wraps at the loop period, so a long run keeps full precision:
 
@@ -94,10 +118,11 @@ None.
 Seamless loop. Moves with no input unless the speed is 0. Dimmed, except the Fraser spiral. Each
 takes a detail setting from the quality level (edge softness, and extra wobble or glow terms at
 higher detail). No flashing above three per second at 2x speed. Only the scintillating sparkle is a
-flash, so only it has a gap: starts are at least 0.7 s apart in scaled time (3 per second at 2x),
-and a press inside the gap is dropped. The other effects have no gap. Every effect is a soft ease,
+flash, so only it has a gap: starts are at least 0.7 s apart in real time at any speed (under
+3 per second), and a press inside the gap is dropped. The other effects have no gap. Every effect is a soft ease,
 with no hard on or off. The speed burst and the spin kick cap their extra speed (1.2 rings per
-second and 0.84 rad per second) so a pattern never cycles faster than 3 times per second at 2x.
+second and 0.84 rad per second) so a pattern never cycles faster than 3 times per second at 2x. Key effects are capped at 2x speed
+whatever the motion setting.
 
 Key effects stack and are capped at 8 per background. A press adds an instance and never resets
 running ones; a press with no free slot is dropped.
@@ -114,9 +139,11 @@ Everything the update touches is allocated once.
 
 Planned: Playwright switches every background and presses keys on each with no console or shader
 errors; loop period unit tests (including cafe wall and Fraser); unit tests that speed 0 freezes
-time and input; key effect unit tests on `ReactionStack`: a press during a running effect does not
+time and input; signed time wrap for negative values and no jump when the direction changes;
+direction labels per entry (none for the warped grid); key effect unit tests on `ReactionStack`: a press during a running effect does not
 reset it, all pending presses in a frame start (not one per frame), the cap holds at 8 and the 9th
-press is dropped with running ones untouched, the 0.7 s gap applies to the scintillating grid only,
+press is dropped with running ones untouched, the 0.7 s gap applies to the scintillating grid only and counts real time at 4x and 8x, reaction
+ageing is capped at 2x,
 speed 0 drops presses instead of replaying them, and the phase offset stays inside its wrap; manual
 flash and frame cost checks (frame time with 8 running effects against idle, on every background);
 owner approves the Fraser spiral and cafe wall by eye. Tests are not written yet (deferred by the
@@ -134,3 +161,7 @@ owner).
 - The scintillating grid, Zollner lines and warped grid are drafts for the owner's eye.
 - Key effect sizes, speeds and lives are first drafts for the owner's eye. The speed burst and spin
   kick are kept slow on purpose, to stay inside the flash rule at 2x.
+- Speeds of 4x and 8x move the idle pattern 4 to 8 times faster. The high-contrast backgrounds (the
+  scintillating grid, Zollner lines, the Fraser spiral, the moire rings and the cafe wall) need the
+  manual flash check at 4x and 8x, because the idle motion is not capped. Quality Low holds speeds
+  at 2x.

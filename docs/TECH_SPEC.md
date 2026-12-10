@@ -62,14 +62,17 @@ previews live without a storage write.
 | `object` | object id | `triangle` |
 | `background` | background id | `tunnel` |
 | `preset`, `hue`, `strength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
-| `objectSpeed`, `backgroundSpeed` | 0 to 2, step 0.25 | 1 |
+| `objectSpeed`, `backgroundSpeed` | one of 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8 (`SPEEDS`) | 1 |
 | `spin` | `cw`, `ccw` | `cw` |
+| `backgroundDirection` | `forward`, `reverse` | `forward` |
+| `cursorReactions`, `keyboardReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
 | `size` | 0.5 to 1.5 | 1 |
 | `quality` | `auto`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
 
-The level Auto picks is never saved.
+The level Auto picks is never saved. The panel page is runtime state and is never saved. The
+storage version stays 1: a field missing from an older entry falls back to its default alone.
 
 ## 6. Quality logic
 
@@ -110,6 +113,11 @@ Auto from system CPU:
 Render scale is separate from device pixel ratio, so a level change does not cause a resize every
 frame. At a given motion setting, real-time animation speed is the same at every level.
 
+Low holds motion speeds: while the level in use is Low, the effective speed of each layer is the
+lesser of the saved speed and 2. The saved value is untouched and applies again when the level
+leaves Low. The motion sliders show the effective speed, grey the 4x and 8x stops and cannot select
+them while Low holds, and show a note when the saved speed is above 2.
+
 ## 7. Objects and rendering
 
 - One `WebGLRenderer` for the whole app, orthographic camera.
@@ -130,7 +138,14 @@ frame. At a given motion setting, real-time animation speed is the same at every
 - Thumbnails render once through the same renderer and are cached as images. Only the hovered tile
   animates. Rebuild them when a colour drag ends.
 - The frame loop is time-based, clamps large deltas, and applies the frame cap. Each layer's time
-  advances by the delta times its own speed. A layer at speed 0 is frozen: it takes no time, cursor
+  advances by the delta times its own speed. The background's pattern clock is signed: it advances
+  by the delta times its speed times the direction (`backgroundDirection`, +1 or -1) and wraps into
+  its period for negative values too, so a direction change continues from the current time. Key
+  effects (ageing, phase offsets, surge) use a separate reaction clock of the delta times the lesser
+  of the speed and 2, never negative, so they never run faster than 2x. The scintillating grid's
+  flash gap is measured in real time. The frame passes these as three numbers (`dt`, `dtReact`,
+  `dtReal`) and a direction `sign` in one reused object. Phase-driven key effects (tunnel speed burst,
+  Fraser spin kick) step by `sign` and so follow the direction. A layer at speed 0 is frozen: it takes no time, cursor
   or key input, and key presses sent meanwhile are dropped, not played later.
 - With both speeds at 0, the picture is still redrawn when something visible changes (selection,
   colour, size, visibility, quality level, window size, panel position, restored graphics context).
@@ -172,15 +187,22 @@ use its events too, so unplugging applies at once.
 ## 10. Front end
 
 - Plain DOM and CSS. A small store with subscribe and selectors.
-- Registries list objects and backgrounds. Each implements `create`, `update(dt, input, theme)` and
-  `dispose`. Adding one changes no core or UI code.
+- Registries list objects and backgrounds. Each implements `create`, `update(frame, input)` and
+  `dispose`; an entry may carry direction labels. Adding one changes no core or UI code.
 - `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
-- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu). Icon buttons are real
+- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a fixed header and page row,
+  two pages and a shared bottom. A page swap hides the old page and shows the other, which plays a
+  short CSS slide (transform and opacity only). The chevron is one button that turns half a turn
+  with a CSS transition; with reduced motion the swap is instant and the button does not turn. Focus
+  stays on the chevron. The page is runtime state in the store. Icon buttons are real
   buttons with accessible names. The header logo needs no second graphics context.
-- Sliders are native range inputs; the quality and interval sliders have labelled stops and a dot
-  thumb.
+- Sliders are native range inputs; the quality, interval and motion sliders are index based with
+  labelled stops and a dot thumb.
+- `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
+  With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
+  pending ones are cleared. Backgrounds are unchanged.
 - Reduced motion: both layers run at an effective speed of 0 for the session, and their sliders show
   0. Moving a slider releases that layer, and its new value saves on release. Until then the saved
   speed is kept.
@@ -191,11 +213,14 @@ use its events too, so unplugging applies at once.
 
 ## 11. Testing
 
-- Unit: settings fallback (including `spin`), per-layer speed and freeze, spin angle continuity,
+- Unit: settings fallback (including `spin`, `backgroundDirection`, the reaction switches and the
+  speed set), the Low speed hold, signed background time with negative wrap, the reaction clock cap
+  and the real-time flash gap, input switches, per-layer speed and freeze, spin angle continuity,
   registries, quality logic, colour derivation, geometry, delta clamp, input normalisation, drag
   versus click, wake lock re-request, CPU calculation, and parsers for each OS command output using
   saved samples.
-- Playwright: start-up, menu and its order, motion sliders at 0, rotation button, object position
+- Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
+  background, reaction switches, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
   errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
   unreachable.

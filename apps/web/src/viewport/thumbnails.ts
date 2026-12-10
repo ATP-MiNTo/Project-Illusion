@@ -1,7 +1,7 @@
 import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
-import type { BackgroundInstance } from '../backgrounds/types.ts';
+import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
 import { findObject } from '../objects/registry.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
@@ -45,6 +45,7 @@ export class Thumbnails {
   private readonly image = new ImageData(this.pixels, THUMB_WIDTH, THUMB_HEIGHT);
   private readonly input = new NullInput();
   private readonly frame: ObjectFrame = { spin: 1 };
+  private readonly backgroundFrame: BackgroundFrame = { dt: 0, dtReact: 0, dtReal: 0, sign: 1 };
   private readonly cache = new Map<string, string>();
   private flatten: { source: HTMLCanvasElement; target: HTMLCanvasElement } | null = null;
   private preview: Preview | null = null;
@@ -183,7 +184,11 @@ export class Thumbnails {
     this.previewTime += dt;
     if (this.previewTime < PREVIEW_INTERVAL - 0.002) return true;
     p.object?.update(this.previewTime, this.frame);
-    p.background?.update(this.previewTime, this.input);
+    const bf = this.backgroundFrame;
+    bf.dt = this.previewTime;
+    bf.dtReact = this.previewTime;
+    bf.dtReal = this.previewTime;
+    p.background?.update(bf, this.input);
     this.previewTime = 0;
     this.draw();
     p.context.putImageData(this.image, 0, 0);

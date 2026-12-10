@@ -1,11 +1,12 @@
 import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
-import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEED_STEP } from '@pi/schema';
+import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEEDS } from '@pi/schema';
 import type { Settings } from '@pi/schema';
+import { findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import type { AppState, AppStore } from '../store/state.ts';
-import { effectiveBackgroundSpeed, effectiveObjectSpeed } from '../store/state.ts';
+import { LOW_SPEED_CAP, effectiveBackgroundSpeed, effectiveObjectSpeed } from '../store/state.ts';
 import type { Thumbnails } from '../viewport/thumbnails.ts';
 import { el, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
@@ -46,6 +47,16 @@ function speedText(v: number): string {
   return `${String(v)}x`;
 }
 
+const SPEED_LIST: readonly number[] = SPEEDS;
+const LOW_SPEED_INDEX = SPEED_LIST.indexOf(LOW_SPEED_CAP);
+/** Only the whole-number stops carry a label, so the eleven stops fit the width. */
+const SPEED_STOPS = SPEEDS.map((v) => (v === 0 || Number.isInteger(v) ? speedText(v) : ''));
+
+function speedIndex(v: number): number {
+  const i = SPEED_LIST.indexOf(v);
+  return i < 0 ? SPEED_LIST.indexOf(1) : i;
+}
+
 /** The logo: the endless triangle from the geometry package, drawn as inline SVG. */
 function createLogo(): SVGSVGElement {
   const shape = buildTriangle();
@@ -84,6 +95,97 @@ function iconButton(
 export function createPanel(ctx: PanelContext): PanelHandle {
   const { store } = ctx;
   const state = store.get();
+
+  function createSwitch(
+    id: string,
+    label: string,
+    key: 'autoHide' | 'cursorReactions' | 'keyboardReactions',
+  ): HTMLElement {
+    const input = el('input', {
+      class: 'switch-input',
+      attrs: { type: 'checkbox', role: 'switch', id },
+    });
+    input.checked = state[key];
+    input.addEventListener('change', () => {
+      ctx.commit({ [key]: input.checked });
+    });
+    store.subscribe(
+      (s) => s[key],
+      (v) => {
+        input.checked = v;
+      },
+    );
+    return el(
+      'label',
+      { class: 'switch-row', attrs: { for: id } },
+      el('span', { class: 'row-label', text: label }),
+      input,
+      el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+    );
+  }
+
+  function createMotion(
+    key: 'objectSpeed' | 'backgroundSpeed',
+    heldKey: 'objectHeld' | 'backgroundHeld',
+    effective: (s: Readonly<AppState>) => number,
+  ): HTMLElement {
+    const lowCap = (index: number): number =>
+      store.get().level === 'low' ? Math.min(index, LOW_SPEED_INDEX) : index;
+    const slider = createSlider({
+      label: 'Motion',
+      className: 'slider-stops',
+      min: 0,
+      max: SPEEDS.length - 1,
+      step: 1,
+      value: speedIndex(effective(state)),
+      stops: SPEED_STOPS,
+      format: (i) => speedText(SPEEDS[i] ?? 1),
+      onInput: (v) => {
+        const index = lowCap(v);
+        const speed = SPEEDS[index] ?? 1;
+        if (index !== v) {
+          // The stops above 2x cannot be picked while Low holds the speed.
+          slider.setValue(index);
+          if (speed === effective(store.get())) return;
+        }
+        ctx.preview({ [heldKey]: false, [key]: speed });
+      },
+      onChange: (v) => {
+        const index = lowCap(v);
+        const speed = SPEEDS[index] ?? 1;
+        if (index !== v) {
+          slider.setValue(index);
+          if (speed === effective(store.get())) return;
+        }
+        ctx.commit({ [key]: speed });
+      },
+    });
+    const note = el('p', {
+      class: 'note',
+      text: `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low`,
+      attrs: { role: 'status' },
+    });
+    note.hidden = true;
+    const root = el('div', { class: 'motion' }, slider.root, note);
+    store.subscribe(
+      (s) => `${String(effective(s))}|${s.level}|${String(s[key])}`,
+      () => {
+        const s = store.get();
+        const speed = effective(s);
+        const low = s.level === 'low';
+        slider.setValue(speedIndex(speed));
+        slider.setValueText(speedText(speed));
+        slider.stopLabels.forEach((stop, i) => {
+          const off = low && i > LOW_SPEED_INDEX;
+          stop.classList.toggle('is-disabled', off);
+          stop.title = off ? `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low` : '';
+        });
+        note.hidden = !(low && s[key] > LOW_SPEED_CAP);
+      },
+      { immediate: true },
+    );
+    return root;
+  }
 
   // 1. Header row: close, logo and name, fullscreen.
   const closeButton = iconButton('Close menu', 'close', 'close-btn');
@@ -196,21 +298,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     strength.root,
   );
 
-  // 7. Object motion.
-  const objectMotion = createSlider({
-    label: 'Motion',
-    min: 0,
-    max: 2,
-    step: SPEED_STEP,
-    value: effectiveObjectSpeed(state),
-    format: speedText,
-    onInput: (v) => {
-      ctx.preview({ objectHeld: false, objectSpeed: v });
-    },
-    onChange: (v) => {
-      ctx.commit({ objectSpeed: v });
-    },
-  });
+  // Motion sliders: eleven steps, with 4x and 8x held back while quality is Low.
+  const objectMotion = createMotion('objectSpeed', 'objectHeld', effectiveObjectSpeed);
+  const backgroundMotion = createMotion(
+    'backgroundSpeed',
+    'backgroundHeld',
+    effectiveBackgroundSpeed,
+  );
 
   // 8. Rotation button.
   const rotationText = el('span', { text: 'Clockwise' });
@@ -230,20 +324,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ctx.commit({ background: id });
   });
 
-  // 11. Background motion.
-  const backgroundMotion = createSlider({
-    label: 'Motion',
-    min: 0,
-    max: 2,
-    step: SPEED_STEP,
-    value: effectiveBackgroundSpeed(state),
-    format: speedText,
-    onInput: (v) => {
-      ctx.preview({ backgroundHeld: false, backgroundSpeed: v });
-    },
-    onChange: (v) => {
-      ctx.commit({ backgroundSpeed: v });
-    },
+  // Direction button. Its label comes from the active background.
+  const directionLabel = el('span', { class: 'wide-btn-label', text: 'Direction' });
+  const directionText = el('span');
+  const direction = el(
+    'button',
+    { class: 'wide-btn', attrs: { type: 'button' } },
+    icon('direction'),
+    directionLabel,
+    directionText,
+  );
+  direction.addEventListener('click', () => {
+    ctx.commit({
+      backgroundDirection: store.get().backgroundDirection === 'forward' ? 'reverse' : 'forward',
+    });
   });
 
   // 13. Performance: quality and update interval.
@@ -307,21 +401,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       memoryText,
     ),
   );
-  const autoHide = el('input', {
-    class: 'switch-input',
-    attrs: { type: 'checkbox', role: 'switch', id: 'auto-hide' },
-  });
-  autoHide.checked = state.autoHide;
-  autoHide.addEventListener('change', () => {
-    ctx.commit({ autoHide: autoHide.checked });
-  });
-  const autoHideRow = el(
-    'label',
-    { class: 'switch-row', attrs: { for: 'auto-hide' } },
-    el('span', { class: 'row-label', text: 'Auto-hide menu button' }),
-    autoHide,
-    el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
-  );
+  const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
+  const cursorRow = createSwitch('cursor-reactions', 'Cursor', 'cursorReactions');
+  const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
   const wakeText = el('span', { class: 'footer-wake', attrs: { role: 'status' } });
   const fullscreenNote = el('p', { class: 'note', attrs: { role: 'status' } });
   fullscreenNote.hidden = true;
@@ -332,11 +414,26 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el('span', { class: 'footer-version', text: `v${ctx.version}` }),
   );
 
-  const panel = el(
-    'aside',
-    { class: 'panel', attrs: { id: 'panel', 'aria-label': 'Menu', inert: '' } },
-    header,
-    el('hr', { class: 'separator' }),
+  // Page row: the page title and the button that swaps pages. Header and bottom stay fixed.
+  const pageTitle = el('h2', { class: 'page-title', attrs: { id: 'page-title' } });
+  const pageToggle = iconButton('Show motion and effects', 'chevron-right', 'page-toggle');
+  const pageBar = el('div', { class: 'page-bar' }, pageTitle, pageToggle);
+
+  const group = (title: string, headingId: string, ...children: Node[]): HTMLElement =>
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': headingId } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', { class: 'section-title', text: title, attrs: { id: headingId } }),
+      ),
+      ...children,
+    );
+
+  const shapesPage = el(
+    'div',
+    { class: 'page page-from-left', attrs: { id: 'page-shapes' } },
     el(
       'section',
       { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
@@ -344,43 +441,31 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       objectPicker.root,
       size.root,
       colour,
-      objectMotion.root,
-      rotation,
     ),
     el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'background-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h2', {
-          class: 'section-title',
-          text: 'Background',
-          attrs: { id: 'background-heading' },
-        }),
-      ),
-      backgroundPicker.root,
-      backgroundMotion.root,
-    ),
+    group('Background', 'background-heading', backgroundPicker.root),
+  );
+  const motionPage = el(
+    'div',
+    { class: 'page page-from-right', attrs: { id: 'page-motion' } },
+    group('Object', 'object-motion-heading', objectMotion, rotation),
     el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'performance-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h2', {
-          class: 'section-title',
-          text: 'Performance',
-          attrs: { id: 'performance-heading' },
-        }),
-      ),
-      quality.root,
-      qualityNote,
-      interval.root,
-    ),
-    el('div', { class: 'panel-bottom' }, figures, autoHideRow, fullscreenNote, footer),
+    group('Background', 'background-motion-heading', backgroundMotion, direction),
+    el('hr', { class: 'separator' }),
+    group('Reactions', 'reactions-heading', cursorRow, keyboardRow),
+    el('hr', { class: 'separator' }),
+    group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
+  );
+  motionPage.hidden = true;
+
+  const panel = el(
+    'aside',
+    { class: 'panel', attrs: { id: 'panel', 'aria-label': 'Menu', inert: '' } },
+    header,
+    el('hr', { class: 'separator' }),
+    pageBar,
+    el('div', { class: 'pages' }, shapesPage, motionPage),
+    el('div', { class: 'panel-bottom' }, autoHideRow, fullscreenNote, footer),
   );
 
   const burger = iconButton('Open menu', 'burger', 'burger');
@@ -397,6 +482,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   fullscreenButton.addEventListener('click', () => {
     ctx.toggleFullscreen();
   });
+  pageToggle.addEventListener('click', () => {
+    ctx.preview({ page: store.get().page === 'shapes' ? 'motion' : 'shapes' });
+  });
   visibilityButton.addEventListener('click', () => {
     ctx.commit({ hidden: !store.get().hidden });
   });
@@ -411,6 +499,22 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       burger.setAttribute('aria-expanded', String(open));
       if (open) objectPicker.layout();
     },
+  );
+  store.subscribe(
+    (s) => s.page,
+    (page, previous) => {
+      const onShapes = page === 'shapes';
+      const label = onShapes ? 'Show motion and effects' : 'Show shapes and colour';
+      pageTitle.textContent = onShapes ? 'Shapes & colour' : 'Motion & effects';
+      pageToggle.setAttribute('aria-label', label);
+      pageToggle.title = label;
+      pageToggle.classList.toggle('is-flipped', !onShapes);
+      shapesPage.hidden = !onShapes;
+      motionPage.hidden = onShapes;
+      // The picker measures its arrows, which needs the page to be visible.
+      if (onShapes && page !== previous) objectPicker.layout();
+    },
+    { immediate: true },
   );
   store.subscribe(
     (s) => s.object,
@@ -465,18 +569,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { immediate: true },
   );
   store.subscribe(
-    (s) => effectiveObjectSpeed(s),
-    (v) => {
-      objectMotion.setValue(v);
-      objectMotion.setValueText(speedText(v));
+    (s) => `${s.background}|${s.backgroundDirection}`,
+    () => {
+      const s = store.get();
+      const labels = findBackground(s.background).direction;
+      direction.disabled = !labels;
+      direction.title = labels ? 'Switch the direction' : 'This background has no direction';
+      directionText.textContent = labels ? labels[s.backgroundDirection] : '';
+      direction.setAttribute(
+        'aria-label',
+        labels ? `Direction: ${labels[s.backgroundDirection]}` : 'Direction',
+      );
+      direction.classList.toggle(
+        'is-ccw',
+        labels !== undefined && s.backgroundDirection === 'reverse',
+      );
     },
-  );
-  store.subscribe(
-    (s) => effectiveBackgroundSpeed(s),
-    (v) => {
-      backgroundMotion.setValue(v);
-      backgroundMotion.setValueText(speedText(v));
-    },
+    { immediate: true },
   );
   store.subscribe(
     (s) => s.spin,
@@ -537,12 +646,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.memory,
     (v) => {
       memoryText.textContent = v === null ? '--' : `${String(Math.round(v))}%`;
-    },
-  );
-  store.subscribe(
-    (s) => s.autoHide,
-    (v) => {
-      autoHide.checked = v;
     },
   );
   store.subscribe(

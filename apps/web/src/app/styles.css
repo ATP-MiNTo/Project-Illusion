@@ -698,3 +698,73 @@ button {
     animation: none;
   }
 }
+
+.page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.page-toggle {
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  transition:
+    background-color 0.15s,
+    transform var(--dur) var(--ease);
+}
+
+.page-toggle.is-flipped {
+  transform: rotate(180deg);
+}
+
+.page {
+  animation: page-in var(--dur) var(--ease);
+}
+
+.page[hidden] {
+  display: none;
+}
+
+.page-from-left {
+  --page-from: -28px;
+}
+
+.page-from-right {
+  --page-from: 28px;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--page-from));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.section .figures {
+  margin-top: 10px;
+}
+
+.reduce-motion .page,
+.reduce-motion .page-toggle {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .page-toggle {
+    animation: none;
+    transition: none;
+  }
+}

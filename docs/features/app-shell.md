@@ -9,15 +9,17 @@ open panel, plus launch scripts.
 
 ## Data model
 
-`autoHide`, `objectSpeed`, `backgroundSpeed`, `spin`, `size`, `hidden` from settings. Whether the
-panel is open, and the reduced-motion holds on each layer, are runtime state in
+`autoHide`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
+`keyboardReactions`, `size`, `hidden` from settings. Whether the panel is open, which page it shows
+(`page`: `shapes` or `motion`, not saved, `shapes` on every load), and the reduced-motion holds on
+each layer, are runtime state in
 [state.ts](../../apps/web/src/store/state.ts).
 
 ## Code map
 
 - [app.ts](../../apps/web/src/app/app.ts): wires store, renderer, loop, panel and services; Esc and
   outside click; theme variables; reduced-motion query.
-- [panel.ts](../../apps/web/src/app/panel.ts): the burger button and the panel, in PRD order.
+- [panel.ts](../../apps/web/src/app/panel.ts): the burger button and the two-page panel, in PRD order.
 - [sliders.ts](../../apps/web/src/app/sliders.ts), [dom.ts](../../apps/web/src/app/dom.ts): native
   range sliders with stops, DOM and icon helpers. No `innerHTML`.
 - [layout.ts](../../apps/web/src/app/layout.ts): where the object goes, closed and open.
@@ -38,12 +40,22 @@ panel is open, and the reduced-motion holds on each layer, are runtime state in
    object moves back to the window centre. The closed panel is `inert`, so its controls cannot take
    focus.
 4. The eye button on the "Object" row hides the object (eye with a slash) or reveals it (plain eye).
-5. A motion slider sets that layer's speed; 0 freezes it.
-6. The Rotation button switches `spin` and shows the direction.
-7. The fullscreen button in the header enters or leaves fullscreen.
-8. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
+5. The chevron button in the page row swaps the page. The old page gets `hidden`, the other page is
+   shown and plays a short CSS slide in (transform and opacity only), and the same button turns half
+   a turn (CSS transition, `--dur` and `--ease`) with its name changing between "Show motion and
+   effects" and "Show shapes and colour". Focus stays on the button. The page is kept when the
+   panel closes and reopens, and the object picker is laid out again when page 1 becomes visible.
+6. Page 2 motion sliders have 11 index-based steps (0 to 8x). A motion slider sets that layer's
+   speed; 0 freezes it. While quality is Low, the 4x and 8x stops are greyed and cannot be chosen,
+   the slider shows the held 2x and a note appears when the saved speed is above 2x.
+7. The Rotation button switches `spin` and shows the direction. The Direction button switches
+   `backgroundDirection`; its text comes from the active background (see
+   [backgrounds.md](backgrounds.md)) and it is disabled for the warped grid. The Cursor and Keyboard
+   switches save `cursorReactions` and `keyboardReactions`.
+8. The fullscreen button in the header enters or leaves fullscreen.
+9. With auto-hide on, 3 s without movement fades the burger button; movement or focus restores it.
    One timer, re-armed from the last activity time, not one per event.
-9. `scripts/start.*` check Node 22 and pnpm, install and build only when a hash of the sources
+10. `scripts/start.*` check Node 22 and pnpm, install and build only when a hash of the sources
    changed (kept in `.start-cache`), serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
    (Node runs `npm_execpath`); only without it on Windows is `pnpm.cmd` used, with fixed arguments.
@@ -54,19 +66,23 @@ None.
 
 ## Rules and invariants
 
-The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). Closed panel controls
-are not focusable. The panel scrolls when the window is short. The Rotation button is disabled for
+The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header, page row and
+bottom (auto-hide and footer) are shared by both pages. Closed panel controls are not focusable.
+The page is runtime state and is not saved. The panel scrolls when the window is short. The Rotation button is disabled for
 objects that do not spin. The interval label and slider show only when quality is Auto; the saved
 interval still applies in manual modes. The background stays full window when the object moves. Icon
-buttons have accessible names. With reduce motion on, skip the panel transition, move the object
-without one, keep the logo still, and start both layers stopped as in [TECH_SPEC section
+buttons have accessible names. With reduce motion on, skip the panel transition, swap pages instantly without
+turning the chevron, move the object without a transition, keep the logo still, and start both layers stopped as in [TECH_SPEC section
 10](../TECH_SPEC.md#10-front-end). The object is placed from CSS pixels; `size` changes move it
 without a transition.
 
 ## Tests
 
-Planned: Playwright for open, close by each route, control order, keyboard use, show and hide,
-motion sliders, rotation button enabled and disabled, object position open and closed, reduced
+Planned: Playwright for open, close by each route, control order on both pages, page swap (title,
+chevron name, focus kept, page kept across close and reopen, reset on reload, instant with reduced
+motion), keyboard use, show and hide, motion sliders including 4x and 8x and the Low hold (greyed
+stops, note, saved speed kept), rotation button enabled and disabled, direction button labels per
+background and disabled on the warped grid, reaction switches, object position open and closed, reduced
 motion, auto-hide. Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions

@@ -34,6 +34,12 @@ export type Interval = (typeof INTERVALS)[number];
 export const SPIN_IDS = ['cw', 'ccw'] as const;
 export type Spin = (typeof SPIN_IDS)[number];
 
+export const DIRECTION_IDS = ['forward', 'reverse'] as const;
+export type BackgroundDirection = (typeof DIRECTION_IDS)[number];
+
+/** The motion speeds the sliders offer, as multiples of the base speed. */
+export const SPEEDS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8] as const;
+
 export interface Settings {
   object: ObjectId;
   background: BackgroundId;
@@ -43,6 +49,9 @@ export interface Settings {
   objectSpeed: number;
   backgroundSpeed: number;
   spin: Spin;
+  backgroundDirection: BackgroundDirection;
+  cursorReactions: boolean;
+  keyboardReactions: boolean;
   hidden: boolean;
   autoHide: boolean;
   size: number;
@@ -50,7 +59,6 @@ export interface Settings {
   interval: Interval;
 }
 
-export const SPEED_STEP = 0.25;
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 1.5;
 export const SIZE_STEP = 0.05;
@@ -64,6 +72,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   objectSpeed: 1,
   backgroundSpeed: 1,
   spin: 'cw',
+  backgroundDirection: 'forward',
+  cursorReactions: true,
+  keyboardReactions: true,
   hidden: false,
   autoHide: false,
   size: 1,
@@ -71,11 +82,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   interval: 15,
 };
 
-const speedSchema = z
-  .number()
-  .min(0)
-  .max(2)
-  .refine((v) => Math.abs(v / SPEED_STEP - Math.round(v / SPEED_STEP)) < 1e-9);
+const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
 
 const fieldSchemas = {
   object: z.enum(OBJECT_IDS),
@@ -86,6 +93,9 @@ const fieldSchemas = {
   objectSpeed: speedSchema,
   backgroundSpeed: speedSchema,
   spin: z.enum(SPIN_IDS),
+  backgroundDirection: z.enum(DIRECTION_IDS),
+  cursorReactions: z.boolean(),
+  keyboardReactions: z.boolean(),
   hidden: z.boolean(),
   autoHide: z.boolean(),
   size: z.number().min(SIZE_MIN).max(SIZE_MAX),
@@ -120,6 +130,9 @@ export function parseSettings(raw: unknown): Settings {
     objectSpeed: field(source, 'objectSpeed', d.objectSpeed),
     backgroundSpeed: field(source, 'backgroundSpeed', d.backgroundSpeed),
     spin: field(source, 'spin', d.spin),
+    backgroundDirection: field(source, 'backgroundDirection', d.backgroundDirection),
+    cursorReactions: field(source, 'cursorReactions', d.cursorReactions),
+    keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),
     hidden: field(source, 'hidden', d.hidden),
     autoHide: field(source, 'autoHide', d.autoHide),
     size: field(source, 'size', d.size),

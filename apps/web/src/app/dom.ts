@@ -41,6 +41,7 @@ export type IconName =
   | 'eye'
   | 'eye-off'
   | 'rotate'
+  | 'direction'
   | 'chevron-left'
   | 'chevron-right';
 
@@ -66,6 +67,7 @@ const ICON_PATHS: Readonly<Record<IconName, readonly string[]>> = {
     'M4 4l16 16',
   ],
   rotate: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
+  direction: ['M4 8h15', 'M15 4l4 4-4 4', 'M20 16H5', 'M9 12l-4 4 4 4'],
   'chevron-left': ['M15 6l-6 6 6 6'],
   'chevron-right': ['M9 6l6 6-6 6'],
 };

@@ -3,7 +3,7 @@ import type { IUniform } from 'three';
 import type { InputSource } from '../input/input-source.ts';
 import { MAX_INSTANCES, ReactionStack } from './reactions.ts';
 import type { ReactionSpec } from './reactions.ts';
-import type { BackgroundEnv, BackgroundInstance } from './types.ts';
+import type { BackgroundEnv, BackgroundFrame, BackgroundInstance } from './types.ts';
 
 const VERTEX = /* glsl */ `
 void main() {
@@ -19,7 +19,7 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform vec2 uPointer;
 uniform float uPresence;
-// Key effects: x, y, age in scaled seconds (-1 is free), w a per-instance value.
+// Key effects: x, y, age in reaction seconds (-1 is free), w a per-instance value.
 uniform vec4 uKey[${MAX_INSTANCES}];
 uniform float uLife;
 // A phase offset the CPU drives for the effects that speed a pattern up.
@@ -40,6 +40,11 @@ export interface ShaderBackgroundOptions {
   readonly period: number;
   /** What a key press does. */
   readonly reaction: ReactionSpec;
+}
+
+/** `t` into 0 to `period`, also for negative values. */
+function wrap(t: number, period: number): number {
+  return ((t % period) + period) % period;
 }
 
 /** Draws one fragment shader over the whole window. All state is preallocated. */
@@ -103,14 +108,17 @@ export class ShaderBackground implements BackgroundInstance {
   }
 
   setTime(seconds: number): void {
-    this.time = seconds % this.period;
+    this.time = wrap(seconds, this.period);
     this.uTime.value = this.time;
   }
 
-  update(dt: number, input: InputSource): void {
-    this.time = (this.time + dt) % this.period;
+  update(frame: Readonly<BackgroundFrame>, input: InputSource): void {
+    // The pattern clock is signed, so a reversed direction runs it backwards without a jump.
+    this.time = wrap(this.time + frame.dt, this.period);
     this.uTime.value = this.time;
 
+    // Smoothing and key effects use the capped, never negative clock.
+    const dt = frame.dtReact;
     const follow = 1 - Math.exp(-dt * 5);
     const target = this.uPointer.value;
     target.x += (input.x - target.x) * follow;
@@ -118,7 +126,7 @@ export class ShaderBackground implements BackgroundInstance {
     const presence = input.present ? 1 : 0;
     this.uPresence.value += (presence - this.uPresence.value) * (1 - Math.exp(-dt * 3));
 
-    this.reactions.update(dt, this.time, input);
+    this.reactions.update(frame, this.time, input);
     this.uPhase.value = this.reactions.phase;
   }
 

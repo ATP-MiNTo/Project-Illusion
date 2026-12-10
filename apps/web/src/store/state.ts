@@ -2,11 +2,15 @@ import type { Level, Power } from '@pi/quality';
 import type { Settings } from '@pi/schema';
 import { Store } from './store.ts';
 
+/** The two panel pages. Runtime only; the panel always starts on the first. */
+export type PanelPage = 'shapes' | 'motion';
+
 export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 
 /** Settings plus runtime state. Only the settings part is ever saved. */
 export interface AppState extends Settings {
   panelOpen: boolean;
+  page: PanelPage;
   /** Reduced motion stops a layer for the session without touching its saved speed. */
   reducedMotion: boolean;
   objectHeld: boolean;
@@ -29,6 +33,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
   return new Store<AppState>({
     ...settings,
     panelOpen: false,
+    page: 'shapes',
     reducedMotion,
     objectHeld: reducedMotion,
     backgroundHeld: reducedMotion,
@@ -55,6 +60,9 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     objectSpeed: s.objectSpeed,
     backgroundSpeed: s.backgroundSpeed,
     spin: s.spin,
+    backgroundDirection: s.backgroundDirection,
+    cursorReactions: s.cursorReactions,
+    keyboardReactions: s.keyboardReactions,
     hidden: s.hidden,
     autoHide: s.autoHide,
     size: s.size,
@@ -63,11 +71,19 @@ export function pickSettings(s: Readonly<AppState>): Settings {
   };
 }
 
-/** The speed the frame loop uses: 0 while reduced motion holds the layer. */
+/** Fastest speed kept while quality is Low. Saved speeds above it come back with the level. */
+export const LOW_SPEED_CAP = 2;
+
+/** The speed the frame loop uses: 0 while reduced motion holds the layer, capped while Low. */
+function effectiveSpeed(saved: number, held: boolean, level: Level): number {
+  if (held) return 0;
+  return level === 'low' ? Math.min(saved, LOW_SPEED_CAP) : saved;
+}
+
 export function effectiveObjectSpeed(s: Readonly<AppState>): number {
-  return s.objectHeld ? 0 : s.objectSpeed;
+  return effectiveSpeed(s.objectSpeed, s.objectHeld, s.level);
 }
 
 export function effectiveBackgroundSpeed(s: Readonly<AppState>): number {
-  return s.backgroundHeld ? 0 : s.backgroundSpeed;
+  return effectiveSpeed(s.backgroundSpeed, s.backgroundHeld, s.level);
 }

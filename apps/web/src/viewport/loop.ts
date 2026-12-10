@@ -8,6 +8,9 @@ import type { Viewport } from './viewport.ts';
 /** Largest time step one frame may take, so a stall does not make a jump. */
 export const MAX_DT_MS = 100;
 
+/** Key effects run no faster than this multiple of real time, whatever the speed. */
+export const REACTION_SPEED_CAP = 2;
+
 export interface LoopHooks {
   /** A rendered frame, with the time since the previous rendered frame. Not sent while idle. */
   onFrameSample(dtMs: number, nowMs: number): void;
@@ -17,7 +20,7 @@ export interface LoopHooks {
 
 /**
  * The one frame loop. Time based, with a clamped delta and a frame cap. Each layer's time advances
- * by the delta times its own speed; a layer at 0 is frozen and takes no input, and key presses
+ * by the delta times its own speed (the background's also by its direction); a layer at 0 is frozen and takes no input, and key presses
  * that nobody read are dropped. With both speeds at 0 the picture is redrawn only when something
  * visible changed.
  */
@@ -105,7 +108,17 @@ export class FrameLoop {
     if (objectSpeed > 0 && !s.hidden) {
       this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1);
     }
-    if (backgroundSpeed > 0) this.stage.updateBackground(dt * backgroundSpeed, this.input);
+    if (backgroundSpeed > 0) {
+      // The pattern clock follows the speed and the direction. Key effects age at no more than 2x,
+      // and the flash gap counts real time.
+      this.stage.updateBackground(
+        dt * backgroundSpeed * (s.backgroundDirection === 'forward' ? 1 : -1),
+        dt * Math.min(backgroundSpeed, REACTION_SPEED_CAP),
+        dt,
+        s.backgroundDirection === 'forward' ? 1 : -1,
+        this.input,
+      );
+    }
     // Presses are for this frame only. A background at speed 0 was not updated, so they are
     // dropped.
     this.input.clearKeys();

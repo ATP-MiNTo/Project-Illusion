@@ -1,6 +1,6 @@
 /**
  * Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts,
- * which declares the key effect uniforms: `uKey[8]` (x, y, age in scaled seconds with -1 for a free
+ * which declares the key effect uniforms: `uKey[8]` (x, y, age in reaction seconds with -1 for a free
  * slot, and a per-instance value in w), `uLife` and `uPhase`. A shader skips free slots at once.
  */
 
@@ -12,7 +12,7 @@ export const CAFE_TILE = 52;
 export const ZOLLNER_ANGLE = 0.5236;
 export const ZOLLNER_SPACING = 88;
 /**
- * Op-art waves: how fast a crest rolls in pixels per scaled second, how far off screen it starts,
+ * Op-art waves: how fast a crest rolls in pixels per reaction second, how far off screen it starts,
  * and how wide it is.
  */
 export const WAVES_CREST_SPEED = 520;

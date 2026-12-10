@@ -36,28 +36,46 @@ terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often ha
 Full-screen background, one object centred, burger button top left. The button expands with a
 transition into a larger panel. The product name is "Project Illusion".
 
-Panel contents, in exactly this order:
+The panel has two pages. A fixed header and a shared bottom stay in place; the middle swaps.
+
+Fixed header and page row, in this order:
 
 1. Header row: close button "X" on the left; logo (a small endless triangle, spinning slowly) and
    "Project Illusion"; fullscreen icon button (four rounded corner brackets) on the right
 2. Separator line
-3. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
+3. Page row: the page title on the left and a round chevron button on the right. On the first page
+   the title is "Shapes & colour" and the chevron points right ("Show motion and effects"). On the
+   second page the title is "Motion & effects" and the same button turns half a turn to point left
+   ("Show shapes and colour"). A click swaps the page with a short horizontal slide. With the system
+   "reduce motion" setting on, the swap is instant and the button does not turn.
+
+Page 1, "Shapes & colour":
+
+1. "Object" heading, with the show or hide icon button on the same row: an eye with a slash hides
    the object; while it is hidden a plain eye reveals it
-4. Object picker (one scrolling row)
-5. Size slider (50% to 150%)
-6. Colour: 4 presets, hue slider, strength slider. It sits in the Object section but applies to the
+2. Object picker (one scrolling row)
+3. Size slider (50% to 150%)
+4. Colour: 4 presets, hue slider, strength slider. It sits in the Object section but applies to the
    whole app
-7. Motion slider for the object
-8. Rotation button: one button that switches between clockwise and counter-clockwise on each click
-9. Separator line
-10. "Background" heading and background picker (8, in two lines)
-11. Motion slider for the background
-12. Separator line
-13. "Performance": "Quality" label with the current quality beside it, then the quality slider;
-    "Update interval" label with the current interval beside it, then the interval slider (both
-    interval lines only when quality is Auto; the saved interval still applies in manual modes)
-14. Bottom of the panel: CPU and memory figures, auto-hide menu button toggle (default off), and a
-    footer with wake lock status and app version
+5. Separator line
+6. "Background" heading and background picker (8, in two lines)
+
+Page 2, "Motion & effects", in four groups:
+
+1. "Object": motion slider and the Rotation button, which switches between clockwise and
+   counter-clockwise on each click
+2. "Background": motion slider and the Direction button (section 5.3)
+3. "Reactions": switches for Cursor and Keyboard, both on by default
+4. "Performance": "Quality" label with the current quality beside it, then the quality slider;
+   "Update interval" label with the current interval beside it, then the interval slider (both
+   interval lines only when quality is Auto; the saved interval still applies in manual modes);
+   CPU and memory figures
+
+Shared bottom of the panel on both pages: auto-hide menu button toggle (default off), and a footer
+with wake lock status and app version.
+
+The current page is not saved. It survives closing and reopening the panel and returns to page 1 on
+reload.
 
 Until a feature's milestone (section 8), its row shows as a disabled placeholder: the object picker
 (M3), the background picker (M4), size, colour, motion sliders, rotation, hide and auto-hide (M5),
@@ -70,8 +88,19 @@ While the panel is open, the object moves to the centre of the part of the windo
 does not cover, with a transition matching the panel's, and fits inside that area. It returns to
 the window centre when the panel closes. The background stays full window.
 
-Motion sliders: the object and the background each have their own speed, 0 to 2x in steps of 0.25,
-default 1x. Fully left (0) stops that layer completely, including its cursor and key reactions.
+Motion sliders: the object and the background each have their own speed. The steps are 0, 0.25,
+0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4 and 8x, evenly spaced on the slider, default 1x. Fully left (0)
+stops that layer completely, including its cursor and key reactions.
+
+Key effects never run faster than 2x. At 4x and 8x the idle pattern speeds up and the key effects
+stay at their 2x pace.
+
+While quality is Low, speeds above 2x are held at 2x. The saved speed is not changed and returns
+when quality leaves Low. The 4x and 8x stops are greyed and cannot be chosen, and a note under the
+slider says "Held at 2x while quality is Low" while the saved speed is above 2x.
+
+Reactions switches: Cursor off means the backgrounds see no pointer, so cursor effects ease out as
+when the pointer leaves. Keyboard off means key presses are not read.
 
 ### 5.2 Objects
 
@@ -90,7 +119,7 @@ Seven objects in picker order. All have thickness, shading and shadow, never fla
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
 counter-clockwise. A change of direction continues from the current angle, so the shape never
 jumps. The Rotation button is disabled for the other objects, and the chosen direction is kept.
-Direction does not affect backgrounds.
+Rotation affects objects only; backgrounds have their own Direction button (section 5.3).
 
 The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
 attaches it to the build session. It is not stored in the repo because it carries a stock image
@@ -112,6 +141,21 @@ slider is at 0.
 | Scintillating grid | Grid drifts | Brightens nearby intersections | Sparkle burst: a small cluster of intersections glows softly |
 | Zollner lines | Hatching travels | Changes hatch angle nearby | Hatch flip: one band's hatching eases to the other direction and back |
 | Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Spin kick: neighbouring rings turn faster for a moment, then ease back |
+
+Direction: one saved value, forward or reverse, shared by all backgrounds. The Direction button
+shows the current direction in words that fit the active background, and a click switches it. A
+change never jumps: the pattern carries on from where it is, the other way.
+
+| Background | Forward | Reverse |
+|---|---|---|
+| Hypnotic tunnel | Inward | Outward |
+| Warped grid | No direction: button disabled | |
+| Moire rings | Drift forward | Drift back |
+| Op-art waves | Roll forward | Roll back |
+| Cafe wall | Slide | Slide swapped |
+| Scintillating grid | Drift forward | Drift back |
+| Zollner lines | Travel | Travel swapped |
+| Fraser spiral | Turn | Turn swapped |
 
 Key effects stack: a new press adds an instance and never resets or restarts a running one, and at
 most 8 run at once per background. A press while all 8 are busy is dropped.
@@ -159,8 +203,9 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 
 - The screen stays awake while the page is visible.
 - Fullscreen from the icon button in the panel header.
-- Keyboard reactions need window focus; cursor reactions need the pointer over the page. Input must
-  be designed so more sources can be added.
+- Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
+  be switched off in the panel (page 2, Reactions). Input must be designed so more sources can be
+  added.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
 - The screen also stays awake while both motion sliders are at 0.
@@ -188,7 +233,9 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 ### 6.4 Accessibility and safety
 
 - The menu works by keyboard.
-- Nothing flashes more than three times per second, including at 2x speed.
+- Nothing flashes more than three times per second, including at 2x speed. The one flashing key
+  effect keeps a fixed gap in real time between starts, so the rule holds at every speed. The idle
+  motion of the high-contrast backgrounds at 4x and 8x needs the manual flash check.
 
 ## 7. Risks and Open Items
 

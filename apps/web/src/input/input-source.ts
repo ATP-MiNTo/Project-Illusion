@@ -44,6 +44,8 @@ export class DomInputSource implements InputSource {
   x = 0.5;
   y = 0.5;
   present = false;
+  private cursorOn = true;
+  private keyboardOn = true;
   private count = 0;
   private readonly keys = new Float32Array(MAX_PENDING_KEYS * 2);
 
@@ -63,7 +65,20 @@ export class DomInputSource implements InputSource {
     this.count = 0;
   }
 
+  /** Off: the cursor is never present, so cursor effects ease out as if it had left. */
+  setCursorEnabled(on: boolean): void {
+    this.cursorOn = on;
+    if (!on) this.present = false;
+  }
+
+  /** Off: presses are not queued, and the ones waiting are dropped. */
+  setKeyboardEnabled(on: boolean): void {
+    this.keyboardOn = on;
+    if (!on) this.count = 0;
+  }
+
   private readonly onMove = (e: PointerEvent): void => {
+    if (!this.cursorOn) return;
     this.x = Math.min(1, Math.max(0, e.clientX / Math.max(1, window.innerWidth)));
     this.y = Math.min(1, Math.max(0, e.clientY / Math.max(1, window.innerHeight)));
     this.present = true;
@@ -80,7 +95,8 @@ export class DomInputSource implements InputSource {
   };
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || MENU_KEYS.has(e.key)) return;
+    if (!this.keyboardOn || e.repeat || e.ctrlKey || e.metaKey || e.altKey || MENU_KEYS.has(e.key))
+      return;
     const target = e.target;
     if (target instanceof Element && target.closest('[data-menu]')) return;
     if (this.count >= MAX_PENDING_KEYS) return;

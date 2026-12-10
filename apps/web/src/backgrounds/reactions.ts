@@ -1,5 +1,6 @@
 import { Vector4 } from 'three';
 import type { InputSource } from '../input/input-source.ts';
+import type { BackgroundFrame } from './types.ts';
 
 /** Most key effects one background runs at once. A press while all are busy is dropped. */
 export const MAX_INSTANCES = 8;
@@ -20,16 +21,16 @@ export interface ReactionContext {
 export interface PhaseSpec {
   /** The offset wraps here, the pattern's repeat, so it never grows and never visibly snaps. */
   readonly wrap: number;
-  /** Offset units per scaled second at envelope 1. */
+  /** Offset units per reaction second at envelope 1. */
   readonly rate: number;
   /** Cap on the summed envelopes, so many presses cannot rush faster than this. */
   readonly limit: number;
 }
 
 export interface ReactionSpec {
-  /** Scaled seconds an instance lives. A function gets the window size in CSS pixels. */
+  /** Reaction seconds an instance lives (real seconds up to 2x speed). A function gets the window size in CSS pixels. */
   readonly life: number | ((cssWidth: number, cssHeight: number) => number);
-  /** Scaled seconds between two starts. Only for effects that flash. Presses inside it are dropped. */
+  /** Real seconds between two starts, at any speed. Only for effects that flash. Presses inside it are dropped. */
   readonly gap?: number;
   /** Fills x, y and w of a new instance. z, the age, is set by the stack. */
   readonly place?: (slot: Vector4, ctx: ReactionContext) => void;
@@ -43,11 +44,11 @@ function surge(t: number): number {
 }
 
 /**
- * The running key effects of one background: a fixed array of instances, aged in scaled time.
+ * The running key effects of one background: a fixed array of instances, aged in reaction time, which stops growing faster at 2x.
  * A press adds an instance and never touches running ones. All memory is allocated once.
  */
 export class ReactionStack {
-  /** x, y, age in scaled seconds (-1 is free), w a per-instance value. The shader's `uKey`. */
+  /** x, y, age in reaction seconds (-1 is free), w a per-instance value. The shader's `uKey`. */
   readonly slots: Vector4[] = [];
   /** Phase offset in 0 to `phase.wrap`. Stays 0 without a `phase` spec. */
   phase = 0;
@@ -68,8 +69,12 @@ export class ReactionStack {
     this.life = typeof life === 'function' ? life(cssWidth, cssHeight) : life;
   }
 
-  /** Ages running instances, then starts one for every pending press while a slot is free. */
-  update(dt: number, time: number, input: InputSource): void {
+  /**
+   * Ages running instances by `frame.dtReact`, then starts one for every pending press while a
+   * slot is free. The flash gap runs on `frame.dtReal`.
+   */
+  update(frame: Readonly<BackgroundFrame>, time: number, input: InputSource): void {
+    const dt = frame.dtReact;
     const slots = this.slots;
     const life = this.life;
     let envelope = 0;
@@ -84,11 +89,11 @@ export class ReactionStack {
     const phase = this.spec.phase;
     if (phase) {
       const step = Math.min(envelope, phase.limit) * phase.rate * dt;
-      this.phase = (this.phase + step) % phase.wrap;
+      this.phase = (((this.phase + step * frame.sign) % phase.wrap) + phase.wrap) % phase.wrap;
     }
 
     const gap = this.spec.gap ?? 0;
-    this.sinceStart = Math.min(this.sinceStart + dt, gap);
+    this.sinceStart = Math.min(this.sinceStart + frame.dtReal, gap);
     const ctx = this.ctx;
     ctx.time = time;
     for (let k = 0; k < input.keyCount; k += 1) {
