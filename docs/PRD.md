@@ -180,7 +180,7 @@ slider is at 0.
 | Warped grid | Slow wobble | Bulges the grid | Ripple at the key's place on the keyboard |
 | Moire rings | Second ring set drifts | Offsets the second set | One ring of the second set shrinks inward, then expands back |
 | Op-art waves | Waves roll | Bends the waves | Travelling crest: one stronger crest rolls across |
-| Cafe wall | Neighbouring rows slide opposite ways | Shifts row offset nearby | Row nudge: one random row slides half a tile and eases back |
+| Cafe wall | Neighbouring rows slide opposite ways | Shifts row offset nearby | Row nudge: one random row slides three quarters of a tile and eases back |
 | Scintillating grid | Grid drifts | Brightens nearby intersections | Sparkle burst: a small cluster of intersections glows softly |
 | Zollner lines | Hatching travels | Changes hatch angle nearby | Hatch flip: one band's hatching eases to the other direction and back |
 | Fraser spiral | Neighbouring rings turn opposite ways | Moves the centre | Spin kick: neighbouring rings turn faster for a moment, then ease back |
@@ -214,14 +214,14 @@ numbers (loudness, bass, treble), never the sound itself.
 
 | Background | Sound level | Sound frequency |
 |---|---|---|
-| Hypnotic tunnel | Rings move faster, up to 1.75x | Bass beat starts the speed burst |
-| Warped grid | Wobble grows by up to 80% | Bass beat ripples from the centre |
-| Moire rings | Second set drifts faster, up to 1.75x | Bass beat shrinks one ring |
-| Op-art waves | Waves grow taller by up to 60% | Bass beat sends a crest |
-| Cafe wall | Rows slide faster, up to 1.75x | Bass beat slides one row |
+| Hypnotic tunnel | Rings move faster, up to 2.125x | Bass beat starts the speed burst |
+| Warped grid | Wobble grows by up to 120% | Bass beat ripples from the centre |
+| Moire rings | Second set drifts faster, up to 2.125x | Bass beat shrinks one ring |
+| Op-art waves | Waves grow taller by up to 90% | Bass beat sends a crest |
+| Cafe wall | Rows slide faster, up to 2.125x | Bass beat slides one row |
 | Scintillating grid | Discs brighten slowly | Treble peak starts a sparkle burst |
-| Zollner lines | Hatching travels faster, up to 1.75x | Bass beat flips one band |
-| Fraser spiral | Rings turn faster, up to 1.75x | Bass beat gives the spin kick |
+| Zollner lines | Hatching travels faster, up to 2.125x | Bass beat flips one band |
+| Fraser spiral | Rings turn faster, up to 2.125x | Bass beat gives the spin kick |
 
 A background whose motion slider is 0 is frozen and ignores sound, like key presses. Sound pauses
 at Low quality and while the tab is hidden. Details: [sound](features/sound.md).
@@ -278,8 +278,8 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
   grey theme is lifted to a mild colour so the rainbow still shows.
 - Sound pulse and Sound hue (object and background, default off; they need the helper's audio and
   are disabled with the reason without it). Sound pulse makes the layer's strength follow the
-  loudness of the sound the computer plays (45% at silence, 100% at full loudness); with Breathe
-  also on, the two multiply. Sound hue shifts the layer's hue by up to 40 degrees either way,
+  loudness of the sound the computer plays (17.5% at silence, 100% at full loudness); with Breathe
+  also on, the two multiply. Sound hue shifts the layer's hue by up to 60 degrees either way,
   warmer with more bass and cooler with more treble, never faster than 60 degrees a second. A
   Rainbow layer keeps its own hue and ignores Sound hue. Neither is affected by the Colour speed,
   and neither shows the Colour speed slider. With no sound (not available, Low quality, tab hidden,

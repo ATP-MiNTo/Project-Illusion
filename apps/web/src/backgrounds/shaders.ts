@@ -6,6 +6,19 @@
 
 /** Pixels between the rings of the moire sets. */
 export const MOIRE_SPACING = 12;
+/** Moire ring pull from a key, in spacings. */
+export const MOIRE_PULL = 2.1;
+/** Warped grid: extra bend at full loudness, and the key ripple amplitude in pixels. */
+export const GRID_SOUND_GAIN = 1.2;
+export const GRID_RIPPLE_AMP = 24;
+/** Op-art waves: extra height at full loudness, and the key crest height in pixels. */
+export const WAVES_SOUND_GAIN = 0.9;
+export const WAVES_CREST_HEIGHT = 57;
+/** Cafe wall: how far a key slides its row, in tiles. */
+export const CAFE_SLIDE = 0.75;
+/** Scintillating grid: brightness added at full loudness, and the key glow strength. */
+export const SPARKLE_SOUND_GAIN = 0.525;
+export const SPARKLE_GLOW = 1.35;
 /** Pixels per tile of the cafe wall. */
 export const CAFE_TILE = 52;
 /** Zollner lines: the tilt of the lines in radians and the distance between them in pixels. */
@@ -56,9 +69,9 @@ void main() {
   float cell = 48.0;
   vec2 q = p;
   // Slow wobble, two cycles per loop.
-  q += vec2(sin(p.y * 0.012 + ph * 2.0), cos(p.x * 0.011 - ph * 2.0)) * 9.0 * (1.0 + 0.8 * uSound);
+  q += vec2(sin(p.y * 0.012 + ph * 2.0), cos(p.x * 0.011 - ph * 2.0)) * 9.0 * (1.0 + ${GRID_SOUND_GAIN.toFixed(1)} * uSound);
   if (uDetail > 1.5) {
-    q += vec2(sin(p.y * 0.031 - ph * 3.0), cos(p.x * 0.027 + ph * 3.0)) * 3.0 * (1.0 + 0.8 * uSound);
+    q += vec2(sin(p.y * 0.031 - ph * 3.0), cos(p.x * 0.027 + ph * 3.0)) * 3.0 * (1.0 + ${GRID_SOUND_GAIN.toFixed(1)} * uSound);
   }
   // The cursor bulges the grid.
   vec2 dm = q - m;
@@ -71,7 +84,7 @@ void main() {
     vec2 dd = q - K.xy * R;
     float dist = length(dd);
     float k = (dist - K.z * 240.0) / 70.0;
-    float amp = exp(-k * k) * (1.0 - K.z / uLife) * 16.0;
+    float amp = exp(-k * k) * (1.0 - K.z / uLife) * ${GRID_RIPPLE_AMP.toFixed(1)};
     q += dd / max(dist, 1.0) * amp * cos(k * 3.0);
   }
   vec2 f = abs(fract(q / cell + 0.5) - 0.5) * cell;
@@ -114,7 +127,7 @@ void main() {
     if (K.z < 0.0) continue;
     float t = K.z / uLife;
     float s = sin(3.14159265 * t);
-    float dr = abs(r2 - (K.w * lam - lam * 1.4 * s * s));
+    float dr = abs(r2 - (K.w * lam - lam * ${MOIRE_PULL.toFixed(1)} * s * s));
     if (n2 == K.w) m2 = 0.0;
     m2 = max(m2, 1.0 - smoothstep(w - aa * 0.5, w + aa, dr));
   }
@@ -133,8 +146,8 @@ void main() {
   vec2 m = uPointer * R;
   float ph = uTime / uPeriod * TAU;
   float y = p.y;
-  // Loud sound makes the waves taller, by up to 60 percent.
-  float tall = 1.0 + 0.6 * uSound;
+  // Loud sound makes the waves taller, by up to 90 percent.
+  float tall = 1.0 + ${WAVES_SOUND_GAIN.toFixed(1)} * uSound;
   y += 26.0 * tall * sin(p.x * 0.0105 + ph * 2.0);
   y += 14.0 * tall * sin(p.x * 0.023 - ph * 3.0 + 1.3);
   if (uDetail > 1.5) y += 6.0 * tall * sin(p.y * 0.02 + p.x * 0.01 + ph * 4.0);
@@ -149,7 +162,7 @@ void main() {
     float dx = (p.x - cx - K.w * (p.y - R.y * 0.5) * 0.2) / ${WAVES_CREST_WIDTH.toFixed(1)};
     crest += exp(-dx * dx);
   }
-  y -= 38.0 * crest;
+  y -= ${WAVES_CREST_HEIGHT.toFixed(1)} * crest;
   // The cursor bends the waves around it.
   vec2 dm = p - m;
   float wm = uPresence * exp(-dot(dm, dm) / (2.0 * 170.0 * 170.0));
@@ -190,7 +203,7 @@ void main() {
     vec4 K = uKey[i];
     if (K.z < 0.0 || K.w != row) continue;
     float s = sin(3.14159265 * K.z / uLife);
-    shift += dir * T * 0.5 * s * s;
+    shift += dir * T * ${CAFE_SLIDE.toFixed(2)} * s * s;
   }
   float base = odd * T * 0.5;
   float u = (p.x - shift - base) / T;
@@ -234,7 +247,7 @@ void main() {
   vec2 dn = nodeScreen - m;
   float near = uPresence * exp(-dot(dn, dn) / (2.0 * 140.0 * 140.0));
   // Light discs on grey bars on a dark field: the dark dots then seem to flicker.
-  vec3 dotCol = uBgLine * (1.25 + near * 0.6 + 0.35 * uSound);
+  vec3 dotCol = uBgLine * (1.25 + near * 0.6 + ${SPARKLE_SOUND_GAIN.toFixed(3)} * uSound);
   // A key lights a small cluster of nearby intersections, one after another. x and y name the
   // middle intersection and w seeds which of its neighbours join and when.
   float glow = 0.0;
@@ -248,7 +261,7 @@ void main() {
     float a = K.z - hash21(d.yx + K.w * 1.7 + 3.1) * 1.0;
     glow += exp(-max(a, 0.0) * 1.5) * smoothstep(0.0, 0.25, a);
   }
-  dotCol += uBgAccent * glow * 0.9;
+  dotCol = min(dotCol + uBgAccent * glow * ${SPARKLE_GLOW.toFixed(2)}, vec3(1.0));
   vec3 col = uBgDark;
   col = mix(col, uBgMid * 0.85, bars);
   col = mix(col, dotCol, dotM);

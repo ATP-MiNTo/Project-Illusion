@@ -118,7 +118,7 @@ without a shell, with fixed arguments. No network.
   the server closes or the process exits, and restarts at most once every 30 s after a crash.
   Its stdin accepts no commands; it is only used to see that the helper is gone. Audio values are
   never logged, stored or sent beyond the page.
-- Sound level (the pattern speeds up by a factor of up to 1.75, or reacts in the shader, always from
+- Sound level (the pattern speeds up by a factor of up to 2.125, or reacts in the shader, always from
   the eased loudness, so nothing jumps) and Sound frequency never run at background speed 0: a frozen
   background ignores sound, like key presses. Reduced motion holds the colour, so sound does not move
   it.

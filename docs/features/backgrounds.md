@@ -45,8 +45,8 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 
 Sound (0.7.0, see [sound.md](sound.md)): each registry entry has a `sound` mode in its options and a
 `beat` in its entry. `sound: 'time'` (tunnel, moire, cafe, Zollner, Fraser) advances the pattern
-clock by `dt x (1 + 0.75 x sound)`. `sound: 'shader'` reads `uSound`: grid wobble x(1 + 0.8 x
-sound), waves heights x(1 + 0.6 x sound), scintillating discs `+ 0.35 x sound` brightness. `beat` is
+clock by `dt x (1 + 1.125 x sound)`. `sound: 'shader'` reads `uSound`: grid wobble x(1 + 1.2 x
+sound), waves heights x(1 + 0.9 x sound), scintillating discs `+ 0.525 x sound` brightness (all 1.5x the 0.10.0 values). `beat` is
 `bass` for all but the scintillating grid (`treble`). `BackgroundFrame.sound` is the smoothed
 loudness, 0 while Sound level is off; the background eases it again (about 0.5 s) so nothing jumps.
 
@@ -96,19 +96,21 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
 
 - Tunnel: 16 rings pass per 60 s loop, moving to the vanishing point. The cursor moves the point;
   a key is a speed burst: the rings rush inward for about 2.4 s, then ease back to idle speed.
-  Stacked bursts add up to at most 1.2 extra rings per second.
+  Stacked bursts add up to at most 1.2 extra rings per second (2.4 at the 2x reaction cap). This is
+  unchanged in 0.10.1. With the idle motion at 2x and full loudness (16 / 60 x 2 x 2.125 = 1.13
+  rings per second) the total can exceed 3 rings per second: a known issue for the manual flash check.
 - Warped grid: two wobble cycles per 60 s loop. The cursor bulges the grid; each key sends a ripple
   from where it sits on the keyboard, so typing paints across the grid. Life 3 s.
 - Moire rings: the second ring set circles once per 60 s loop and follows the cursor. A key picks
-  one ring of the second set at random; it shrinks inward by about one and a half ring spacings,
+  one ring of the second set at random; it shrinks inward by about two ring spacings (2.1, 1.5x the 0.10.0 pull),
   then expands back to its place over 2.2 s.
 - Op-art waves: waves roll 2 and 3 cycles per 60 s loop. The cursor bends them. A key sends one
-  stronger crest, 38 px high and 280 px wide, rolling across the screen at 520 px per second, from a
+  stronger crest, 57 px high and 280 px wide, rolling across the screen at 520 px per second, from a
   random side. It lives until it has left the window, so the life follows the window width.
 - Cafe wall: rows of alternating dark and light tiles, each row offset a quarter pattern from the
   last, with a mid-grey mortar line (a tenth of a tile high) between every row. Neighbouring rows
   slide opposite ways, 10 pattern repeats per 120 s loop. The cursor still shifts the rows near it.
-  A key picks one row at random; it slides half a tile and eases back over 2.4 s.
+  A key picks one row at random; it slides three quarters of a tile and eases back over 2.4 s.
 - Scintillating grid: grey bars on a dark field with lighter discs at every intersection. It drifts 6 cells across and 3 down per 60 s loop. The cursor brightens nearby
   intersections; a key makes a sparkle burst: about 3 to 7 nearby intersections (the middle one and
   neighbours within two cells that a seed picks) glow softly, staggered over a second, in a random
@@ -207,7 +209,7 @@ flash and frame cost checks (frame time with 8 running effects against idle, on 
 owner approves the Fraser spiral and cafe wall by eye. Tests are not written yet (deferred by the
 owner).
 
-Planned (sound): the time multiplier (1 at silence, 1.75 at full loudness, still wrapped), `uSound`
+Planned (sound): the time multiplier (1 at silence, 2.125 at full loudness, still wrapped), `uSound`
 set only for `shader` backgrounds, no reaction at speed 0, a beat starts the reaction and the
 scintillating grid reacts to treble only. Not written yet.
 
@@ -222,7 +224,7 @@ scintillating grid reacts to treble only. Not written yet.
 - The Fraser spiral is not dimmed, so check by eye that the object still stands out over it.
 - The scintillating grid, Zollner lines and warped grid are drafts for the owner's eye.
 - Key effect sizes, speeds and lives are first drafts for the owner's eye. The speed burst and spin
-  kick are kept slow on purpose, to stay inside the flash rule at 2x.
+  kick are kept slow on purpose, to stay inside the flash rule at 2x. The 0.10.1 sound and key effects are 1.5x stronger, except the Zollner flip (already a full flip), the Fraser spin kick (0.84 rad per second is at the flash limit) and the tunnel speed burst (1.2 rings per second is at the flash budget), which are unchanged.
 - Speeds of 4x and 8x move the idle pattern 4 to 8 times faster. The high-contrast backgrounds (the
   scintillating grid, Zollner lines, the Fraser spiral, the moire rings and the cafe wall) need the
   manual flash check at 4x and 8x, because the idle motion is not capped. Quality Low holds speeds

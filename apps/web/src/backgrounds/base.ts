@@ -133,8 +133,8 @@ export interface ShaderBackgroundOptions {
   readonly sound: 'time' | 'shader';
 }
 
-/** Extra pattern speed at full loudness for the `time` backgrounds: x1.75. */
-export const SOUND_SPEED_GAIN = 0.75;
+/** Extra pattern speed at full loudness for the `time` backgrounds: x2.125. */
+export const SOUND_SPEED_GAIN = 1.125;
 /** How fast the loudness the background uses follows the smoothed level, per second. */
 const SOUND_EASE = 2;
 /** Seconds the slant of the lines takes to turn from one direction to the other. */

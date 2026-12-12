@@ -41,7 +41,7 @@ void main() {
 }
 `;
 
-/** Bakes a soft shadow texture from a silhouette: draw, then blur in two passes. */
+/** Bakes a soft shadow texture from a silhouette: draw it antialiased, then blur. */
 export class ShadowBaker {
   private readonly camera = new OrthographicCamera(
     -SHADOW_EXTENT,
@@ -61,6 +61,8 @@ export class ShadowBaker {
   private readonly temp: WebGLRenderTarget;
   /** The wide blur works in half floats where it can, so its slope has no 8-bit steps. */
   private readonly wideTemp: WebGLRenderTarget;
+  /** The silhouette is drawn here antialiased at twice SIZE, so an edge moves by sub-texels. */
+  private readonly silhouetteTarget: WebGLRenderTarget;
   private readonly precise: boolean;
 
   constructor(private readonly renderer: WebGLRenderer) {
@@ -78,6 +80,13 @@ export class ShadowBaker {
     this.precise = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
     this.temp = this.makeTarget();
     this.wideTemp = this.makeWideTarget();
+    this.silhouetteTarget = new WebGLRenderTarget(SIZE * 2, SIZE * 2, {
+      depthBuffer: false,
+      samples: Math.min(4, renderer.capabilities.maxSamples),
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      type: UnsignedByteType,
+    });
   }
 
   makeTarget(): WebGLRenderTarget {
@@ -101,15 +110,10 @@ export class ShadowBaker {
   /** Draws `silhouette` into `out` and blurs it. `out` belongs to the caller. */
   bake(silhouette: Object3D, out: WebGLRenderTarget): void {
     const r = this.renderer;
-    this.silhouetteScene.add(silhouette);
-    r.setRenderTarget(this.temp);
-    r.setClearColor(0x000000, 1);
-    r.clear();
-    r.render(this.silhouetteScene, this.camera);
-    this.silhouetteScene.remove(silhouette);
+    this.drawSilhouette(silhouette);
 
     const step = 1.6 / SIZE;
-    this.pass(this.temp.texture, out, step, 0);
+    this.pass(this.silhouetteTarget.texture, out, step, 0);
     this.pass(out.texture, this.temp, 0, step);
     this.pass(this.temp.texture, out, step * 0.6, 0);
     r.setRenderTarget(null);
@@ -124,21 +128,27 @@ export class ShadowBaker {
   bakeWide(silhouette: Object3D, out: WebGLRenderTarget): void {
     const r = this.renderer;
     const temp = this.wideTemp;
-    this.silhouetteScene.add(silhouette);
-    r.setRenderTarget(temp);
-    r.setClearColor(0x000000, 1);
-    r.clear();
-    r.render(this.silhouetteScene, this.camera);
-    this.silhouetteScene.remove(silhouette);
+    this.drawSilhouette(silhouette);
 
     const fine = 1.6 / SIZE;
     const coarse = 4 / SIZE;
-    this.pass(temp.texture, out, fine, 0);
+    this.pass(this.silhouetteTarget.texture, out, fine, 0);
     this.pass(out.texture, temp, 0, fine);
     this.pass(temp.texture, out, coarse, 0);
     this.pass(out.texture, temp, 0, coarse);
     this.pass(temp.texture, out, coarse * 0.5, 0);
     r.setRenderTarget(null);
+  }
+
+  /** Draws the white silhouette into the antialiased target; the blur chain starts from it. */
+  private drawSilhouette(silhouette: Object3D): void {
+    const r = this.renderer;
+    this.silhouetteScene.add(silhouette);
+    r.setRenderTarget(this.silhouetteTarget);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(this.silhouetteScene, this.camera);
+    this.silhouetteScene.remove(silhouette);
   }
 
   private pass(src: Texture, dst: WebGLRenderTarget, sx: number, sy: number): void {
@@ -151,6 +161,7 @@ export class ShadowBaker {
   dispose(): void {
     this.temp.dispose();
     this.wideTemp.dispose();
+    this.silhouetteTarget.dispose();
     this.blurMaterial.dispose();
     this.blurQuad.geometry.dispose();
   }

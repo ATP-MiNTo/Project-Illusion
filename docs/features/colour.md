@@ -69,11 +69,11 @@ both layers and are not written again.
 7. Sound switches (0.7.0), per layer. The loop fills the colour settings with `listeningObject` and
    `listeningBackground` (fresh audio numbers and that layer's colour not held; a hidden object does not listen), `level`, `bass` and
    `treble`. Sound pulse: while listening, the layer's strength target is multiplied by
-   `0.45 + 0.55 x softCurve(level x g)`, where `g` is the layer's own Sound sensitivity
+   `0.175 + 0.825 x softCurve(level x g)` (`SOUND_PULSE_DEPTH`, 1.5x the old depth 0.55), where `g` is the layer's own Sound sensitivity
    (`soundSensitivityObject` or `soundSensitivityBackground`, 0.10.0, on top of the global one that
    already scaled `level`); with Breathe also on, the two factors multiply. Sound hue: the target of
    the layer's `soundHueObject` or `soundHueBackground` uniform (in turns) is
-   `clamp(softCurve(treble x g) - softCurve(bass x g), -1, 1) x 40 degrees`, so bass pulls warmer and treble cooler; it never
+   `clamp(softCurve(treble x g) - softCurve(bass x g), -1, 1) x 60 degrees`, so bass pulls warmer and treble cooler; it never
    moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
    ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
    layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the
@@ -112,7 +112,7 @@ or Sound frequency; the layer's colour reads the shared `ColourSettings` copy th
 frame (`sensitivityObject`, `sensitivityBackground`), so nothing is allocated. `softCurve` lives in
 [sound-levels.ts](../../apps/web/src/sound/sound-levels.ts), see [sound.md](sound.md).
 
-Sound pulse and Sound hue only change hue (at most 40 degrees either way) and saturation, slowly,
+Sound pulse and Sound hue only change hue (at most 60 degrees either way) and saturation, slowly,
 and keep each role's lightness, so nothing flashes and contrast holds. The Colour speed slider
 still shows only while that layer's Breathe or Rainbow is on, not for the sound switches. See
 [sound.md](sound.md).
