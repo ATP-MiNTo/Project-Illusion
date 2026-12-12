@@ -6,6 +6,29 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.10.1] - 2026-12-12
+
+### Fixed
+
+- White dwarf on the Mobius strip no longer shows a large bright blob: its halo is tighter and
+  about half as strong, so it matches the cube's glow.
+- Gravity with the spinning cube now bends the background smoothly as the cube turns, instead of
+  in steps about five times a second. The field is redrawn every frame, but only while Gravity is
+  on and the cube turns, and the halo field only while White dwarf is on.
+- The silhouette behind the shadow, glow and Gravity field is now drawn antialiased (512 px, up to
+  4 samples) before it is blurred, so its edge moves smoothly instead of a whole texel at a time
+  and the background bend no longer steps as the cube turns.
+
+### Changed
+
+- Every sound effect is 1.5x stronger: Sound pulse dips deeper (17.5% at silence), Sound hue
+  reaches 60 degrees (still at most 60 degrees a second), the pattern speed-up is 2.125x at full
+  loudness, and the grid, waves and scintillating loudness terms and the key and beat reactions
+  (moire pull, op-art crest, cafe wall slide, sparkle glow, grid ripple) are 1.5x. Zollner flip,
+  Fraser kick and the tunnel speed burst are unchanged, because they already sit at the flash
+  budget. With the idle motion at 2x and full loudness the tunnel total can exceed 3 rings a
+  second, a known issue for the manual flash check.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

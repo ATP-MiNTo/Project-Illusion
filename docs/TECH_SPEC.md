@@ -185,7 +185,8 @@ them while Low holds, and show a note when the saved speed is above 2.
   the bend follows `gravity` at detail 2 or more while the object shows. The face lightness is the
   same `fxApply` helper (top .97, left .9, right .8, dark .66). The halo is a quad behind the body
   drawn additively. Both it and Gravity read the object's wide-blurred silhouette: baked once, on
-  first need, by `ShadowBaker.bakeWide` into a 256 px render target (half floats where the card can
+  first need, by `ShadowBaker.bakeWide` (the silhouette is first drawn into one antialiased 512 px
+  target, up to 4 samples, so its edge moves by sub-texels; the blur starts from that) into a 256 px render target (half floats where the card can
   draw to them, so the slope has no 8-bit steps), and baked again on context restore. The blur
   spread is about 0.2 object units, so the field reaches about half a radius past the outline. The
   Mobius strip tumbles in 3D, so it bakes a disc of radius 0.9 instead (halo and gravity alike).
@@ -425,14 +426,14 @@ and may press the background's key reaction (see [notifications.md](features/not
   pending ones are cleared. Backgrounds are unchanged.
 - Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
   is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
-  Zollner, Fraser) advances the pattern clock by `dt x (1 + 0.75 x sound)`, still wrapped at the
+  Zollner, Fraser) advances the pattern clock by `dt x (1 + 1.125 x sound)`, still wrapped at the
   period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
   `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
   `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
   reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,
   `soundHueObject` and `soundHueBackground` (turns), added in `fxApply` for layers without a
-  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.45 + 0.55 x level` and
-  Sound hue slews `soundHue` towards `clamp(treble - bass) x 40` degrees (at most 60 degrees a
+  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.175 + 0.825 x level` and
+  Sound hue slews `soundHue` towards `clamp(treble - bass) x 60` degrees (at most 60 degrees a
   second), both only while sound is fresh and that layer's colour is not held; otherwise they ease
   back to the base, and the loop sleeps once settled.
 - Reduced motion: the object, the background and the colour run at an effective speed of 0 for the

@@ -50,8 +50,10 @@ const randomInt = (min: number, max: number): number =>
 
 /** Backgrounds in picker order. Adding one here changes no other code. */
 export const BACKGROUNDS: readonly BackgroundEntry[] = [
-  // Speed burst: the rings rush inward and ease back. At most 1.2 extra rings a second keeps the
-  // total under the 1.5 a second that stays inside the flash rule at 2x.
+  // Speed burst: the rings rush inward and ease back. At most 1.2 extra rings a second (2.4 at the
+  // 2x reaction cap). Left unchanged in 0.10.1 like the Fraser spin kick, as it already sits at the
+  // flash budget. Known issue: with the idle motion at 2x and full loudness the total can exceed
+  // 3 rings a second, so it needs the manual flash check.
   entry(
     'tunnel',
     'Hypnotic tunnel',

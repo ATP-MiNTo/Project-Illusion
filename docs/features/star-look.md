@@ -34,6 +34,9 @@ sine of its angle.
 - [shape-mesh.ts](../../apps/web/src/objects/shape-mesh.ts) and the Mobius strip shader: the light
   faces, through the `fxApply` helper in [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts).
 - [shadow.ts](../../apps/web/src/objects/shadow.ts): `bakeWide` and `makeWideTarget`, the wide blur.
+  Both bakes draw the silhouette into one antialiased 512 px target (up to 4 samples, made once)
+  and the first blur pass reads it, so an outline moves by sub-texels and the Gravity slope has no
+  steps as the cube turns.
 - [stage.ts](../../apps/web/src/viewport/stage.ts): owns `StarFx` and the live `GravityField`, steps
   the effects, hands the silhouette texture to the backgrounds and places the field every drawn
   frame. [base.ts](../../apps/web/src/backgrounds/base.ts): the Gravity uniforms and `bendPos()`.
@@ -54,10 +57,14 @@ sine of its angle.
    (half floats where the card can draw to them) the first time the halo or Gravity needs it, and
    baked again after a lost graphics context. The blur spread is about 0.2 object units, so the
    field reaches about half an object radius past the outline. The Mobius strip has no fixed
-   outline, so its halo mask is a soft disc computed in the shader. The cube's halo mask is baked from a
+   outline, so its halo mask is a soft disc computed in the shader (`1 - smoothstep(0.3, 0.95, r)`, r in object
+   units) with a lower peak (0.3, the `HALO_PEAK` define, set once at construction) than the baked mask's 0.6, so it
+   is as dim as the cube's glow. The cube's halo mask is baked from a
    solid box of the frame's outer size (not the bar outline), so the glow fills the openings; its
    Gravity field stays the bar outline, so Gravity still bends round the bars. Each is made and
-   baked only when its effect first needs it.
+   baked only when its effect first needs it. The cube rebakes the Gravity field every frame while it
+   turns and the bend shows, and the halo field every 1.5 degrees while the halo shows; at 0 they are
+   left alone and baked once when they return.
 5. Gravity: while the switch is on at detail 2 or more (High, Max) and the object shows, `bend`
    eases to 1. The stage gives every background the object's silhouette texture, and each frame
    places the field: centre (placement plus the bob times the radius), radius, strength and the

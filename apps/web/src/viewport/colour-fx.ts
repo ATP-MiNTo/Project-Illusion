@@ -12,9 +12,11 @@ export const RAINBOW_SECONDS = 60;
 /** The hue never moves faster than this many degrees a second. */
 export const HUE_RATE_CAP = 60;
 /** Most the Sound hue shift moves from the base colour, in degrees either way. */
-export const SOUND_HUE_RANGE = 40;
-/** Strength Sound pulse starts from at silence; it rises to 1 at full loudness. */
-export const LEVEL_STRENGTH_MIN = 0.45;
+export const SOUND_HUE_RANGE = 60;
+/** How deep the Sound pulse dips at silence: 0.55 was the old depth, now x1.5. */
+export const SOUND_PULSE_DEPTH = 0.55 * 1.5;
+/** Strength Sound pulse starts from at silence (0.175); it rises to 1 at full loudness. */
+export const LEVEL_STRENGTH_MIN = 1 - SOUND_PULSE_DEPTH;
 /** How fast a change of mode eases in, per second. */
 const EASE_RATE = 8;
 const SETTLED = 0.002;
