@@ -19,6 +19,12 @@ export function createSoundLevels(): SoundLevels {
   return { level: 0, bass: 0, treble: 0, beat: false, trebleBeat: false, fresh: false };
 }
 
+/** One raw number times the Sound sensitivity gain, held to 0 to 1. */
+export function applyGain(value: number, gain: number): number {
+  const v = value * gain;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 /** Seconds a value takes to follow a rise and a fall (time constants). */
 export const ATTACK_S = 0.04;
 export const RELEASE_S = 0.25;

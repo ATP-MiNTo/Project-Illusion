@@ -11,7 +11,7 @@ open panel, plus launch scripts and the [homebase.json](../../homebase.json) tha
 ## Data model
 
 `autoHide`, `showBubble`, `bubbleAutoHide`, `bubblePosition`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
-`keyboardReactions`, `soundLevel`, `soundFrequency`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
+`keyboardReactions`, `soundLevel`, `soundFrequency`, `soundSensitivity`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
 `breatheBackground`, `rainbowObject`, `rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
 `size`, `hidden` from settings. Whether the panel is open, which page it shows
 (`page`: `shapes` or `motion`, not saved, `shapes` on every load), which layer the colour controls
@@ -107,7 +107,14 @@ and Background groups each have "Sound pulse" and "Sound hue" switches right aft
 Rainbow (accessible names "Sound pulse object colour", "Sound hue object colour", and the same for
 background colour). They are disabled and greyed, with the reason as the title, in the same cases
 as the Reactions sound switches. They do not show the Colour speed slider, which stays tied to
-Breathe and Rainbow. The Object group switches hide with the object. `app.ts` creates
+Breathe and Rainbow. The Object group switches hide with the object.
+
+Sound sensitivity (0.9.0): page 2 Reactions has a "Sound sensitivity" slider right after Sound
+frequency, with stops 0.25×, 1× and 2× and the value shown as for example "1.00×". Its track runs
+0 to 100 with 1x in the middle (0 to 50 is 0.25 to 1, 50 to 100 is 1 to 2); the saved value is
+rounded to 0.05. Dragging previews without saving, release saves, and the arrow keys move the saved
+value by 0.05 (Page Up and Down by 0.25; Home and End go to the ends). It is disabled and greyed,
+with the same reason as the sound switches, when audio is not available. `app.ts` creates
 the `SoundController`, hands it to the frame loop and sets `setBeatsEnabled` from `soundFrequency`.
 
 ## Outside calls

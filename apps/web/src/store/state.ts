@@ -123,6 +123,7 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     keyboardReactions: s.keyboardReactions,
     soundLevel: s.soundLevel,
     soundFrequency: s.soundFrequency,
+    soundSensitivity: s.soundSensitivity,
     soundPulseObject: s.soundPulseObject,
     soundHueObject: s.soundHueObject,
     soundPulseBackground: s.soundPulseBackground,

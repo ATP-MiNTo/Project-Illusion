@@ -1,7 +1,17 @@
 import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
-import { INTERVALS, QUALITY_IDS, SIZE_MAX, SIZE_MIN, SIZE_STEP, SPEEDS } from '@pi/schema';
+import {
+  INTERVALS,
+  QUALITY_IDS,
+  SIZE_MAX,
+  SIZE_MIN,
+  SIZE_STEP,
+  SOUND_SENSITIVITY_MAX,
+  SOUND_SENSITIVITY_MIN,
+  SOUND_SENSITIVITY_STEP,
+  SPEEDS,
+} from '@pi/schema';
 import type { BubblePosition } from '@pi/schema';
 import type { Settings } from '@pi/schema';
 import { findBackground } from '../backgrounds/registry.ts';
@@ -16,7 +26,7 @@ import {
   effectiveObjectColourSpeed,
   effectiveObjectSpeed,
 } from '../store/state.ts';
-import type { ThumbKind, Thumbnails } from '../viewport/thumbnails.ts';
+import type { Thumbnails } from '../viewport/thumbnails.ts';
 import { el, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
@@ -30,8 +40,8 @@ export interface PanelContext {
   commit(patch: Partial<Settings>): void;
   /** Sets state without saving. For the live preview while a slider is dragged. */
   preview(patch: Partial<AppState>): void;
-  /** The colour of one layer changed for good: rebuild its thumbnails. */
-  colourSettled(kind: ThumbKind): void;
+  /** The colour of a layer selection changed for good: its thumbnails are due again. */
+  colourSettled(layer: ColourLayer): void;
   toggleFullscreen(): void;
   setPanelOpen(open: boolean): void;
 }
@@ -89,10 +99,9 @@ function layerValues(s: Readonly<AppState>, layer: ColourLayer): { hue: number; 
     : { hue: s.objectHue, strength: s.objectStrength };
 }
 
-/** Rebuild the thumbnails of every layer the selection touches. */
+/** Draw the thumbnails the selection touches again. One call per change. */
 function settleColour(ctx: PanelContext, layer: ColourLayer): void {
-  if (layer !== 'background') ctx.colourSettled('object');
-  if (layer !== 'object') ctx.colourSettled('background');
+  ctx.colourSettled(layer);
 }
 
 const BUBBLE_POSITION_LABELS: Readonly<Record<BubblePosition, string>> = {
@@ -102,6 +111,45 @@ const BUBBLE_POSITION_LABELS: Readonly<Record<BubblePosition, string>> = {
   bottomLeft: 'Bottom left',
   bottomCentre: 'Bottom centre',
   bottomRight: 'Bottom right',
+};
+
+/**
+ * The Sound sensitivity track runs 0 to 100 with 1x in the middle: the lower half covers 0.25 to
+ * 1 and the upper half 1 to 2. The saved value is rounded to the 0.05 step.
+ */
+const SENSITIVITY_TRACK = 100;
+const SENSITIVITY_MIDDLE = SENSITIVITY_TRACK / 2;
+
+function sensitivityFromTrack(pos: number): number {
+  const lower = pos <= SENSITIVITY_MIDDLE;
+  const v = lower
+    ? SOUND_SENSITIVITY_MIN + ((1 - SOUND_SENSITIVITY_MIN) * pos) / SENSITIVITY_MIDDLE
+    : 1 + ((SOUND_SENSITIVITY_MAX - 1) * (pos - SENSITIVITY_MIDDLE)) / SENSITIVITY_MIDDLE;
+  const stepped = Math.round(v / SOUND_SENSITIVITY_STEP) * SOUND_SENSITIVITY_STEP;
+  return Math.min(
+    SOUND_SENSITIVITY_MAX,
+    Math.max(SOUND_SENSITIVITY_MIN, Number(stepped.toFixed(2))),
+  );
+}
+
+function sensitivityToTrack(v: number): number {
+  return v <= 1
+    ? ((v - SOUND_SENSITIVITY_MIN) / (1 - SOUND_SENSITIVITY_MIN)) * SENSITIVITY_MIDDLE
+    : SENSITIVITY_MIDDLE + ((v - 1) / (SOUND_SENSITIVITY_MAX - 1)) * SENSITIVITY_MIDDLE;
+}
+
+function sensitivityText(v: number): string {
+  return `${v.toFixed(2)}×`;
+}
+
+const SENSITIVITY_PAGE_STEP = 0.25;
+const SENSITIVITY_KEY_MOVES: Readonly<Record<string, number>> = {
+  ArrowRight: SOUND_SENSITIVITY_STEP,
+  ArrowUp: SOUND_SENSITIVITY_STEP,
+  ArrowLeft: -SOUND_SENSITIVITY_STEP,
+  ArrowDown: -SOUND_SENSITIVITY_STEP,
+  PageUp: SENSITIVITY_PAGE_STEP,
+  PageDown: -SENSITIVITY_PAGE_STEP,
 };
 
 const SPEED_LIST: readonly number[] = SPEEDS;
@@ -582,6 +630,33 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
   const soundLevelRow = createSwitch('sound-level', 'Sound level', 'soundLevel');
   const soundFrequencyRow = createSwitch('sound-frequency', 'Sound frequency', 'soundFrequency');
+  const soundSensitivity = createSlider({
+    label: 'Sound sensitivity',
+    min: 0,
+    max: SENSITIVITY_TRACK,
+    step: 1,
+    value: sensitivityToTrack(state.soundSensitivity),
+    format: (pos) => sensitivityText(sensitivityFromTrack(pos)),
+    stops: [`${String(SOUND_SENSITIVITY_MIN)}×`, '1×', `${String(SOUND_SENSITIVITY_MAX)}×`],
+    onInput: (pos) => {
+      ctx.preview({ soundSensitivity: sensitivityFromTrack(pos) });
+    },
+    onChange: (pos) => {
+      ctx.commit({ soundSensitivity: sensitivityFromTrack(pos) });
+    },
+  });
+  soundSensitivity.input.setAttribute('aria-valuetext', sensitivityText(state.soundSensitivity));
+  // Arrow keys move the saved value by one 0.05 step, and Page keys by 0.25, whatever the track
+  // does under the thumb; Home and End take the native route to the two ends.
+  soundSensitivity.input.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const move = SENSITIVITY_KEY_MOVES[e.key];
+    if (move === undefined) return;
+    e.preventDefault();
+    const now = store.get().soundSensitivity;
+    const next = sensitivityFromTrack(sensitivityToTrack(now + move));
+    if (next !== now) ctx.commit({ soundSensitivity: next });
+  });
   const soundStatus = el('p', { class: 'note', attrs: { role: 'status' } });
 
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
@@ -726,6 +801,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       keyboardRow.root,
       soundLevelRow.root,
       soundFrequencyRow.root,
+      soundSensitivity.root,
       soundStatus,
     ),
     el('hr', { class: 'separator' }),
@@ -914,6 +990,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const soundRows = [
     soundLevelRow,
     soundFrequencyRow,
+    soundSensitivity,
     soundPulseObjectRow,
     soundHueObjectRow,
     soundPulseBackgroundRow,
@@ -995,6 +1072,17 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       }
     },
     { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.soundSensitivity,
+    (v) => {
+      // A drag already sits on a track position that gives this value: leave the thumb there.
+      if (sensitivityFromTrack(Number(soundSensitivity.input.value)) !== v) {
+        soundSensitivity.setValue(sensitivityToTrack(v));
+      }
+      soundSensitivity.setValueText(sensitivityText(v));
+      soundSensitivity.input.setAttribute('aria-valuetext', sensitivityText(v));
+    },
   );
   store.subscribe(
     (s) => s.size,

@@ -20,13 +20,24 @@ Reads both registries. Cached thumbnail images (data URLs) in memory.
 
 ## Key flows
 
-1. Thumbnails render once, when the panel first opens, then again after a colour change ends (a
-   slider release or a preset click), for the kind whose colour changed only: object thumbnails use
-   the object colour and background thumbnails the background colour. If the panel is closed then, they rebuild on the next open.
+1. Thumbnails render when the panel first opens, then again after a colour change ends (a slider
+   release or a preset click). A colour change only marks tiles due: each joins a queue once, keeps
+   its old image, and is drawn one per animation frame while the panel is open (the frame loop's
+   preview hook runs the queue; nothing else runs a timer or a frame). Each finished tile updates its
+   own image only, and only when the image changed. An object colour change marks the object tiles;
+   a background colour change marks the background tiles and the object tiles too, because object
+   tiles stand on the darkest background colour; Both marks each tile once. If the panel is closed
+   the queue waits for the next open. No tile is drawn while a live preview runs or the graphics
+   context is lost.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
-4. A rebuilt thumbnail is drawn into one 144 by 108 render target on the main renderer, read into
-   one reused buffer, and either cached as a PNG data URL or put into the tile's canvas.
+4. A thumbnail is drawn into one 144 by 108 render target on the main renderer, read into one
+   reused buffer, and either cached as a PNG data URL or put into the tile's canvas.
+5. Each tile has one object or background instance, made on first use and kept for the session, so
+   its shader program is built once. Drawing and the live preview both use it. Before each draw and
+   each preview it is put back to the state of a new instance (a background at 0.17 of its loop,
+   an object at rest: `ObjectInstance.restPose`, then the current theme), so a tile looks the same
+   whether or not a preview ran.
 
 ## Outside calls
 
@@ -38,7 +49,9 @@ No extra WebGL context. One live preview at most, redrawn at 30 per second at mo
 accumulated real time (the pixel readback stalls the GPU), and it reuses one buffer, so a preview
 frame allocates nothing. A drag past 4 px does not select. Arrows show only where objects are hidden. The
 hover effect is subtle and not clipped (the row has padding for it). The preview time is real time,
-not the layer's speed. Objects and backgrounds created for a thumbnail are disposed after it.
+not the layer's speed. Tile instances are disposed with the app, and when the graphics context is
+restored (images already drawn stay; the instances are made again when next needed). The trade is
+a little memory held for the 14 instances against a shader rebuild on every draw and hover.
 
 ## Tests
 
@@ -47,5 +60,5 @@ written yet (deferred by the owner).
 
 ## Known gaps and decisions
 
-Only the object row scrolls for now. Thumbnails are rebuilt only after a colour change ends, not
-during a drag, so tiles can lag behind the colour for a moment.
+Only the object row scrolls for now. Thumbnails are redrawn only after a colour change ends, not
+during a drag, and one per frame, so tiles lag behind the colour for a moment (up to 14 frames).

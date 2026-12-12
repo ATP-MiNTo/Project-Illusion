@@ -82,8 +82,7 @@ export function startApp(root: HTMLElement): void {
       onContextRestored: () => {
         stage.syncBackgroundSize();
         stage.rebake();
-        thumbs.clear();
-        thumbsStale = true;
+        thumbs.contextRestored();
         late.loop?.markDirty();
       },
     });
@@ -131,17 +130,17 @@ export function startApp(root: HTMLElement): void {
   };
 
   const fullscreen = new FullscreenController(store);
-  const panelState = { refreshThumbnails: (): void => undefined };
   const panel = createPanel({
     store,
     thumbs,
     version: __APP_VERSION__,
     commit,
     preview,
-    colourSettled: (kind) => {
-      thumbs.clear(kind);
-      if (store.get().panelOpen) panelState.refreshThumbnails();
-      else thumbsStale = true;
+    // Object tiles stand on the background's darkest colour, so a background change redraws
+    // them too. The queue holds each tile once, so a change of both layers marks each once.
+    colourSettled: (layer) => {
+      thumbs.invalidate('object');
+      if (layer !== 'object') thumbs.invalidate('background');
     },
     toggleFullscreen: () => {
       fullscreen.toggle();
@@ -160,9 +159,6 @@ export function startApp(root: HTMLElement): void {
       }
     },
   });
-  panelState.refreshThumbnails = () => {
-    panel.refreshThumbnails();
-  };
   panelRight = () => panel.panel.getBoundingClientRect().right;
   root.append(panel.menu);
 
@@ -300,7 +296,7 @@ export function startApp(root: HTMLElement): void {
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
-    stepPreview: (dt) => thumbs.step(dt),
+    stepPreview: (dt) => thumbs.step(dt, store.get().panelOpen),
   });
   late.quality = quality;
   late.loop = loop;

@@ -49,6 +49,11 @@ export interface ObjectInstance {
   gravityTexture(): Texture;
   /** The silhouette's current angle and bob. Allocation free. */
   pose(out: ObjectPose): void;
+  /**
+   * Back to the state a new instance starts in: no turn, the bob at its start, the light at the
+   * start of its path. Thumbnails reuse one instance and call this before each draw.
+   */
+  restPose(): void;
   /** Redraws anything that lives in render targets, after a lost graphics context. */
   rebake(): void;
   dispose(): void;

@@ -117,17 +117,24 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   about 3 s, then ease back. The dashes stay pure black and white and the middle tone is not
   changed.
 
-Colour animation (0.5.0). The header in `base.ts` renames the theme uniforms (`uBgDarkBase` and so
-on) and defines `uBgDark`, `uBgMid`, `uBgLine`, `uBgAccent` and `uFraserMid` as globals that each
-shader fills with `fxSetup(index)`. `fxSetup` runs the shared `fxApply` helper
-([colour.md](colour.md)) on each colour with the background's Breathe strength multiplier and, when Rainbow
-background is on, a hue offset of the clock plus 0.08 of a turn per element index. The index is
+Colour animation (0.5.0, reworked 0.9.0). The header in `base.ts` defines `uBgDark`, `uBgMid`, `uBgLine`, `uBgAccent` and `uFraserMid` as globals that each
+shader fills with `fxSetup(index)`. The five base colours reach the shader as HSL (`uBgHsl`),
+worked out on the CPU only when the theme changes. While the background's rainbow is below 0.001 (so
+with Breathe, Sound pulse and Sound hue, which only move strength and the sound hue) the five final
+colours (`uBgFinal`) are worked out on the CPU too, only when strength, sound hue or the theme
+changed, with the maths of `packages/colour` (`fx.ts`, the same formulas as `fxApply`), and
+`uFxCpu` is 1, so `fxSetup` just copies them: no per-pixel colour work. While Rainbow is on
+(`uFxCpu` 0) `fxSetup` shifts the hue of the HSL, scales the saturation and converts back for each
+pixel, with the background's Breathe strength multiplier and a hue offset of the clock plus 0.08 of a turn per element index.
+`ShaderBackground` does this in the mesh's `onBeforeRender`, so it also runs when only the colour
+moves and the pattern does not. Toggling an effect changes uniforms only; no shader is rebuilt. The index is
 continuous, never floored, so the hue flows smoothly through lines, fills, rows or rings with no
 visible step: tunnel `w - 0.25`; grid `(q.x + q.y) / cell` on the bent position; moire the radius of
 each set over the spacing, summed; waves `u / 2 + 0.25`; cafe `p.y / T + p.x / 2T`; scintillating
 `g.x + g.y`; Zollner `q.y / S`; Fraser `log(dist / r0) / log(4/3)`, for the middle tone only (the
-dashes stay pure black and white). Nothing is rebuilt: three shared uniforms (`uFxStrength`,
-`uFxHue`, `uFxRainbow`, the background's own) are the only per-frame colour change. Thumbnails pass a `ColourFx` that
+dashes stay pure black and white). Nothing is rebuilt: the shared uniforms (`uFxStrength`,
+`uFxHue`, `uFxRainbow`, `uFxSoundHue`, the background's own) and the CPU colours are the only
+per-frame colour change. Thumbnails pass a `ColourFx` that
 never moves.
 
 Gravity (0.5.0). The shared `GravityField` ([star-look.md](star-look.md)) is passed in the

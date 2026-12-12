@@ -99,6 +99,16 @@ export class ShapeObject implements ObjectInstance {
     out.offsetY = this.body.position.y;
   }
 
+  restPose(): void {
+    this.angle = 0;
+    this.float = 0;
+    this.floatAmount = 1;
+    this.body.rotation.z = 0;
+    this.shadowPivot.rotation.z = 0;
+    this.body.position.y = 0;
+    if (this.shape.hasPath) this.shapeMaterial.head.value = 0;
+  }
+
   update(dt: number, frame: ObjectFrame): void {
     const { shape, options } = this;
     // The shape keeps its angle when it stops turning: it does not jump back.

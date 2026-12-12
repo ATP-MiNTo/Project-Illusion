@@ -41,10 +41,10 @@ both layers and are not written again.
    hidden the selector shows Background and its Object and Both options are disabled; the earlier
    choice returns when the object is shown (runtime only, nothing is saved).
 2. Dragging a slider updates the theme live, also while motion is stopped, with no storage write.
-   Releasing it (the `change` event) saves once and rebuilds the thumbnails of the edited layer (object
-   thumbnails for the object colour, background thumbnails for the background colour, both kinds
-   with Both).
-3. Picking a preset moves both sliders of the layer, saves, and rebuilds the thumbnails of the edited layer or layers.
+   Releasing it (the `change` event) saves once and marks the thumbnails due again (object thumbnails for the object colour; the
+   background colour marks the background thumbnails and the object thumbnails, which stand on its
+   darkest tone; Both marks each once). They are redrawn one per frame, see [pickers.md](pickers.md).
+3. Picking a preset moves both sliders of the layer, saves, and marks the thumbnails of the edited layer or layers due again.
 4. Each frame the loop calls `ColourFx.step(dt, settings)`. Each layer has its own breathe and hue
    clocks, advanced by real `dt` times that layer's effective colour speed
    (`effectiveObjectColourSpeed` or `effectiveBackgroundColourSpeed`: 0 while its hold is set,

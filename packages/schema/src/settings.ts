@@ -69,6 +69,8 @@ export interface Settings {
   keyboardReactions: boolean;
   soundLevel: boolean;
   soundFrequency: boolean;
+  /** Gain on the audio numbers before they are analysed: the Sound sensitivity slider. */
+  soundSensitivity: number;
   soundPulseObject: boolean;
   soundHueObject: boolean;
   soundPulseBackground: boolean;
@@ -88,6 +90,10 @@ export interface Settings {
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 1.5;
 export const SIZE_STEP = 0.05;
+
+export const SOUND_SENSITIVITY_MIN = 0.25;
+export const SOUND_SENSITIVITY_MAX = 2;
+export const SOUND_SENSITIVITY_STEP = 0.05;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   object: 'triangle',
@@ -116,6 +122,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   keyboardReactions: true,
   soundLevel: false,
   soundFrequency: false,
+  soundSensitivity: 1,
   soundPulseObject: false,
   soundHueObject: false,
   soundPulseBackground: false,
@@ -161,6 +168,7 @@ const fieldSchemas = {
   keyboardReactions: z.boolean(),
   soundLevel: z.boolean(),
   soundFrequency: z.boolean(),
+  soundSensitivity: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
   soundPulseObject: z.boolean(),
   soundHueObject: z.boolean(),
   soundPulseBackground: z.boolean(),
@@ -254,6 +262,7 @@ export function parseSettings(raw: unknown): Settings {
     keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),
     soundLevel: field(source, 'soundLevel', d.soundLevel),
     soundFrequency: field(source, 'soundFrequency', d.soundFrequency),
+    soundSensitivity: field(source, 'soundSensitivity', d.soundSensitivity),
     soundPulseObject: field(source, 'soundPulseObject', d.soundPulseObject),
     soundHueObject: field(source, 'soundHueObject', d.soundHueObject),
     soundPulseBackground: field(source, 'soundPulseBackground', d.soundPulseBackground),
