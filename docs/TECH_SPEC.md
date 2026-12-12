@@ -83,7 +83,7 @@ previews live without a storage write.
 | `bubbleAutoHide` | boolean | false |
 | `bubblePosition` | `topLeft`, `topCentre`, `topRight`, `bottomLeft`, `bottomCentre`, `bottomRight` (`BUBBLE_POSITION_IDS`) | `bottomRight` |
 | `size` | 0.5 to 1.5 | 1 |
-| `quality` | `auto`, `max`, `high`, `medium`, `low` | `auto` |
+| `quality` | `auto`, `ultra`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
 
 A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
@@ -96,6 +96,7 @@ Pure, in `packages/quality`.
 
 | Level | Frame cap | Rendering |
 |---|---|---|
+| Ultra | None (display rate) | As Max, plus 4 samples per pixel, motion blur, 8 sample RGBA8 object layer sized to the object's box, with glow, 512 px fields, Mobius 288 by 20, dither, Display P3 where available. Manual only, mains only |
 | Max | None (display rate) | Native pixel ratio, extra detail |
 | High | 60 | Full detail, pixel ratio up to 2 |
 | Medium | 30 | Reduced |
@@ -122,8 +123,9 @@ Auto from system CPU:
   or level change.
 - Before the first reading, and when the helper is unreachable, Auto starts at High and never goes
   above it.
-- Manual levels ignore CPU, memory and frame timing. Manual Max is allowed only on mains power. On
-  battery or unknown power it runs High and shows why, and returns to Max when mains is confirmed.
+- Manual levels ignore CPU, memory and frame timing. Manual Ultra and Max are allowed only on mains power.
+  On battery or unknown power they run High and show why, and return when mains is confirmed. Auto
+  never picks Ultra.
   Unknown counts as not mains.
 
 Render scale is separate from device pixel ratio, so a level change does not cause a resize every
@@ -303,6 +305,10 @@ them while Low holds, and show a note when the saved speed is above 2.
 | Memory | `vm_stat` or `memory_pressure` (`os.freemem()` reads too low) | `os.freemem()` and `os.totalmem()` |
 | Power | `pmset -g batt` | `Win32_Battery` |
 
+Linux has no extra reading but power: it comes from `/sys/class/power_supply` (fixed path, no
+shell): a Mains or USB supply with `online` 1 is `mains`, else any Battery is `battery`, no
+battery is `mains`, and an unreadable folder is `unknown`. At most 16 entries are read, 64 bytes a file.
+
 Do not use `os.loadavg()`: it is always zero on Windows. Concurrent requests share one reading.
 Cache power for 15 s. No battery means `mains`.
 
@@ -363,22 +369,23 @@ use its events too, so unplugging applies at once.
 
 `GET /api/audio` returns exactly `{ "available": boolean, "reason": "unsupported" | "needs-permission" | "needs-swiftc" | null }`.
 `GET /api/audio/stream` answers `200 application/x-ndjson` with `Cache-Control: no-store`,
-`X-Content-Type-Options: nosniff` and `X-Accel-Buffering: no`, and sends one line about 30 times a
+`X-Content-Type-Options: nosniff` and `X-Accel-Buffering: no`, and sends one line about 60 times a
 second until the request closes:
 
 ```json
-{"l":0.420,"b":0.310,"t":0.100}
+{"l":0.420,"b":0.310,"m":0.200,"t":0.100}
 ```
 
-`l` is loudness (a soft log curve over -60 dB to 0 dB), `b` bass (20 to 250 Hz) and `t` treble
-(4 to 12 kHz), each 0 to 1 with a slow-decaying peak as automatic gain for `b` and `t`. Where audio
+`l` is loudness (a soft log curve over -60 dB to 0 dB), `b` bass (20 to 250 Hz), `m` mid (250 Hz to
+4 kHz) and `t` treble (4 to 12 kHz), each 0 to 1 with a slow-decaying peak as automatic gain for
+`b`, `m` and `t`. Where audio
 cannot be captured the stream ends at once with no line.
 
 | | macOS | Windows | Other |
 |---|---|---|---|
 | Needs | macOS 14.2 or later (Darwin 23.2), Xcode command line tools (`xcode-select -p`), System Audio Recording permission (asked once) | Windows with the default playback device; nothing to install | none |
 | Capture | `audio-tap.swift`, a Core Audio process tap: stereo global tap, private aggregate device, an IOProc that reads float samples | `audio.ps1`: inline C#, WASAPI shared-mode loopback of the default render device by COM interop, float32 or int16 | `available: false`, `unsupported` |
-| Analysis | Two biquad band filters per band (cheaper than an FFT): bass 20 Hz high-pass then 4th-order 250 Hz low-pass, treble 4th-order 4 kHz high-pass then 12 kHz low-pass, RMS every 33 ms | Same | none |
+| Analysis | Two biquad band filters per band (cheaper than an FFT): bass 20 Hz high-pass then 4th-order 250 Hz low-pass, mid 20 Hz high-pass, 4th-order 250 Hz high-pass then 4th-order 4 kHz low-pass, treble 4th-order 4 kHz high-pass then 12 kHz low-pass, RMS every 16 ms (Windows asks for a 1 ms timer) | Same | none |
 | Reasons | `unsupported` (older macOS), `needs-swiftc` (no tools or the compile failed), `needs-permission` (the tap could not be created) | `unsupported` (loopback not possible) | `unsupported` |
 
 A program that cannot capture prints `{"available":false}` (macOS adds a reason) once and idles

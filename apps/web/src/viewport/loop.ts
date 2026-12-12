@@ -18,6 +18,9 @@ export const MAX_DT_MS = 100;
 /** Key effects run no faster than this multiple of real time, whatever the speed. */
 export const REACTION_SPEED_CAP = 2;
 
+/** Ultra blurs the background across a frame only above this speed. */
+const BLUR_SPEED = 2;
+
 export interface LoopHooks {
   /** A rendered frame, with the time since the previous rendered frame. Not sent while idle. */
   onFrameSample(dtMs: number, nowMs: number): void;
@@ -153,7 +156,8 @@ export class FrameLoop {
       backgroundSpeed > 0 ||
       fx.animating(c) ||
       this.stage.starSettling ||
-      this.stage.backgroundSettling(reversed);
+      this.stage.backgroundSettling(reversed) ||
+      this.viewport.bloomSettling;
 
     const previewing = this.hooks.stepPreview(dt);
     if (!animating && !this.dirty && !moving) {
@@ -168,6 +172,8 @@ export class FrameLoop {
     this.stage.stepBackgroundDirection(dt, reversed);
     fx.step(dt, c);
     this.stage.stepEffects(dt, s.hidden);
+    // Ultra glow: the mid band only while sound is fresh and motion is allowed; else the base.
+    this.viewport.stepBloom(dt, heard.fresh && !s.reducedMotion ? heard.mid : 0);
     if (objectSpeed > 0 && !s.hidden) {
       this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s.cubeSpin, s.floating);
     }
@@ -192,13 +198,17 @@ export class FrameLoop {
         sign,
         s.soundLevel && heard.fresh ? heard.level : 0,
         this.input,
+        // Motion blur only while the pattern runs fast, and never with reduced motion.
+        backgroundSpeed > BLUR_SPEED && !s.reducedMotion,
       );
+    } else {
+      this.stage.stopBackgroundBlur();
     }
     // Presses are for this frame only. A background at speed 0 was not updated, so they are
     // dropped.
     this.input.clearKeys();
     this.stage.place(this.placement);
-    this.viewport.render(!s.hidden);
+    this.viewport.render(!s.hidden, this.stage.box);
     if (animating && !previewing) this.hooks.onFrameSample(elapsed, now);
   };
 }

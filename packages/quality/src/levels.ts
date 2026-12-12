@@ -1,8 +1,9 @@
-export type Level = 'max' | 'high' | 'medium' | 'low';
+export type Level = 'ultra' | 'max' | 'high' | 'medium' | 'low';
 export type QualityMode = 'auto' | Level;
 export type Power = 'mains' | 'battery' | 'unknown';
 
-export const LEVEL_ORDER: readonly Level[] = ['max', 'high', 'medium', 'low'];
+/** The ladder Auto walks, best first. Ultra is manual only and is never on it. */
+export const AUTO_ORDER: readonly Level[] = ['max', 'high', 'medium', 'low'];
 
 export interface LevelParams {
   /** Frame cap in frames per second, 0 for none (display rate). */
@@ -13,13 +14,54 @@ export interface LevelParams {
   readonly renderScale: number;
   /** Detail passed to backgrounds, 0 (lowest) to 3 (extra). */
   readonly detail: number;
+  /** Background samples per pixel: 1, or 4 for supersampling. */
+  readonly samples: number;
+  /** Blur fast backgrounds by sampling across the frame's time step. */
+  readonly motionBlur: boolean;
+  /** Side of the baked shadow and field textures, in texels. */
+  readonly fieldSize: number;
+  /** Multisample count for the object layer, 0 to draw it straight to the canvas. */
+  readonly objectSamples: number;
+  /** Soft glow round the bright parts of the object layer. */
+  readonly bloom: boolean;
+  /** A fixed ordered dither at the output, against banding. */
+  readonly dither: boolean;
+  /** Asks for the wide colour (Display P3) drawing buffer where the screen has it. */
+  readonly wideGamut: boolean;
+  /** Mobius strip segments: along the strip, across it. */
+  readonly mobiusSegments: readonly [number, number];
 }
 
+const BASE = {
+  samples: 1,
+  motionBlur: false,
+  fieldSize: 256,
+  objectSamples: 0,
+  bloom: false,
+  dither: false,
+  wideGamut: false,
+  mobiusSegments: [144, 10] as const,
+};
+
 export const LEVELS: Readonly<Record<Level, LevelParams>> = {
-  max: { frameCap: 0, pixelRatioCap: 0, renderScale: 1, detail: 3 },
-  high: { frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2 },
-  medium: { frameCap: 30, pixelRatioCap: 1.5, renderScale: 0.85, detail: 1 },
-  low: { frameCap: 20, pixelRatioCap: 1, renderScale: 0.7, detail: 0 },
+  ultra: {
+    frameCap: 0,
+    pixelRatioCap: 0,
+    renderScale: 1,
+    detail: 3,
+    samples: 4,
+    motionBlur: true,
+    fieldSize: 512,
+    objectSamples: 8,
+    bloom: true,
+    dither: true,
+    wideGamut: true,
+    mobiusSegments: [288, 20],
+  },
+  max: { frameCap: 0, pixelRatioCap: 0, renderScale: 1, detail: 3, ...BASE },
+  high: { frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2, ...BASE },
+  medium: { frameCap: 30, pixelRatioCap: 1.5, renderScale: 0.85, detail: 1, ...BASE },
+  low: { frameCap: 20, pixelRatioCap: 1, renderScale: 0.7, detail: 0, ...BASE },
 };
 
 export type PressureState = 'nominal' | 'fair' | 'serious' | 'critical';

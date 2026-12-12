@@ -4,7 +4,7 @@ Status: Built. PRD: [5.6](../PRD.md#56-quality). Spec: [6](../TECH_SPEC.md#6-qua
 
 ## Purpose
 
-Manual levels or Auto, which lowers resource use when the computer is busy.
+Manual levels (from 0.11.0 including Ultra) or Auto, which lowers resource use when the computer is busy.
 
 ## Data model
 
@@ -26,11 +26,16 @@ label.
 1. Frame samples and readings feed the governor.
 2. A level change adjusts frame cap, pixel ratio and render scale, and background detail (in
    `controller.ts`, only when the level changes).
-3. Power state greys or restores Max. Manual Max is allowed only on mains. On battery or unknown
-   power it runs High and shows why, and returns to Max when mains is confirmed. A machine without
-   a battery counts as mains.
-4. The quality slider skips a greyed Max by remapping the input value in the direction of travel,
-   for pointer and keyboard alike.
+3. Power state greys or restores Ultra and Max. Manual Ultra and Max are allowed only on mains. On
+   battery or unknown power they run High and show why ("Ultra needs mains power. Running High on
+   battery.", or "... needs confirmed mains power. Running High until it is known."), and return
+   when mains is confirmed. A machine without a battery counts as mains. Auto never picks Ultra:
+   its ladder is `AUTO_ORDER` (Max, High, Medium, Low) and nothing in it changed.
+4. The quality slider skips a greyed Ultra and Max together by remapping the input value in the
+   direction of travel (up from High lands on Auto, down from Auto lands on High), for pointer and
+   keyboard alike; a committed change onto either reverts to the last stop. The stops are Auto,
+   Ultra, Max, High, Medium, Low. "Ultra" has a glitch effect (`.glitch`, a 0.4 s burst every 4 s,
+   off under reduced motion and while greyed).
 5. While the level in use is Low, the effective motion speed of each layer is the lesser of the
    saved speed and 2x (`effectiveObjectSpeed` and `effectiveBackgroundSpeed` in the store). The
    saved speed is untouched and applies again when the level leaves Low. The motion sliders grey
@@ -70,5 +75,29 @@ by the owner).
 - CPU and memory limits are proposed values. The frame-timing recovery times are also proposed.
 - Level parameters: Max has no cap, native pixel ratio, detail 3. High 60 fps, ratio up to 2. Medium
   30 fps, ratio up to 1.5, scale 0.85. Low 20 fps, ratio 1, scale 0.7.
+- Ultra (0.11.0): as Max plus background samples 4, motion blur, field size 512, object samples 8
+  (clamped to the card's `maxSamples`), bloom, dither, wide gamut and Mobius segments 288 by 20.
+  The other levels have samples 1, no blur, field size 256, object samples 0 (the object is drawn
+  straight to the canvas), no bloom, no dither, sRGB and segments 144 by 10. Frame samples are
+  ignored in every manual mode. Crossing into or out of Ultra rebuilds the live object (new
+  shadow baker and Mobius mesh) and resets its turn and bob; a change between other levels does not.
+  It needs WebGL2 features that every supported browser has; Display P3 is used only where the
+  screen reports `(color-gamut: p3)` and the context accepts `drawingBufferColorSpace`, otherwise
+  (Firefox, Linux WebKitGTK, sRGB screens) it stays sRGB with no error. Apple GPUs often offer 4
+  samples, which is then what the object layer gets. Ultra is heavy: use it on a machine on mains
+  power with a capable GPU.
+- Linux power (0.11.0): the helper reads it from `/sys/class/power_supply`, so Max and Ultra can run
+  on Linux (before, Linux power was always unknown and both ran High). A machine with no battery
+  counts as mains.
+- Ultra memory: the object target is RGBA8 and box sized (the object plus its shadow and a 48 px
+  glow pad), made in multiples of 64 px and reused. A 1000 x 1000 px box at 8 samples (RGBA8 plus
+  depth) is about 64 MB. Details in [star-look.md](star-look.md). `LevelParams.bloom` false skips
+  the glow passes.
+- High performance GPU: the renderer is made once. If the saved level at start is Ultra it asks for
+  `powerPreference: 'high-performance'`, otherwise `'default'`, so laptops do not wake the discrete
+  card for other levels. Switching to Ultra mid-session keeps the current context; the next launch
+  uses the high performance card. Browsers on macOS with two GPUs honour the hint. Chrome and
+  WebView2 on Windows generally pick the GPU per app from the Windows Graphics settings, so the
+  owner may need to set the browser to "High performance" there.
 - A lift of the frame limit counts as failed when overload returns within 15 s; the wait then
   doubles, up to 16 minutes.

@@ -5,7 +5,9 @@ Status: Built. PRD: [5.3](../PRD.md#53-backgrounds), [5.5](../PRD.md#55-colour),
 ## Purpose
 
 Lets the backgrounds and the colour react to what the computer is playing. The helper listens to the
-system output and sends the page three numbers (loudness, bass, treble), about 30 times a second.
+system output and sends the page four numbers (loudness, bass, mid, treble), about 60 times a second (0.11.0; it was
+three numbers, 30 a second). The mid band was added for the Ultra glow; it is not a full spectrum.
+Sound capture is not supported on Linux, so there the glow stays at its base strength.
 The sound itself is analysed in memory and thrown away: never recorded, stored or sent.
 
 ## Data model
@@ -19,15 +21,20 @@ switches `soundPulseObject`, `soundHueObject`, `soundPulseBackground` and `sound
 (`unsupported`, `needs-permission`, `needs-swiftc` or `null`) and `soundListening`.
 
 `GET /api/audio`: `{ "available": boolean, "reason": "unsupported" | "needs-permission" | "needs-swiftc" | null }`.
-`GET /api/audio/stream`: `application/x-ndjson`, one line `{"l":0.420,"b":0.310,"t":0.100}` about 30
+`GET /api/audio/stream`: `application/x-ndjson`, one line `{"l":0.420,"b":0.310,"m":0.200,"t":0.100}` about 60
 times a second. `l` is loudness (a soft log curve from -60 dB to 0 dB), `b` is bass energy (20 to 250
-Hz) and `t` is treble energy (4 to 12 kHz), each 0 to 1. Bass and treble are divided by a slowly
-falling peak (half-life about 10 s), so quiet and loud music both fill the range.
+Hz), `m` is mid energy (250 Hz to 4 kHz) and `t` is treble energy (4 to 12 kHz), each 0 to 1. Bass,
+mid and treble are divided by a slowly falling peak (half-life about 10 s; the decay is 0.998850 a
+frame at 60 frames a second), so quiet and loud music both fill the range.
 
-`SoundLevels` (page, one preallocated object): `level`, `bass`, `treble`, `beat`, `trebleBeat`,
+`SoundLevels` (page, one preallocated object): `level`, `bass`, `mid`, `treble`, `beat`, `trebleBeat`,
 `fresh`. Smoothing: attack 40 ms, release 250 ms. A beat is a value of at least 0.4 that is at least
 0.25 above its running mean, with a 0.5 s pause after it, so at most 2 a second. `fresh` is true when
-numbers arrived in the last 500 ms.
+numbers arrived in the last 500 ms. The detector's running mean follows with a time constant of
+650 ms using the time between lines (it was a fixed 0.05 a line, tuned at 30 lines a second), so
+beats are the same at 60 lines a second. `mid` is smoothed like the others and drives only the
+Ultra glow (`Viewport.stepBloom`): base strength 0.6 plus up to 0.5, eased with a 0.6 s time
+constant, and held at the base with no fresh sound or with reduced motion.
 
 ## Code map
 
@@ -58,11 +65,11 @@ numbers arrived in the last 500 ms.
    to 30 s.
 3. Helper: a valid stream request opens the audio session. A new valid stream ends the previous one
    (one at a time). The child starts, its lines are checked (numbers finite, clamped to 0 to 1, lines
-   over 256 characters dropped, at most about 50 a second forwarded) and written to the response.
+   over 256 characters dropped, frames closer than 12 ms dropped, so at most about 80 a second forwarded) and written to the response.
    When `res.write` returns false, frames are dropped until `drain`, never queued. The stream ends
    when the request closes.
 4. Sound sensitivity: each frame from the stream is multiplied by `soundSensitivity` (loudness,
-   bass and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
+   bass, mid and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
    the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
    frame. The gain is read from the store, so nothing is allocated. The helper sends the
    unscaled numbers. The page 2 slider has 1x in the middle of its track (see
@@ -86,8 +93,10 @@ numbers arrived in the last 500 ms.
 6. Windows: `audio.ps1` compiles inline C# with `Add-Type` and captures the default playback device
    by WASAPI shared-mode loopback (COM interop: `IMMDeviceEnumerator`, `IAudioClient` with
    `AUDCLNT_STREAMFLAGS_LOOPBACK`, `IAudioCaptureClient`), float32 or int16 including
-   `WAVE_FORMAT_EXTENSIBLE`, mixes to mono, and every 33 ms analyses with biquad filters: bass is a 20
-   Hz high-pass then a 4th-order 250 Hz low-pass, treble a 4th-order 4 kHz high-pass then a 12 kHz
+   `WAVE_FORMAT_EXTENSIBLE`, mixes to mono, and every 16 ms (a 1 ms timer period is requested with `timeBeginPeriod` and given back at the end,
+   so frames are not rounded to the 15.6 ms tick; the loop sleeps until the next frame, about 60 wakeups a second) analyses with biquad filters: bass is a 20
+   Hz high-pass then a 4th-order 250 Hz low-pass, mid a 20 Hz high-pass, a 4th-order 250 Hz
+   high-pass, then a 4th-order 4 kHz low-pass, treble a 4th-order 4 kHz high-pass then a 12 kHz
    low-pass. Filters are cheaper than an FFT and robust. If the default device changes it reopens.
 7. macOS 14.2 or later: the helper checks `os.release()` and `xcode-select -p` (so that
    `/usr/bin/swiftc` never opens the installer dialog). On the first stream it hashes
@@ -158,4 +167,6 @@ and Playwright with a fake audio helper for the reactions and the per-layer soun
   silence instead of an error, so the status can say Listening while nothing reacts.
 - Decision: the capture programs are shipped as source and compiled on the user's machine, so no
   binary of unknown origin is ever run.
-- Decision: no FFT. Two band filters per band are cheap and enough for bass and treble.
+- Decision: no FFT. Two band filters per band are cheap and enough for bass, mid and treble.
+- The 0.11.0 mid band and 60 a second rate in `audio.ps1` and `audio-tap.swift` could not be
+  compiled or run in the build session (Linux only); the owner must try them on Windows and macOS.

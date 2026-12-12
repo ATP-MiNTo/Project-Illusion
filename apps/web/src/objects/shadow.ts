@@ -12,7 +12,9 @@ import {
 } from 'three';
 import type { Object3D, Texture, WebGLRenderer } from 'three';
 
-const SIZE = 256;
+/** The blur reaches the same distance in object units at any texture size: steps are in UV. */
+const FINE_STEP = 1.6 / 256;
+const COARSE_STEP = 4 / 256;
 /** The shadow texture covers this many object units each side of the centre. */
 export const SHADOW_EXTENT = 1.4;
 
@@ -61,11 +63,15 @@ export class ShadowBaker {
   private readonly temp: WebGLRenderTarget;
   /** The wide blur works in half floats where it can, so its slope has no 8-bit steps. */
   private readonly wideTemp: WebGLRenderTarget;
-  /** The silhouette is drawn here antialiased at twice SIZE, so an edge moves by sub-texels. */
+  /** The silhouette is drawn here antialiased at twice the size, so an edge moves by sub-texels. */
   private readonly silhouetteTarget: WebGLRenderTarget;
   private readonly precise: boolean;
 
-  constructor(private readonly renderer: WebGLRenderer) {
+  /** `size` is the side of the textures in texels: 256, or 512 at Ultra. */
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    readonly size = 256,
+  ) {
     this.blurMaterial = new ShaderMaterial({
       vertexShader: BLUR_VERTEX,
       fragmentShader: BLUR_FRAGMENT,
@@ -80,7 +86,7 @@ export class ShadowBaker {
     this.precise = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
     this.temp = this.makeTarget();
     this.wideTemp = this.makeWideTarget();
-    this.silhouetteTarget = new WebGLRenderTarget(SIZE * 2, SIZE * 2, {
+    this.silhouetteTarget = new WebGLRenderTarget(size * 2, size * 2, {
       depthBuffer: false,
       samples: Math.min(4, renderer.capabilities.maxSamples),
       minFilter: LinearFilter,
@@ -90,7 +96,7 @@ export class ShadowBaker {
   }
 
   makeTarget(): WebGLRenderTarget {
-    return new WebGLRenderTarget(SIZE, SIZE, {
+    return new WebGLRenderTarget(this.size, this.size, {
       depthBuffer: false,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
@@ -99,7 +105,7 @@ export class ShadowBaker {
 
   /** A target for `bakeWide`: half floats when the graphics card can draw to them. */
   makeWideTarget(): WebGLRenderTarget {
-    return new WebGLRenderTarget(SIZE, SIZE, {
+    return new WebGLRenderTarget(this.size, this.size, {
       depthBuffer: false,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
@@ -112,7 +118,7 @@ export class ShadowBaker {
     const r = this.renderer;
     this.drawSilhouette(silhouette);
 
-    const step = 1.6 / SIZE;
+    const step = FINE_STEP;
     this.pass(this.silhouetteTarget.texture, out, step, 0);
     this.pass(out.texture, this.temp, 0, step);
     this.pass(this.temp.texture, out, step * 0.6, 0);
@@ -130,8 +136,8 @@ export class ShadowBaker {
     const temp = this.wideTemp;
     this.drawSilhouette(silhouette);
 
-    const fine = 1.6 / SIZE;
-    const coarse = 4 / SIZE;
+    const fine = FINE_STEP;
+    const coarse = COARSE_STEP;
     this.pass(this.silhouetteTarget.texture, out, fine, 0);
     this.pass(out.texture, temp, 0, fine);
     this.pass(temp.texture, out, coarse, 0);

@@ -28,7 +28,7 @@ flowchart LR
   Q -- level --> LOOP
   UI -- music bubble commands --> H
   H -- title, artist, position --> UI
-  H -- loudness, bass, treble --> IN
+  H -- loudness, bass, mid, treble --> IN
   H --> OS
   HB -- signed notice --> H
   H -- notice lines --> UI
@@ -49,10 +49,29 @@ sequenceDiagram
   L->>I: read state
   L->>S: update object (dt x objectSpeed), skipped at 0
   L->>S: update background (dt x backgroundSpeed), skipped at 0
-  L->>S: place object for panel state and render once
+  L->>S: place object for panel state and render once (see the render flow below)
   L->>Q: frame sample
   Q-->>L: level (only when it changes)
 ```
+
+## Render flow
+
+```mermaid
+flowchart LR
+  BG[Background pass<br/>1 sample, or 4 at Ultra] --> C[Canvas]
+  OBJ[Object scene] -- below Ultra: drawn straight on --> C
+  OBJ -- Ultra --> T[Multisampled RGBA8 object target<br/>box sized, transparent, premultiplied]
+  T --> BR[Bright pass, blur at 1/2, 1/4, 1/8]
+  T --> CO[Composite quad over the box<br/>obj + glow over the canvas]
+  BR --> CO --> C
+```
+
+The glow is made from the object layer only, never from the background. The Ultra targets exist
+only while Ultra is the level in use, and they cover only the object's box (the stage computes it
+each frame in drawing pixels, a multiple of 64 px of allocation, reused), so memory scales with the
+object and not the screen (about 64 MB for a 1000 x 1000 px box at 8 samples). Ultra also asks for a Display P3 canvas where the screen and
+the browser allow it. See [features/star-look.md](features/star-look.md) and
+[features/quality.md](features/quality.md).
 
 ## Reading flow
 
@@ -100,7 +119,7 @@ sequenceDiagram
   S->>H: GET /api/audio/stream (only while a sound option is on, tab visible, level not Low)
   H->>H: zero-trust checks, one stream at a time
   H->>A: start (second child), stdin kept open
-  A-->>H: {"l","b","t"} about 30 a second
+  A-->>H: {"l","b","m","t"} about 60 a second
   H-->>S: validated lines (drops frames while the socket is full)
   L->>S: step (smooth, beat flags)
   L->>L: level to backgrounds and colour, beats to the key queue (at most 2 a second)

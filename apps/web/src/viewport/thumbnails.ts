@@ -72,6 +72,7 @@ export class Thumbnails {
     dtReal: 0,
     sign: 1,
     sound: 0,
+    blur: false,
   };
   private readonly entries = new Map<string, Entry>();
   private readonly slots = new Map<string, Slot>();

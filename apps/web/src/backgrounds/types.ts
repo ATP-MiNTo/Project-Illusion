@@ -28,6 +28,8 @@ export interface BackgroundFrame {
   sign: number;
   /** Smoothed loudness, 0 to 1. Always 0 while Sound level is off. */
   sound: number;
+  /** True while the speed is high enough for motion blur and reduced motion is off. */
+  blur: boolean;
 }
 
 /** A full-screen illusion. Reads `InputSource`, never DOM events. */
@@ -40,6 +42,10 @@ export interface BackgroundInstance {
   /** Size in CSS pixels and the ratio of drawing pixels to CSS pixels. */
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void;
   setDetail(detail: number): void;
+  /** Ultra: samples per pixel (1 or 4), motion blur on or off, and the output dither. */
+  setQuality(samples: number, motionBlur: boolean, dither: boolean): void;
+  /** Stops any motion blur, for frames drawn while the pattern is not advancing. */
+  clearBlur(): void;
   /**
    * Eases the slant of the lines towards Rising (false) or Falling (true) by `dt` seconds. Only
    * the backgrounds with `directionMode: 'slant'` use it. The first step snaps to the target.

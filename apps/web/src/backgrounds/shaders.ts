@@ -2,6 +2,8 @@
  * Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts,
  * which declares the key effect uniforms: `uKey[8]` (x, y, age in reaction seconds with -1 for a free
  * slot, and a per-instance value in w), `uLife` and `uPhase`, and `uSound`, the eased loudness. A shader skips free slots at once.
+ * Each one defines `vec3 bgColour(vec2 fragCoord, float tm)`, the colour at a window position and a
+ * time in the loop; `main` in base.ts calls it once, or four times when supersampling.
  */
 
 /** Pixels between the rings of the moire sets. */
@@ -37,16 +39,16 @@ export const SCINT_CELL = 64;
 export const SCINT_DRIFT: readonly [number, number] = [6, 3];
 
 export const TUNNEL = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 c = R * 0.5 + (uPointer - 0.5) * R * 0.35 * uPresence;
   float scale = 0.5 * min(R.x, R.y);
   float r = length((p - c) / scale);
   float depth = log(r + 0.03);
   // 16 rings pass per loop, so the loop is seamless. Rings move towards the vanishing point.
   // uPhase is the speed burst: whole rings the CPU has added, wrapped at one ring.
-  float w = 3.2 * depth + 16.0 * (uTime / uPeriod) + uPhase;
+  float w = 3.2 * depth + 16.0 * (tm / uPeriod) + uPhase;
   // The hue flows continuously with the ring coordinate, so it never steps.
   fxSetup(w - 0.25);
   float band = cos(TAU * w);
@@ -56,16 +58,16 @@ void main() {
   float edge = 1.0 - smoothstep(0.0, e * 2.5 + 0.02, abs(band));
   col = mix(col, uBgLine, edge * 0.5);
   col = mix(uBgDark * 0.5, col, smoothstep(0.02, 0.5, r));
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
 export const GRID = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 m = uPointer * R;
-  float ph = uTime / uPeriod * TAU;
+  float ph = tm / uPeriod * TAU;
   float cell = 48.0;
   vec2 q = p;
   // Slow wobble, two cycles per loop.
@@ -99,15 +101,15 @@ void main() {
   col = mix(col, uBgLine, line);
   float cellFill = smoothstep(0.0, 0.5, min(f.x, f.y) / (cell * 0.5));
   col += uBgMid * 0.12 * cellFill;
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
 export const MOIRE = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
-  float ph = uTime / uPeriod * TAU;
+  vec2 p = bendPos(fragCoord);
+  float ph = tm / uPeriod * TAU;
   vec2 c1 = R * 0.5;
   // The second set drifts round a small circle, once per loop, and follows the cursor.
   vec2 c2 = c1 + vec2(cos(ph), sin(ph)) * R.y * 0.04 + (uPointer - 0.5) * R * 0.25 * uPresence;
@@ -135,16 +137,16 @@ void main() {
   col += uBgMid * m1 * 1.1;
   col += uBgMid * m2 * 1.1;
   col = mix(col, uBgLine, m1 * m2 * 0.9);
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
 export const WAVES = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 m = uPointer * R;
-  float ph = uTime / uPeriod * TAU;
+  float ph = tm / uPeriod * TAU;
   float y = p.y;
   // Loud sound makes the waves taller, by up to 90 percent.
   float tall = 1.0 + ${WAVES_SOUND_GAIN.toFixed(1)} * uSound;
@@ -175,14 +177,14 @@ void main() {
   vec3 col = mix(uBgDark, uBgMid, s);
   float edge = 1.0 - smoothstep(0.0, e * 2.0 + 0.03, abs(t - 0.5));
   col = mix(col, uBgLine, edge * 0.45);
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
 export const CAFE = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 m = uPointer * R;
   float T = ${CAFE_TILE.toFixed(1)};
   // The mortar is a tenth of a tile high and mid grey, between the dark and light tiles.
@@ -194,7 +196,7 @@ void main() {
   float odd = mod(row, 2.0);
   float dir = odd < 0.5 ? 1.0 : -1.0;
   // Neighbouring rows slide opposite ways: 10 pattern repeats (two tiles each) per loop.
-  float shift = dir * (uTime / uPeriod) * 10.0 * 2.0 * T;
+  float shift = dir * (tm / uPeriod) * 10.0 * 2.0 * T;
   // The cursor shifts the rows nearby.
   float k = (rowC - m.y) / (T * 2.2);
   shift += dir * uPresence * exp(-k * k) * T * 0.8;
@@ -216,7 +218,7 @@ void main() {
   float aa = aaw();
   float mortar = 1.0 - smoothstep(mortarW * 0.5 - aa * 0.5, mortarW * 0.5 + aa, dy);
   col = mix(col, mix(uBgDark, uBgLine, 0.5), mortar);
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
@@ -225,12 +227,12 @@ float hash21(vec2 v) {
   return fract(sin(dot(v, vec2(127.1, 311.7))) * 43758.5453);
 }
 
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 m = uPointer * R;
   float cell = ${SCINT_CELL.toFixed(1)};
-  vec2 drift = vec2(${SCINT_DRIFT[0].toFixed(1)}, ${SCINT_DRIFT[1].toFixed(1)}) * cell * (uTime / uPeriod);
+  vec2 drift = vec2(${SCINT_DRIFT[0].toFixed(1)}, ${SCINT_DRIFT[1].toFixed(1)}) * cell * (tm / uPeriod);
   vec2 g = (p + drift) / cell;
   vec2 f = abs(fract(g + 0.5) - 0.5) * cell;
   float aa = aaw();
@@ -265,14 +267,14 @@ void main() {
   vec3 col = uBgDark;
   col = mix(col, uBgMid * 0.85, bars);
   col = mix(col, dotCol, dotM);
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
 export const ZOLLNER = /* glsl */ `
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 m = uPointer * R;
   // Direction eases the slant of the lines from +angle (Rising, uSlant 0) to -angle (Falling,
   // uSlant 1) through horizontal. The hatching is measured along the lines, so it follows.
@@ -290,7 +292,7 @@ void main() {
   float line = 1.0 - smoothstep(3.0 - aa, 3.0 + aa, abs(vl));
   float par = mod(i, 2.0) < 0.5 ? 1.0 : -1.0;
   // The hatching travels along the lines: 6 hatch spacings per loop.
-  float u2 = q.x + par * H * 6.0 * (uTime / uPeriod);
+  float u2 = q.x + par * H * 6.0 * (tm / uPeriod);
   float j = floor(u2 / H + 0.5);
   float lu0 = u2 - j * H;
   // The cursor changes the hatch angle nearby.
@@ -320,7 +322,7 @@ void main() {
   vec3 col = uBgDark;
   // Thick long lines and thin hatches in one tone. Neighbouring lines (par) mirror the hatch angle, +45 and -45 degrees to the line, so the lines seem to converge and diverge.
   col = mix(col, uBgLine, max(line, tick));
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;
 
@@ -337,9 +339,9 @@ const float GAP = 0.011;
 const float REFERENCE = 45.7 / 632.0;
 const float MIN_RADIUS = 4.0;
 
-void main() {
+vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 R = uRes / uDpr;
-  vec2 p = bendPos();
+  vec2 p = bendPos(fragCoord);
   vec2 c = R * 0.5 + (uPointer - 0.5) * R * 0.4 * uPresence;
   vec2 d = p - c;
   float dist = length(d);
@@ -358,7 +360,7 @@ void main() {
     // Neighbouring rings turn opposite ways, two full turns per loop. Each ring is 9 degrees on.
     // uPhase is the spin kick: an angle the CPU adds, wrapped at one black and white pair of
     // dashes.
-    float rot = (mod(k, 2.0) < 0.5 ? 1.0 : -1.0) * ((uTime / uPeriod) * 2.0 * TAU + uPhase);
+    float rot = (mod(k, 2.0) < 0.5 ? 1.0 : -1.0) * ((tm / uPeriod) * 2.0 * TAU + uPhase);
     float a = (atan(d.y, d.x) - rot - k * (TAU / 40.0)) / S;
     float j = floor(a);
     float ar = (a - j - 0.5) * S;
@@ -371,6 +373,6 @@ void main() {
     vec3 dashCol = mod(j, 2.0) < 0.5 ? vec3(0.0) : vec3(1.0);
     col = mix(mid, dashCol, angIn * radIn);
   }
-  gl_FragColor = vec4(col, 1.0);
+  return col;
 }
 `;

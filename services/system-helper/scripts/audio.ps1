@@ -2,8 +2,9 @@
 #
 # Started by the system helper only while one page stream is open, never by hand and never from
 # user input. It listens to what the default playback device is playing (WASAPI shared-mode
-# loopback, Windows Core Audio through COM) and writes numbers only, about 30 lines a second:
-#   {"l":0.420,"b":0.310,"t":0.100}   loudness, bass (20 to 250 Hz), treble (4 to 12 kHz), 0 to 1
+# loopback, Windows Core Audio through COM) and writes numbers only, about 60 lines a second:
+#   {"l":0.420,"b":0.310,"m":0.200,"t":0.100}   loudness, bass (20 to 250 Hz), mid (250 Hz to 4 kHz),
+#   treble (4 to 12 kHz), 0 to 1
 # The sound itself is analysed in memory and thrown away: nothing is recorded, saved or sent, and
 # no file or network is used. All code is the inline C# below, compiled by the .NET compiler that
 # ships with Windows. No third-party code or downloaded file is involved.
@@ -109,18 +110,19 @@ namespace IllusionAudio
     }
 
     /// <summary>
-    /// Loudness, bass and treble of a mono signal, once per frame. Two band filters per band
+    /// Loudness, bass, mid and treble of a mono signal, once per frame. Two band filters per band
     /// are cheaper than an FFT and do the job: bass is a 20 Hz high-pass then a 4th-order 250 Hz
+    /// low-pass; mid is a 20 Hz high-pass, a 4th-order 250 Hz high-pass, then a 4th-order 4 kHz
     /// low-pass; treble is a 4th-order 4 kHz high-pass then a 12 kHz low-pass.
     /// </summary>
     internal sealed class Analyzer
     {
-        private readonly Biquad dc, bassA, bassB, trebleA, trebleB, trebleC;
-        private double sumAll, sumBass, sumTreble;
+        private readonly Biquad dc, bassA, bassB, midA, midB, midC, midD, trebleA, trebleB, trebleC;
+        private double sumAll, sumBass, sumMid, sumTreble;
         private int count;
-        private double peakBass = 0.003, peakTreble = 0.003;
-        // The peaks fall by half in about 10 seconds at 30 frames a second.
-        private const double PeakDecay = 0.99770;
+        private double peakBass = 0.003, peakMid = 0.003, peakTreble = 0.003;
+        // The peaks fall by half in about 10 seconds at 60 frames a second.
+        private const double PeakDecay = 0.998850;
         private const double PeakFloor = 0.003;
 
         public Analyzer(double rate)
@@ -128,6 +130,10 @@ namespace IllusionAudio
             dc = Biquad.HighPass(rate, 20);
             bassA = Biquad.LowPass(rate, 250);
             bassB = Biquad.LowPass(rate, 250);
+            midA = Biquad.HighPass(rate, 250);
+            midB = Biquad.HighPass(rate, 250);
+            midC = Biquad.LowPass(rate, 4000);
+            midD = Biquad.LowPass(rate, 4000);
             trebleA = Biquad.HighPass(rate, 4000);
             trebleB = Biquad.HighPass(rate, 4000);
             trebleC = Biquad.LowPass(rate, 12000);
@@ -135,9 +141,11 @@ namespace IllusionAudio
 
         public void Add(double x)
         {
-            double b = bassB.Process(bassA.Process(dc.Process(x)));
+            double d = dc.Process(x);
+            double b = bassB.Process(bassA.Process(d));
+            double m = midD.Process(midC.Process(midB.Process(midA.Process(d))));
             double t = trebleC.Process(trebleB.Process(trebleA.Process(x)));
-            sumAll += x * x; sumBass += b * b; sumTreble += t * t;
+            sumAll += x * x; sumBass += b * b; sumMid += m * m; sumTreble += t * t;
             count++;
         }
 
@@ -147,22 +155,25 @@ namespace IllusionAudio
             count += samples;
         }
 
-        public void Take(out double level, out double bass, out double treble)
+        public void Take(out double level, out double bass, out double mid, out double treble)
         {
             double n = Math.Max(1, count);
             double rmsAll = Math.Sqrt(sumAll / n);
             double rmsBass = Math.Sqrt(sumBass / n);
+            double rmsMid = Math.Sqrt(sumMid / n);
             double rmsTreble = Math.Sqrt(sumTreble / n);
-            sumAll = 0; sumBass = 0; sumTreble = 0; count = 0;
+            sumAll = 0; sumBass = 0; sumMid = 0; sumTreble = 0; count = 0;
 
             // Loudness: a soft log curve from -60 dB (0) to 0 dB (1).
             double db = 20.0 * Math.Log10(rmsAll + 1e-9);
             level = Clamp01((db + 60.0) / 60.0);
 
-            // Bass and treble: relative to a slowly falling peak, so quiet and loud music both fill the range.
+            // Bass, mid and treble: relative to a slowly falling peak, so quiet and loud music both fill the range.
             peakBass = Math.Max(Math.Max(peakBass * PeakDecay, rmsBass), PeakFloor);
+            peakMid = Math.Max(Math.Max(peakMid * PeakDecay, rmsMid), PeakFloor);
             peakTreble = Math.Max(Math.Max(peakTreble * PeakDecay, rmsTreble), PeakFloor);
             bass = Clamp01(rmsBass / peakBass);
+            mid = Clamp01(rmsMid / peakMid);
             treble = Clamp01(rmsTreble / peakTreble);
         }
 
@@ -175,6 +186,11 @@ namespace IllusionAudio
 
     public static class Loopback
     {
+        // The default timer tick is about 15.6 ms, which would round a 16 ms frame to 2 ticks.
+        // One millisecond is asked for while the meter runs and given back when it ends.
+        [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint milliseconds);
+        [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint milliseconds);
+
         private static volatile bool stop;
 
         private const int Shared = 0;
@@ -183,7 +199,7 @@ namespace IllusionAudio
         private const int RenderFlow = 0;       // eRender
         private const int ConsoleRole = 0;      // eConsole
         private const int ClsCtxAll = 23;
-        private const int FrameMs = 33;
+        private const int FrameMs = 16;
 
         private sealed class Capture
         {
@@ -219,6 +235,23 @@ namespace IllusionAudio
             Capture cap = Open();
             if (cap == null) return false;
 
+            bool fineTimer = false;
+            try { fineTimer = timeBeginPeriod(1) == 0; }
+            catch (Exception) { }
+            try { RunFrames(cap); }
+            finally
+            {
+                if (fineTimer)
+                {
+                    try { timeEndPeriod(1); }
+                    catch (Exception) { }
+                }
+            }
+            return true;
+        }
+
+        private static void RunFrames(Capture cap)
+        {
             TextWriter output = Console.Out;
             Stopwatch clock = Stopwatch.StartNew();
             long nextFrame = FrameMs;
@@ -239,17 +272,21 @@ namespace IllusionAudio
                 long now = clock.ElapsedMilliseconds;
                 if (now >= nextFrame)
                 {
-                    double l = 0, b = 0, t = 0;
-                    if (cap != null) cap.Analyzer.Take(out l, out b, out t);
+                    double l = 0, b = 0, m = 0, t = 0;
+                    if (cap != null) cap.Analyzer.Take(out l, out b, out m, out t);
                     output.WriteLine("{\"l\":" + l.ToString("0.000", CultureInfo.InvariantCulture) +
                         ",\"b\":" + b.ToString("0.000", CultureInfo.InvariantCulture) +
+                        ",\"m\":" + m.ToString("0.000", CultureInfo.InvariantCulture) +
                         ",\"t\":" + t.ToString("0.000", CultureInfo.InvariantCulture) + "}");
                     output.Flush();
-                    nextFrame = now + FrameMs;
+                    // Steady 16 ms steps without drift; after a stall, start again from now.
+                    nextFrame += FrameMs;
+                    if (nextFrame < now) nextFrame = now + FrameMs;
                 }
-                Thread.Sleep(8);
+                // Sleep until the next frame (at least 1 ms): about 60 wakeups a second. The capture
+                // buffer holds a second, so draining once a frame loses nothing.
+                Thread.Sleep((int)Math.Max(1, nextFrame - clock.ElapsedMilliseconds));
             }
-            return true;
         }
 
         private static Capture Open()

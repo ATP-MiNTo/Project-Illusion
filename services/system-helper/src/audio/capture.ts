@@ -17,7 +17,7 @@ export const STOP_AFTER_MS = 2000;
 /** After a crash, or after the child said it cannot capture, nothing restarts sooner than this. */
 export const RESTART_GAP_MS = 30_000;
 /** Frames closer together than this are dropped, so a misbehaving child cannot flood the page. */
-const MIN_FRAME_GAP_MS = 20;
+const MIN_FRAME_GAP_MS = 12;
 
 /** A fixed program with fixed arguments. Never built from a request. */
 export interface LaunchSpec {

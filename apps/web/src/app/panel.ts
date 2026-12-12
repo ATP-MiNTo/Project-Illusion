@@ -27,7 +27,7 @@ import {
   effectiveObjectSpeed,
 } from '../store/state.ts';
 import type { Thumbnails } from '../viewport/thumbnails.ts';
-import { el, icon, setIcon, svgEl } from './dom.ts';
+import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
@@ -58,6 +58,7 @@ export interface PanelHandle {
 
 const QUALITY_LABELS: Readonly<Record<string, string>> = {
   auto: 'Auto',
+  ultra: 'Ultra',
   max: 'Max',
   high: 'High',
   medium: 'Medium',
@@ -589,6 +590,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
 
   // 13. Performance: quality and update interval.
   let lastQualityIndex = QUALITY_IDS.indexOf(state.quality);
+  // Ultra and Max sit next to each other and both need mains power: they grey out together.
+  const blockedFirst = Math.min(QUALITY_IDS.indexOf('ultra'), QUALITY_IDS.indexOf('max'));
+  const blockedLast = Math.max(QUALITY_IDS.indexOf('ultra'), QUALITY_IDS.indexOf('max'));
+  const qualityStopBlocked = (index: number): boolean =>
+    index >= blockedFirst && index <= blockedLast && !store.get().maxAllowed;
   const quality = createSlider({
     label: 'Quality',
     className: 'slider-stops',
@@ -600,21 +606,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     format: () => '',
     onInput: (v) => {
       let index = v;
-      const maxIndex = QUALITY_IDS.indexOf('max');
-      if (index === maxIndex && !store.get().maxAllowed) {
-        // The slider passes over a greyed Max, in the direction of travel.
-        index = lastQualityIndex < maxIndex ? maxIndex + 1 : maxIndex - 1;
+      if (qualityStopBlocked(index)) {
+        // The slider passes over a greyed Ultra and Max together, in the direction of travel.
+        index = lastQualityIndex < index ? blockedLast + 1 : blockedFirst - 1;
         quality.setValue(index);
       }
       lastQualityIndex = index;
       ctx.preview({ quality: QUALITY_IDS[index] ?? 'auto' });
     },
     onChange: (v) => {
-      const index =
-        v === QUALITY_IDS.indexOf('max') && !store.get().maxAllowed ? lastQualityIndex : v;
+      const index = qualityStopBlocked(v) ? lastQualityIndex : v;
       ctx.commit({ quality: QUALITY_IDS[index] ?? 'auto' });
     },
   });
+  quality.stopLabels[QUALITY_IDS.indexOf('ultra')]?.replaceChildren(glitchText('Ultra'));
   const qualityNote = el('p', { class: 'note', attrs: { role: 'status' } });
   qualityNote.hidden = true;
   const interval = createSlider({
@@ -1114,11 +1119,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
-  // Gravity runs at High and Max only. The switch stays free; the hint says why nothing shows.
+  // Gravity runs at High, Max and Ultra only. The switch stays free; the hint says why nothing shows.
   store.subscribe(
     (s) => s.level === 'low' || s.level === 'medium',
     (short) => {
-      gravityRow.root.title = short ? 'Gravity runs at High and Max quality' : '';
+      gravityRow.root.title = short ? 'Gravity runs at High, Max and Ultra quality' : '';
     },
     { immediate: true },
   );
@@ -1272,16 +1277,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       quality.setValueText(
         s.quality === 'auto' ? `Auto (${levelLabel})` : (QUALITY_LABELS[s.quality] ?? s.quality),
       );
-      const maxStop = quality.stopLabels[QUALITY_IDS.indexOf('max')];
-      maxStop?.classList.toggle('is-disabled', !s.maxAllowed);
-      if (maxStop) {
-        maxStop.title = s.maxAllowed ? '' : 'Max needs mains power';
+      if (s.quality === 'ultra') quality.valueText.replaceChildren(glitchText('Ultra'));
+      for (const id of ['ultra', 'max'] as const) {
+        const stop = quality.stopLabels[QUALITY_IDS.indexOf(id)];
+        stop?.classList.toggle('is-disabled', !s.maxAllowed);
+        if (stop) {
+          stop.title = s.maxAllowed ? '' : `${QUALITY_LABELS[id] ?? id} needs mains power`;
+        }
       }
       qualityNote.hidden = !s.maxDegraded;
+      const asked = QUALITY_LABELS[s.quality] ?? s.quality;
       qualityNote.textContent = s.maxDegraded
         ? s.power === 'battery'
-          ? 'Max needs mains power. Running High on battery.'
-          : 'Max needs confirmed mains power. Running High until it is known.'
+          ? `${asked} needs mains power. Running High on battery.`
+          : `${asked} needs confirmed mains power. Running High until it is known.`
         : '';
     },
     { immediate: true },

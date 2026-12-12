@@ -16,7 +16,15 @@ if the object pulled on the light.
 Settings `whiteDwarf` and `gravity`, both boolean, default false. Runtime, in `StarFx`
 ([star-fx.ts](../../apps/web/src/objects/star-fx.ts)): the two switches, the detail level, and three
 eased uniforms from 0 to 1: `face` (light faces), `halo` and `bend` (Gravity). The detail level
-comes from the quality level (3 Max, 2 High, 1 Medium, 0 Low). `GravityField`
+comes from the quality level (3 Ultra and Max, 2 High, 1 Medium, 0 Low).
+
+| Level | Detail | Gravity | Extras for the object |
+|---|---|---|---|
+| Ultra | 3 | yes | 8 sample layer, glow (bloom), 512 px fields, dither |
+| Max | 3 | yes | none |
+| High | 2 | yes | none |
+| Medium | 1 | no | none |
+| Low | 0 | no | none | `GravityField`
 ([gravity.ts](../../apps/web/src/viewport/gravity.ts)) holds the uniforms the backgrounds read: the
 silhouette texture, the object's centre, radius and strength in drawing pixels, and the cosine and
 sine of its angle.
@@ -65,7 +73,7 @@ sine of its angle.
    baked only when its effect first needs it. The cube rebakes the Gravity field every frame while it
    turns and the bend shows, and the halo field every 1.5 degrees while the halo shows; at 0 they are
    left alone and baked once when they return.
-5. Gravity: while the switch is on at detail 2 or more (High, Max) and the object shows, `bend`
+5. Gravity: while the switch is on at detail 2 or more (High, Max, Ultra) and the object shows, `bend`
    eases to 1. The stage gives every background the object's silhouette texture, and each frame
    places the field: centre (placement plus the bob times the radius), radius, strength and the
    object's angle (read from the object, never allocated). In `bendPos()` a pixel outside the
@@ -92,6 +100,30 @@ writes, and shared uniforms are changed in place. The halo sits behind the objec
 against depth but never writes it, so the Mobius strip stands in front of it. Thumbnails use a
 `StarFx` and a `GravityField` that never move, so they show neither effect. Gravity pulls the
 background only inside the field's box and has no effect beyond it.
+
+Ultra glow (0.11.0): the object is drawn into a multisampled RGBA8 target (8 bit: object colours are 0 to 1) cleared to transparent
+(`ObjectLayer`, [object-layer.ts](../../apps/web/src/viewport/object-layer.ts)). Normal blending
+leaves premultiplied colour and coverage there, and the halo's custom blending (source alpha, one)
+leaves the alpha alone, so `obj.rgb + bg * (1 - obj.a)` is today's picture. A bright pass (soft
+knee at luma 0.6) goes to half size, is blurred at 1/2, 1/4 and 1/8, and one quad adds
+`obj + glow * strength` over the canvas with blending ONE, ONE_MINUS_SRC_ALPHA. The glow never
+touches the background. Strength is 0.6 plus up to 0.5 from the mid band, eased with a 0.6 s time
+constant, so nothing flashes (PRD 6.4). Targets exist only while Ultra is on.
+
+The layer is box sized, not screen sized. `Stage.place` writes the object's box in drawing pixels
+(`Stage.box`): the centre plus or minus 1.6 radii (the shadow and halo quads reach 1.4, the shadow
+offset about 0.12, the bob 0.035) plus a 48 px glow pad, clamped to the drawing buffer. The layer
+draws the object scene for that box only, through a window of the full frame
+(`setViewOffset(fullW, fullH, x, y, allocW, allocH)`, cleared after), so each pixel lands where it
+would on the canvas; the bright and blur passes run on the same box; and the composite quad covers
+only the box (clip rectangle and UV rectangle uniforms). Targets are allocated in multiples of 64 px
+(with 64 px of headroom when they grow) and made again only when the box outgrows them or falls
+under half of them in either axis, never per frame. When a level has no bloom (`LevelParams.bloom`
+false) the bright and blur passes are skipped and the strength is 0. Memory: the object target
+costs about 8 bytes per sample per pixel (RGBA8 colour plus 32 bit depth), so a 1000 x 1000 px box
+at 8 samples is about 64 MB (a full 4K frame would be about 530 MB at 8 samples, before the old
+half float colour). The glow targets are half float where the card can draw to them, and small
+(half size and below).
 
 ## Tests
 

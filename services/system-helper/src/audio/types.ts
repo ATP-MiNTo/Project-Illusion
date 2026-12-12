@@ -19,10 +19,11 @@ export function unavailable(reason: AudioReason): AudioAvailability {
   return { available: false, reason };
 }
 
-/** One analysis frame: loudness, bass and treble, each 0 to 1. Numbers only. */
+/** One analysis frame: loudness, bass, mid and treble, each 0 to 1. Numbers only. */
 export interface AudioFrame {
   readonly l: number;
   readonly b: number;
+  readonly m: number;
   readonly t: number;
 }
 
@@ -32,7 +33,7 @@ export const MAX_AUDIO_LINE = 256;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
- * Reads one line from the capture child. A frame needs three finite numbers (clamped to 0 to 1).
+ * Reads one line from the capture child. A frame needs four finite numbers (clamped to 0 to 1).
  * `{"available":false}` ends capture and may carry a known reason. Anything else is ignored.
  */
 export function parseAudioLine(
@@ -49,23 +50,25 @@ export function parseAudioLine(
   if (r.available === false) {
     return { kind: 'unavailable', reason: isAudioReason(r.reason) ? r.reason : 'unsupported' };
   }
-  const { l, b, t } = r;
+  const { l, b, m, t } = r;
   if (
     typeof l !== 'number' ||
     typeof b !== 'number' ||
+    typeof m !== 'number' ||
     typeof t !== 'number' ||
     !Number.isFinite(l) ||
     !Number.isFinite(b) ||
+    !Number.isFinite(m) ||
     !Number.isFinite(t)
   ) {
     return null;
   }
-  return { kind: 'frame', frame: { l: clamp01(l), b: clamp01(b), t: clamp01(t) } };
+  return { kind: 'frame', frame: { l: clamp01(l), b: clamp01(b), m: clamp01(m), t: clamp01(t) } };
 }
 
 /** The line sent to the page, rebuilt from validated numbers. */
 export function toFrameLine(f: AudioFrame): string {
-  return `{"l":${f.l.toFixed(3)},"b":${f.b.toFixed(3)},"t":${f.t.toFixed(3)}}\n`;
+  return `{"l":${f.l.toFixed(3)},"b":${f.b.toFixed(3)},"m":${f.m.toFixed(3)},"t":${f.t.toFixed(3)}}\n`;
 }
 
 /** The `GET /api/audio` body, rebuilt from validated values. */

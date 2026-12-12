@@ -12,6 +12,8 @@ export interface ObjectEnv {
   /** Colour animation and object effects. Thumbnails pass ones that never move. */
   readonly fx: ColourFx;
   readonly star: StarFx;
+  /** Mobius strip segments along and across the strip. Higher at Ultra. */
+  readonly mobiusSegments: readonly [number, number];
 }
 
 /** Where the object's silhouette is, for Gravity. Refilled by `ObjectInstance.pose`. */

@@ -3,9 +3,10 @@
  * per frame. Numbers only: no sound is ever kept.
  */
 export interface SoundLevels {
-  /** Smoothed loudness, bass and treble, 0 to 1. */
+  /** Smoothed loudness, bass, mid and treble, 0 to 1. */
   level: number;
   bass: number;
+  mid: number;
   treble: number;
   /** A bass beat started in this frame. At most two a second. */
   beat: boolean;
@@ -16,7 +17,7 @@ export interface SoundLevels {
 }
 
 export function createSoundLevels(): SoundLevels {
-  return { level: 0, bass: 0, treble: 0, beat: false, trebleBeat: false, fresh: false };
+  return { level: 0, bass: 0, mid: 0, treble: 0, beat: false, trebleBeat: false, fresh: false };
 }
 
 /** Values up to this pass through the soft curve unchanged. */
@@ -69,18 +70,25 @@ export const BEAT_REFRACTORY_MS = 500;
 
 const ONSET_MIN = 0.4;
 const ONSET_RISE = 0.25;
-const MEAN_FOLLOW = 0.05;
+/**
+ * Time constant of the running mean, in ms. It was tuned as a follow of 0.05 per line at 30 lines
+ * a second, which is 1 - exp(-33.3 / 650); with time deltas the lines can come at 60 a second
+ * and the onsets stay the same.
+ */
+const MEAN_TAU_MS = 650;
 
 /** Finds the start of a peak: a value well above its own running mean, then a pause. */
 export class OnsetDetector {
   private mean = 0;
   private primed = false;
   private last = -Infinity;
+  private lastAt = 0;
 
   reset(): void {
     this.mean = 0;
     this.primed = false;
     this.last = -Infinity;
+    this.lastAt = 0;
   }
 
   /** One value in, true when it starts a beat. `nowMs` is passed in, never read. */
@@ -88,13 +96,16 @@ export class OnsetDetector {
     if (!this.primed) {
       this.primed = true;
       this.mean = value;
+      this.lastAt = nowMs;
       return false;
     }
     const onset =
       value >= ONSET_MIN &&
       value - this.mean >= ONSET_RISE &&
       nowMs - this.last >= BEAT_REFRACTORY_MS;
-    this.mean += (value - this.mean) * MEAN_FOLLOW;
+    const follow = 1 - Math.exp(-Math.max(0, nowMs - this.lastAt) / MEAN_TAU_MS);
+    this.lastAt = nowMs;
+    this.mean += (value - this.mean) * follow;
     if (onset) this.last = nowMs;
     return onset;
   }
@@ -107,6 +118,7 @@ export class OnsetDetector {
 export class SoundAnalyser {
   private rawLevel = 0;
   private rawBass = 0;
+  private rawMid = 0;
   private rawTreble = 0;
   private rawAt = -Infinity;
   private pendingBeat = false;
@@ -115,9 +127,10 @@ export class SoundAnalyser {
   private readonly trebleOnsets = new OnsetDetector();
 
   /** One validated frame from the stream. Runs outside the frame loop and allocates nothing. */
-  push(level: number, bass: number, treble: number, nowMs: number): void {
+  push(level: number, bass: number, mid: number, treble: number, nowMs: number): void {
     this.rawLevel = level;
     this.rawBass = bass;
+    this.rawMid = mid;
     this.rawTreble = treble;
     this.rawAt = nowMs;
     if (this.bassOnsets.update(bass, nowMs)) this.pendingBeat = true;
@@ -128,6 +141,7 @@ export class SoundAnalyser {
   reset(): void {
     this.rawLevel = 0;
     this.rawBass = 0;
+    this.rawMid = 0;
     this.rawTreble = 0;
     this.rawAt = -Infinity;
     this.pendingBeat = false;
@@ -148,6 +162,7 @@ export class SoundAnalyser {
     const release = 1 - Math.exp(-dt / RELEASE_S);
     out.level = follow(out.level, fresh ? this.rawLevel : 0, attack, release);
     out.bass = follow(out.bass, fresh ? this.rawBass : 0, attack, release);
+    out.mid = follow(out.mid, fresh ? this.rawMid : 0, attack, release);
     out.treble = follow(out.treble, fresh ? this.rawTreble : 0, attack, release);
   }
 }

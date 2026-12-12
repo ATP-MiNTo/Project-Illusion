@@ -294,7 +294,7 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
 
 ### 5.6 Quality
 
-- Slider with a dot thumb and stops `Auto`, `Max`, `High`, `Medium`, `Low`. Default Auto, shown as
+- Slider with a dot thumb and stops `Auto`, `Ultra`, `Max`, `High`, `Medium`, `Low`. Default Auto, shown as
   for example `Auto (High)`.
 - Update interval slider with a dot thumb and stops `5`, `15`, `25`, `50`, `100` seconds, default
   15. Hidden unless quality is Auto. The saved interval still sets the helper poll in manual modes.
@@ -302,6 +302,10 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
   power it is greyed out and the slider passes over it. A machine with no battery counts as mains.
   If Max is chosen and power is battery or unknown, it runs High, shows why, and returns to Max when
   mains is confirmed. Unplugging while on Max does the same.
+- Ultra is a manual level above Max: 4 samples per pixel, motion blur on fast backgrounds, a
+  multisampled object with a soft glow, finer shadows and Mobius strip, dither and Display P3 where
+  available. It is never picked by Auto and, like Max, is allowed only on mains power (greyed out
+  and passed over together with Max; on battery or unknown power it runs High and shows why).
 - Auto follows system CPU use, memory use and the app's own frame timing.
 
 Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
@@ -392,7 +396,9 @@ they arrive are never shown. Run without HomeBase, the app shows "Waiting for Ho
   in real time. Colour
   animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
   Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
-  smooth and under 1 Hz.
+  smooth and under 1 Hz. The Ultra glow eases over about 0.6 s, so it never flashes. The glitch on the
+  word "Ultra" is a 1 to 2 px displacement with faint colour fringes in a burst of about 0.4 s every
+  4 s, with no change of brightness, and it is off with reduced motion.
 
 ## 7. Risks and Open Items
 

@@ -124,7 +124,7 @@ export class MobiusObject implements ObjectInstance {
   private disc: Mesh | null = null;
 
   constructor(private readonly env: ObjectEnv) {
-    const mesh = buildMobius();
+    const mesh = buildMobius(env.mobiusSegments[0], env.mobiusSegments[1]);
     this.geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
     this.geometry.setAttribute('normal', new BufferAttribute(mesh.normals, 3));
     this.geometry.setIndex(new BufferAttribute(mesh.indices, 1));

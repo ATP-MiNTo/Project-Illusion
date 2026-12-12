@@ -6,6 +6,35 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.11.0] - 2026-12-12
+
+### Added
+
+- Quality Ultra, a manual level above Max (mains power only, like Max; on battery it runs High).
+  Auto never picks it. It draws the background with 4 samples per pixel, blurs fast backgrounds
+  across the frame (above 2x, never with reduced motion), draws the object into a multisampled
+  layer (up to 8 samples) with a soft glow round its bright parts, uses 512 px shadow and Gravity
+  fields and a finer Mobius strip (288 by 20 segments), adds a fixed dither against banding and
+  asks for the Display P3 colour space where the screen and browser have it. The glow is stronger
+  with the mid band of the sound, eased over about 0.6 s so it never flashes.
+- Linux power is read from `/sys/class/power_supply`, so Max and Ultra can run on Linux. The page
+  asks for the high performance graphics card at start when the saved level is Ultra.
+- The word "Ultra" in the quality slider has a small glitch effect: a burst of about 0.4 s every
+  4 s, off with reduced motion and while Ultra is greyed out.
+- The audio meters send a mid band (250 Hz to 4 kHz): lines are now `{"l","b","m","t"}`.
+
+### Changed
+
+- The Ultra object layer is sized to the object (its box plus the shadow and a 48 px glow pad),
+  uses 8 bit colour and is reused, so memory is about 64 MB for a 1000 x 1000 px box at 8 samples
+  instead of the whole screen. A level without glow skips the glow passes.
+- The Windows audio meter sleeps until the next frame (about 60 wakeups a second, not 1000).
+- The audio meters send about 60 lines a second instead of 30 (frame 16 ms; the peak decay keeps
+  its 10 s half-life). On Windows the meter asks for a 1 ms timer while it runs. The beat detector's
+  running mean is now time based, so beats are unchanged.
+- The slider skips a greyed Ultra and Max together. The Gravity hint says High, Max and Ultra.
+- The white dwarf halo no longer changes the alpha of what it draws over (no change on screen).
+
 ## [0.10.2] - 2026-12-12
 
 ### Fixed
