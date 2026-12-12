@@ -6,6 +6,14 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.10.2] - 2026-12-12
+
+### Fixed
+
+- A single stray light pixel no longer shows just outside a bar's edge on the impossible triangle
+  (and the other impossible shapes) while it turns. The tiny overlap that hides seams between faces
+  now bevels sharp corners instead of extending them into a long thin spike.
+
 ## [0.10.1] - 2026-12-12
 
 ### Fixed
