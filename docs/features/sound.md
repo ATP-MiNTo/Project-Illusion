@@ -11,7 +11,9 @@ The sound itself is analysed in memory and thrown away: never recorded, stored o
 ## Data model
 
 Saved settings: `soundLevel` and `soundFrequency` (the Reactions switches), `soundSensitivity`
-(0.25 to 2 in steps of 0.05, default 1: a gain on the three numbers) and the per-layer colour
+(0.25 to 2 in steps of 0.05, default 1: a gain on the three numbers), `soundSensitivityObject` and
+`soundSensitivityBackground` (0.10.0, the same range, step and default: one more gain for that
+layer's Sound pulse and Sound hue only) and the per-layer colour
 switches `soundPulseObject`, `soundHueObject`, `soundPulseBackground` and `soundHueBackground`
 (booleans, all off). Runtime store fields: `soundAvailable`, `soundReason`
 (`unsupported`, `needs-permission`, `needs-swiftc` or `null`) and `soundListening`.
@@ -60,11 +62,25 @@ numbers arrived in the last 500 ms.
    When `res.write` returns false, frames are dropped until `drain`, never queued. The stream ends
    when the request closes.
 4. Sound sensitivity: each frame from the stream is multiplied by `soundSensitivity` (loudness,
-   bass and treble each) and held to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
+   bass and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
    the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
    frame. The gain is read from the store, so nothing is allocated. The helper sends the
    unscaled numbers. The page 2 slider has 1x in the middle of its track (see
    [app-shell.md](app-shell.md)).
+   Soft curve (0.10.0): `softCurve` in `sound-levels.ts` replaced the hard clamp at 1, which made
+   loud music saturate above about 1.5x and the beats less distinct. Values up to 0.7 pass
+   unchanged; above that the value is `0.7 + 0.3 x tanh((v - 0.7) / 0.3)`, which has the same value
+   and slope at the knee and approaches 1 without reaching it. Negative and NaN values give 0.
+   `softCurve` and its inverse `softCurveInverse` are exported, with `regain(y, gain)`, which re-applies a
+   gain to a value already on the curve (`softCurve(softCurveInverse(y) x gain)`), and is an exact
+   identity at gain 1.
+   Per-layer sensitivity (0.10.0): `ColourFx.step` multiplies on top of the already scaled levels.
+   Sound pulse uses `regain(level, layerGain)`; Sound hue uses
+   `regain(treble, layerGain) - regain(bass, layerGain)`. This equals curving the raw value times
+   both gains, so nothing is curved twice and a layer gain of 1 behaves as the global slider alone. Object and background each use
+   their own value, so the global slider stays the master. The loop copies the two values into the
+   reused `ColourSettings` object each frame, so nothing is allocated. Background colour effects
+   are worked out from the same `ColourFx` uniforms, so they follow it too.
 5. Frame loop: `SoundController.step` fills `levels`. Sound level gives each background the smoothed
    loudness (0 when off). Sound frequency pushes a beat into the input queue (see Rules).
 6. Windows: `audio.ps1` compiles inline C# with `Add-Type` and captures the default playback device
@@ -115,6 +131,11 @@ without a shell, with fixed arguments. No network.
   that layer is not held (a hidden object does not listen), the stream is listening and numbers are fresh. When the audio stops
   (`fresh` false) the colour eases back to the base, then the loop idles again. Nothing allocates per frame; parsing allocates per network line,
   outside the frame loop. No storage write in the loop.
+- At Low quality (manual Low or Auto choosing Low) the stream is stopped, and the panel greys out
+  every sound control (Sound level, Sound frequency, the four per-layer switches and the three
+  Sound sensitivity sliders) with the title "Sound is paused at Low quality". This is display
+  only: nothing saved is changed, and the controls come back as they were when Low ends. A missing
+  helper takes precedence and shows its own reason. See [app-shell.md](app-shell.md).
 - Colour: see [colour.md](colour.md). With no audio the sound colour switches rest at the base colour.
 
 ## Tests

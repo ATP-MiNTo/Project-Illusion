@@ -1,7 +1,7 @@
 import {
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -9,7 +9,7 @@ import {
   Vector3,
 } from 'three';
 import type { Texture, WebGLRenderTarget } from 'three';
-import { buildFrameBox, frameBoxRoutePoint } from '@pi/geometry';
+import { FRAME_BOX_HALF, FRAME_BOX_SQUASH, buildFrameBox, frameBoxRoutePoint } from '@pi/geometry';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
 import { createShadowQuad } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
@@ -37,8 +37,21 @@ const SHADOW_OFFSET_Y = -0.1;
 const SHADOW_OPACITY = 0.5;
 /** Behind the box in its own units, so the depth test keeps the shadow under it. */
 const SHADOW_Z = -1.1;
-/** While the box turns its outline changes all the time, so the shadow is this soft round disc. */
-const ROUND_RADIUS = 0.8;
+/**
+ * While the box turns, the shadow is baked again from the box at its current angle, so it is the
+ * real bar outline as at rest. A bake is one silhouette render and a few blur passes, so it waits
+ * until the angle has moved this far since the last bake. At 1x (45 s a turn) that is about five
+ * small bakes a second, and at the fastest speed at most one per frame.
+ */
+const BAKE_STEP = (1.5 * Math.PI) / 180;
+/** The wide field (white dwarf, gravity) costs more to bake and is soft, so it waits longer. */
+const WIDE_BAKE_STEP = (4 * Math.PI) / 180;
+
+/** The shortest angle between two turns, in radians, from 0 to half a turn. */
+function turnApart(a: number, b: number): number {
+  const d = Math.abs(a - b) % TAU;
+  return d > Math.PI ? TAU - d : d;
+}
 
 const VERTEX = /* glsl */ `
 varying vec3 vNormal;
@@ -108,10 +121,13 @@ export class CubeObject implements ObjectInstance {
   private readonly silSpinner = new Group();
   private readonly silMaterial = new MeshBasicMaterial({ color: 0xffffff, depthTest: false });
   private readonly silhouette: Mesh;
-  private readonly disc: Mesh;
   private readonly shadowTarget: WebGLRenderTarget;
   private readonly shadowQuad: Mesh;
+  /** The bar-outline wide field, for Gravity. Made the first time Gravity needs it. */
   private wideTarget: WebGLRenderTarget | null = null;
+  /** The solid box wide field, for the White dwarf halo, so the glow fills the openings. */
+  private haloTarget: WebGLRenderTarget | null = null;
+  private haloBox: Mesh | null = null;
   private star: StarPieces | null = null;
   private readonly head = new Vector3();
   private readonly scratch = new Float64Array(3);
@@ -119,8 +135,10 @@ export class CubeObject implements ObjectInstance {
   private lap = 0;
   private float = 0;
   private floatAmount = 1;
-  /** Whether the baked fields are the round fallback (turning) or the box outline (at rest). */
-  private round = false;
+  /** The turn the shadow field and the wide field were last baked at. */
+  private bakedAngle = 0;
+  private bakedWideAngle = 0;
+  private bakedHaloAngle = 0;
 
   constructor(private readonly env: ObjectEnv) {
     const box = buildFrameBox();
@@ -156,11 +174,9 @@ export class CubeObject implements ObjectInstance {
     this.silTilt.add(this.silSpinner);
     this.silTilt.rotation.x = ELEVATION;
     this.silSpinner.rotation.y = REST_YAW;
-    this.disc = new Mesh(new CircleGeometry(ROUND_RADIUS, 48), this.silMaterial);
-    this.disc.frustumCulled = false;
 
     this.shadowTarget = env.shadow.makeTarget();
-    this.shadowQuad = createShadowQuad(this.shadowTarget, SHADOW_OPACITY);
+    this.shadowQuad = createShadowQuad(this.shadowTarget, SHADOW_OPACITY, env.star.halo);
     (this.shadowQuad.material as ShaderMaterial).depthTest = true;
     this.shadowQuad.position.z = SHADOW_Z;
     this.shadowQuad.renderOrder = 0;
@@ -169,22 +185,75 @@ export class CubeObject implements ObjectInstance {
 
     this.root.add(this.shadowOffset, this.body);
     this.placeHead();
-    this.rebake();
+    this.bakeShadow();
   }
 
-  /** Draws the shadow, and the wide field if it exists, from the box as it stands or the disc. */
+  /** Draws the shadow, and the wide fields that exist, again at the current angle, for a lost graphics context. */
   rebake(): void {
-    const source = this.round ? this.disc : this.silTilt;
-    this.env.shadow.bake(source, this.shadowTarget);
-    if (this.wideTarget) this.env.shadow.bakeWide(source, this.wideTarget);
+    this.bakeShadow();
+    if (this.wideTarget) this.bakeWideField(this.wideTarget);
+    if (this.haloTarget) this.bakeHaloField(this.haloTarget);
   }
 
+  /** Draws the shadow from the box at the current angle. */
+  private bakeShadow(): void {
+    this.silSpinner.rotation.y = REST_YAW + this.angle;
+    this.env.shadow.bake(this.silTilt, this.shadowTarget);
+    this.bakedAngle = this.angle;
+  }
+
+  /** Draws the Gravity field (the bar outline) from the box at the current angle. */
+  private bakeWideField(target: WebGLRenderTarget): void {
+    this.silSpinner.rotation.y = REST_YAW + this.angle;
+    this.env.shadow.bakeWide(this.silTilt, target);
+    this.bakedWideAngle = this.angle;
+  }
+
+  /** Draws the halo field from the solid box, the same size as the frame, at the current angle. */
+  private bakeHaloField(target: WebGLRenderTarget): void {
+    const solid = this.haloBox;
+    if (!solid) return;
+    this.silSpinner.rotation.y = REST_YAW + this.angle;
+    this.silhouette.visible = false;
+    solid.visible = true;
+    this.env.shadow.bakeWide(this.silTilt, target);
+    solid.visible = false;
+    this.silhouette.visible = true;
+    this.bakedHaloAngle = this.angle;
+  }
+
+  /** Bakes what has moved at least `step` radians since its last bake, each at most once. */
+  private bakeMoved(step: number, wideStep: number): void {
+    if (turnApart(this.angle, this.bakedAngle) > step) this.bakeShadow();
+    if (this.wideTarget && turnApart(this.angle, this.bakedWideAngle) > wideStep) {
+      this.bakeWideField(this.wideTarget);
+    }
+    if (this.haloTarget && turnApart(this.angle, this.bakedHaloAngle) > wideStep) {
+      this.bakeHaloField(this.haloTarget);
+    }
+  }
+
+  /** The bar-outline wide field, made and baked the first time Gravity needs it. */
   private wide(): WebGLRenderTarget {
     if (!this.wideTarget) {
       this.wideTarget = this.env.shadow.makeWideTarget();
-      this.env.shadow.bakeWide(this.round ? this.disc : this.silTilt, this.wideTarget);
+      this.bakeWideField(this.wideTarget);
     }
     return this.wideTarget;
+  }
+
+  /** The solid-box halo field, made and baked the first time White dwarf needs it. */
+  private halo(): WebGLRenderTarget {
+    if (!this.haloTarget) {
+      const h = FRAME_BOX_HALF * 2;
+      this.haloBox = new Mesh(new BoxGeometry(h, h * FRAME_BOX_SQUASH, h), this.silMaterial);
+      this.haloBox.frustumCulled = false;
+      this.haloBox.visible = false;
+      this.silSpinner.add(this.haloBox);
+      this.haloTarget = this.env.shadow.makeWideTarget();
+      this.bakeHaloField(this.haloTarget);
+    }
+    return this.haloTarget;
   }
 
   private placeHead(): void {
@@ -195,7 +264,7 @@ export class CubeObject implements ObjectInstance {
   syncEffects(star: StarFx): void {
     if (!this.star) {
       if (!star.whiteDwarf) return;
-      this.star = new StarPieces(this.body, star, this.wide());
+      this.star = new StarPieces(this.body, star, this.halo());
     }
     this.star.sync();
   }
@@ -217,11 +286,7 @@ export class CubeObject implements ObjectInstance {
     this.floatAmount = 1;
     this.spinner.rotation.y = REST_YAW;
     this.body.position.y = 0;
-    if (this.round) {
-      this.round = false;
-      this.silSpinner.rotation.y = REST_YAW;
-      this.rebake();
-    }
+    this.bakeMoved(0, 0);
     this.placeHead();
   }
 
@@ -233,11 +298,9 @@ export class CubeObject implements ObjectInstance {
       this.angle = (this.angle + (dt * TAU * frame.spin) / SPIN_SECONDS) % TAU;
       this.spinner.rotation.y = REST_YAW + this.angle;
     }
-    if (turning !== this.round) {
-      this.round = turning;
-      this.silSpinner.rotation.y = REST_YAW + this.angle;
-      this.rebake();
-    }
+    // Turning: bake after a step of angle. Stopped: one last bake where the box stands.
+    if (turning) this.bakeMoved(BAKE_STEP, WIDE_BAKE_STEP);
+    else this.bakeMoved(0, 0);
     const follow = 1 - Math.exp(-dt * FLOAT_EASE);
     const target = frame.floating ? 1 : 0;
     this.floatAmount += (target - this.floatAmount) * follow;
@@ -256,12 +319,13 @@ export class CubeObject implements ObjectInstance {
     this.geometry.dispose();
     this.material.dispose();
     this.silMaterial.dispose();
-    this.disc.geometry.dispose();
     this.shadowQuad.geometry.dispose();
     (this.shadowQuad.material as ShaderMaterial).dispose();
     this.shadowTarget.dispose();
     this.star?.dispose();
     this.wideTarget?.dispose();
+    this.haloTarget?.dispose();
+    this.haloBox?.geometry.dispose();
     this.root.clear();
   }
 }

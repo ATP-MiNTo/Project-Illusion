@@ -76,7 +76,16 @@ change the id: the address, and with it the saved settings, changes with it.
    for the object colour, followed by the object's Colour speed slider; its Background group has Breathe and Rainbow for the background colour, followed by the background's Colour speed slider. Each slider shows only while that layer's Breathe or Rainbow is on and saves only its own field. Page 1's Colour group sits under
    the background picker, in the Background section, and has an Object | Background | Both selector
    (default Both) above the presets, Hue and Strength, which edit and show the selected layer (Both
-   shows the object's values and edits both layers). The Rotation button follows `canSpin`, so it is enabled for the cube only while
+   shows the object's values and edits both layers). Rules (0.10.0), all worked out in one place from
+   `rainbowObject`, `rainbowBackground`, `colourLayer` and `hidden` (never saved): Both and Object are
+   disabled only while the object is hidden. When the selected single layer has Rainbow on, its
+   swatches and Hue slider are greyed and not interactive, with the title "Rainbow is on for the
+   object", "for the background" or "for both" (Strength stays enabled, since it still scales the
+   rainbow's saturation). With Both selected and any Rainbow on, only the Hue slider is greyed (same
+   title); the swatches and Strength stay usable. When a Rainbow switches on for the selected single
+   layer, the selection moves to the other single layer if that one has no Rainbow (the object only
+   while shown); Both is never chosen or left because of a Rainbow. Hiding the object still
+   remembers the earlier choice and restores it on show. The Rotation button follows `canSpin`, so it is enabled for the cube only while
    Spin is on. The Gravity switch keeps working at Medium and Low, but nothing shows there, and its
    tooltip says so.
    The panel has one fixed neutral grey look in `styles.css` and never follows the chosen colours
@@ -114,7 +123,18 @@ frequency, with stops 0.25×, 1× and 2× and the value shown as for example "1.
 0 to 100 with 1x in the middle (0 to 50 is 0.25 to 1, 50 to 100 is 1 to 2); the saved value is
 rounded to 0.05. Dragging previews without saving, release saves, and the arrow keys move the saved
 value by 0.05 (Page Up and Down by 0.25; Home and End go to the ends). It is disabled and greyed,
-with the same reason as the sound switches, when audio is not available. `app.ts` creates
+with the same reason as the sound switches, when audio is not available.
+Per-layer Sound sensitivity (0.10.0): the Object and Background groups on page 2 each have a
+"Sound sensitivity" slider right after the layer's Sound hue switch (accessible names "Sound
+sensitivity object colour" and "Sound sensitivity background colour"), shown only while that layer's
+Sound pulse or Sound hue is on. It shares the track, step, keys and text of the global slider
+through one helper (`createSensitivity`) and saves `soundSensitivityObject` or
+`soundSensitivityBackground`; see [sound.md](sound.md) for how it is applied.
+Low quality (0.10.0): while the level in use is Low (manual Low or Auto choosing Low) the sound
+controls are disabled and greyed with the title "Sound is paused at Low quality": Sound level, Sound
+frequency, the four per-layer switches, and the global and the two per-layer sensitivity sliders.
+One subscription decides it together with the missing-helper reason (which comes first). It is
+display only; saved values are untouched and show again when Low ends. `app.ts` creates
 the `SoundController`, hands it to the frame loop and sets `setBeatsEnabled` from `soundFrequency`.
 
 ## Outside calls
@@ -126,7 +146,7 @@ None.
 The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header, page row and
 bottom (fullscreen note and footer) are shared by both pages. The auto-hide switch is the last item
 of page 2, in the "Menu" group after Performance. Closed panel controls are not focusable.
-While the object is hidden its controls (picker, Size, page 2 Object group) are not focusable. The page is runtime state and is not saved. The panel scrolls when the window is short. The Rotation button is disabled for
+While the object is hidden its controls (picker, Size, page 2 Object group) are not focusable. The page is runtime state and is not saved. The panel header, its separator and the page row stay pinned at the top (0.10.0): `.panel` is a flex column with `overflow: hidden` and only the `div.panel-scroll` below them scrolls (both pages and the bottom block, scrollbar at the panel's edge) when the window is short. The Rotation button is disabled for
 objects that do not spin. The interval label and slider show only when quality is Auto; the saved
 interval still applies in manual modes. The background stays full window when the object moves. Icon
 buttons have accessible names. With reduce motion on, skip the panel transition, swap pages instantly without

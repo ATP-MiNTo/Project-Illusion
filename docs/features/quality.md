@@ -41,7 +41,8 @@ label.
    finished, otherwise it waits the rest. A Battery Status API event asks for a reading through the same chain.
 
 6. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
-   is aborted and the helper stops capturing; the status line says "Paused at Low quality". It
+   is aborted and the helper stops capturing; the status line says "Paused at Low quality" and, from 0.10.0, every sound control is greyed out
+   (display only, saved values untouched). It
    resumes when the level leaves Low. See [sound.md](sound.md).
 
 ## Outside calls

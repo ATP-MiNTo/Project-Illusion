@@ -12,7 +12,12 @@ Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zoll
 Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
 (`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
 Direction button shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
-disabled and the loop always runs it forward (sign 1), whatever direction is saved:
+disabled and the loop always runs it forward (sign 1), whatever direction is saved. An entry may also set
+`directionMode: 'slant'` (0.10.0, Zollner lines only). Its reverse does not run the pattern clock backwards; the
+clock keeps running forward (sign 1) and the slant of the lines eases between its two directions through the
+`uSlant` uniform (0 Rising to 1 Falling, declared in the shared header). `ShaderBackground.stepSlant(dt, falling)`
+moves a linear progress by `dt / 0.8` s towards the target and writes the uniform, smoothstep-shaped, only while it
+changes; a new background snaps to its target on its first step, with no animation. Every other background keeps the default `directionMode: 'time'`:
 
 | Background | Forward | Reverse |
 | --- | --- | --- |
@@ -22,7 +27,7 @@ disabled and the loop always runs it forward (sign 1), whatever direction is sav
 | Op-art waves | Roll forward | Roll back |
 | Cafe wall | Slide | Slide swapped |
 | Scintillating grid | Drift forward | Drift back |
-| Zollner lines | Travel | Travel swapped |
+| Zollner lines | Rising | Falling |
 | Fraser spiral | none | none |
 
 Fraser spiral shape (lengths are fractions of the ring's radius unless said otherwise):
@@ -110,7 +115,13 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   spot. Life 3.5 s.
 - Zollner lines: long parallel diagonal lines with short hatch marks, tilted opposite ways on
   neighbouring lines, in one tone. Hatching travels 6 spacings per 60 s loop, opposite ways on neighbouring lines. The
-  cursor changes the hatch angle nearby. A key picks one band at random; its hatching eases through
+  cursor changes the hatch angle nearby. Direction (0.10.0) tilts the lines: Rising runs them
+  from bottom left to top right, Falling from top left to bottom right. Changing it turns the lines
+  smoothly through horizontal over about 0.8 s: the shader's line angle is `ZOLLNER_ANGLE * (1 - 2 *
+  uSlant)`, and the hatching is measured along the lines, so it turns with them and keeps travelling
+  forward. The loop steps the slant every drawn frame (`Stage.stepBackgroundDirection`), before the
+  speed check, so it also turns while the pattern is stopped, and counts `Stage.backgroundSettling`
+  as animation, so a Direction click draws the frames of the turn even when nothing else moves. Picker thumbnails always show Rising. A key picks one band at random; its hatching eases through
   to the opposite direction, holds, and eases back over 2.6 s.
 - Fraser spiral: neighbouring rings turn opposite ways, 2 full turns per 120 s loop. The cursor
   moves the shared centre; a key is a spin kick: the rings turn faster in their own directions for

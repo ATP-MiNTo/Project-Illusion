@@ -12,7 +12,7 @@ move the colour away from the base. The panel itself never takes these colours.
 
 Per layer: `objectPreset`, `objectHue`, `objectStrength` and `backgroundPreset`, `backgroundHue`,
 `backgroundStrength`. Animation: `breatheObject`, `breatheBackground`, `rainbowObject`,
-`rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` (the per-layer sound switches, from 0.7.0), `objectColourSpeed` and `backgroundColourSpeed` (each one of `SPEEDS`; a legacy `colourSpeed` is the fallback of both). Runtime: `objectColourHeld`, `backgroundColourHeld` and `colourLayer`
+`rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` (the per-layer sound switches, from 0.7.0), `soundSensitivityObject` and `soundSensitivityBackground` (0.10.0, 0.25 to 2, default 1, see below), `objectColourSpeed` and `backgroundColourSpeed` (each one of `SPEEDS`; a legacy `colourSpeed` is the fallback of both). Runtime: `objectColourHeld`, `backgroundColourHeld` and `colourLayer`
 (`object`, `background` or `both`, which layer the page 1 controls edit; not saved, starts on `both`).
 Saves from before 0.5.0 hold one `preset`, `hue` and `strength`: they become the starting value of
 both layers and are not written again.
@@ -28,7 +28,10 @@ both layers and are not written again.
   [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts): the `fxApply` GLSL helper.
   [loop.ts](../../apps/web/src/viewport/loop.ts) steps it.
 - [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (page 1) and the
-  Breathe and Rainbow switches and a Colour speed per layer (page 2).
+  Breathe and Rainbow switches and a Colour speed per layer (page 2). While a layer's Rainbow is on
+  (0.10.0) the Colour for control, the swatches and the Hue slider follow the rules in
+  [app-shell.md](app-shell.md): Both is disabled, and the swatches and Hue grey out when the selected
+  layer has Rainbow on (Strength stays free, because it still scales the rainbow's saturation).
   [styles.css](../../apps/web/src/app/styles.css): the fixed neutral panel colours.
 
 ## Key flows
@@ -39,7 +42,9 @@ both layers and are not written again.
    show the object's values, any change writes the same values to both layers, and a preset is
    pressed only when both layers equal it. Switching layer saves nothing. While the object is
    hidden the selector shows Background and its Object and Both options are disabled; the earlier
-   choice returns when the object is shown (runtime only, nothing is saved).
+   choice returns when the object is shown (runtime only, nothing is saved). With Rainbow on for a
+   single selected layer its swatches and Hue are greyed; with Both selected and any Rainbow on, only
+   Hue is greyed (title "Rainbow is on for ...") and the swatches and Strength stay usable.
 2. Dragging a slider updates the theme live, also while motion is stopped, with no storage write.
    Releasing it (the `change` event) saves once and marks the thumbnails due again (object thumbnails for the object colour; the
    background colour marks the background thumbnails and the object thumbnails, which stand on its
@@ -64,9 +69,11 @@ both layers and are not written again.
 7. Sound switches (0.7.0), per layer. The loop fills the colour settings with `listeningObject` and
    `listeningBackground` (fresh audio numbers and that layer's colour not held; a hidden object does not listen), `level`, `bass` and
    `treble`. Sound pulse: while listening, the layer's strength target is multiplied by
-   `0.45 + 0.55 x level`; with Breathe also on, the two factors multiply. Sound hue: the target of
+   `0.45 + 0.55 x softCurve(level x g)`, where `g` is the layer's own Sound sensitivity
+   (`soundSensitivityObject` or `soundSensitivityBackground`, 0.10.0, on top of the global one that
+   already scaled `level`); with Breathe also on, the two factors multiply. Sound hue: the target of
    the layer's `soundHueObject` or `soundHueBackground` uniform (in turns) is
-   `clamp(treble - bass, -1, 1) x 40 degrees`, so bass pulls warmer and treble cooler; it never
+   `clamp(softCurve(treble x g) - softCurve(bass x g), -1, 1) x 40 degrees`, so bass pulls warmer and treble cooler; it never
    moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
    ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
    layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the
@@ -98,6 +105,12 @@ variable for colour: not Breathe, not Rainbow, not the Hue or Strength settings.
 keeps its rainbow track and the Strength slider a fixed grey track. Only the scenes and the
 thumbnails show the real colours. Nothing is allocated per frame and nothing is written to storage
 in the frame loop.
+
+Each layer's Sound sensitivity slider (page 2, right after its Sound hue switch) shows only while
+that layer's Sound pulse or Sound hue is on and affects only those two, not the beats, Sound level
+or Sound frequency; the layer's colour reads the shared `ColourSettings` copy the loop refills each
+frame (`sensitivityObject`, `sensitivityBackground`), so nothing is allocated. `softCurve` lives in
+[sound-levels.ts](../../apps/web/src/sound/sound-levels.ts), see [sound.md](sound.md).
 
 Sound pulse and Sound hue only change hue (at most 40 degrees either way) and saturation, slowly,
 and keep each role's lightness, so nothing flashes and contrast holds. The Colour speed slider

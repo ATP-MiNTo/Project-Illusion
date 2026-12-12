@@ -6,6 +6,39 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.10.0] - 2026-12-12
+
+### Added
+
+- A "Sound sensitivity" slider for each layer on page 2, right after its Sound hue switch (saved as
+  `soundSensitivityObject` and `soundSensitivityBackground`, 0.25x to 2x, default 1x). It shows
+  only while that layer's Sound pulse or Sound hue is on and scales only those two, on top of the
+  global slider.
+- Zollner lines now use the Direction button to tilt the lines: "Rising" runs from bottom left to
+  top right and "Falling" from top left to bottom right, and a change turns the lines smoothly
+  through horizontal in under a second. The hatching keeps travelling forward in both.
+
+### Changed
+
+- The Sound sensitivity gain now bends smoothly towards its top instead of stopping at a hard
+  ceiling, so loud music above about 1.5x keeps its beats distinct.
+- The menu header, its separator and the page row stay in place while the rest of the menu scrolls.
+- The moire rings are a third further apart (12 px instead of 9 px), so there are a quarter fewer.
+- While quality is Low, every sound control is greyed out with a note, and comes back with its
+  saved value when Low ends.
+- On page 1, Rainbow now greys out the colour swatches and Hue slider of its layer and moves the
+  Colour for choice to the other single layer when it is free. "Both" stays available, and with
+  Rainbow on only its Hue slider greys out; the swatches and Strength keep working.
+
+### Fixed
+
+- The spinning cube's shadow is now its real bar outline at the current angle, as at rest, instead
+  of a soft ring that darkened the background seen through its hollow openings.
+- With White dwarf on, an object no longer draws its dark drop shadow: the shadow fades out as the
+  halo fades in, so the glow is no longer pushed off-centre with a dark crescent. The cube's halo
+  is now baked from a solid box of the frame's size, so it glows across the openings like the
+  Mobius strip's disc instead of being hollow. Gravity still bends round the bars.
+
 ## [0.9.0] - 2026-12-12
 
 ### Added

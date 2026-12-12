@@ -28,6 +28,9 @@ uniform float uLife;
 // A phase offset the CPU drives for the effects that speed a pattern up.
 uniform float uPhase;
 uniform float uDetail;
+// The slant of the lines for the backgrounds whose Direction tilts them: 0 Rising, 1 Falling,
+// eased in between.
+uniform float uSlant;
 // The five role colours (dark, mid, line, accent, Fraser mid): the base colours as HSL, and the
 // final colours the CPU worked out while no rainbow runs (uFxCpu is 1).
 uniform vec3 uBgHsl[5];
@@ -134,6 +137,8 @@ export interface ShaderBackgroundOptions {
 export const SOUND_SPEED_GAIN = 0.75;
 /** How fast the loudness the background uses follows the smoothed level, per second. */
 const SOUND_EASE = 2;
+/** Seconds the slant of the lines takes to turn from one direction to the other. */
+const SLANT_SECONDS = 0.8;
 
 /** `t` into 0 to `period`, also for negative values. */
 function wrap(t: number, period: number): number {
@@ -155,6 +160,9 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uLife: IUniform<number> = { value: 1 };
   private readonly uPhase: IUniform<number> = { value: 0 };
   private readonly uSound: IUniform<number> = { value: 0 };
+  private readonly uSlant: IUniform<number> = { value: 0 };
+  /** Linear progress of the slant, 0 Rising to 1 Falling; -1 until the first step snaps it. */
+  private slantProgress = -1;
   private readonly reactions: ReactionStack;
   private readonly fxColour: BackgroundFxColour;
   private time = 0;
@@ -182,6 +190,7 @@ export class ShaderBackground implements BackgroundInstance {
         uPhase: this.uPhase,
         uSound: this.uSound,
         uDetail: this.uDetail,
+        uSlant: this.uSlant,
         uBgHsl: this.fxColour.hsl,
         uBgFinal: this.fxColour.final,
         uFxCpu: this.fxColour.cpu,
@@ -211,6 +220,29 @@ export class ShaderBackground implements BackgroundInstance {
 
   setDetail(detail: number): void {
     this.uDetail.value = detail;
+  }
+
+  stepSlant(dt: number, falling: boolean): void {
+    const target = falling ? 1 : 0;
+    if (this.slantProgress === target) return;
+    if (this.slantProgress < 0) {
+      // A new background starts at its target, with no animation.
+      this.slantProgress = target;
+    } else {
+      const step = dt / SLANT_SECONDS;
+      this.slantProgress =
+        target > this.slantProgress
+          ? Math.min(target, this.slantProgress + step)
+          : Math.max(target, this.slantProgress - step);
+    }
+    const x = this.slantProgress;
+    // Smoothstep of the linear progress: it eases in and out, and a change of mind turns around
+    // from where it is.
+    this.uSlant.value = x * x * (3 - 2 * x);
+  }
+
+  slantSettling(falling: boolean): boolean {
+    return this.slantProgress !== (falling ? 1 : 0);
   }
 
   setTime(seconds: number): void {

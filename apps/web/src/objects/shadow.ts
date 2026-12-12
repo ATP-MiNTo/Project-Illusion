@@ -160,9 +160,10 @@ const SHADOW_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform sampler2D uTex;
 uniform float uOpacity;
+uniform float uFade;
 varying vec2 vUv;
 void main() {
-  float a = texture2D(uTex, vUv).r * uOpacity;
+  float a = texture2D(uTex, vUv).r * uOpacity * (1.0 - uFade);
   gl_FragColor = vec4(0.0, 0.0, 0.0, a);
 }
 `;
@@ -175,14 +176,24 @@ void main() {
 }
 `;
 
-/** A quad that shows a baked shadow. */
-export function createShadowQuad(target: WebGLRenderTarget, opacity: number): Mesh {
+/** Never fades the shadow: the default for `createShadowQuad`. */
+const NO_FADE: { value: number } = { value: 0 };
+
+/**
+ * A quad that shows a baked shadow. `fade` (0..1, shared by reference, never written here) takes
+ * the shadow away as it rises: pass the white dwarf `halo`, since a star casts no dark shadow.
+ */
+export function createShadowQuad(
+  target: WebGLRenderTarget,
+  opacity: number,
+  fade: { value: number } = NO_FADE,
+): Mesh {
   const mesh = new Mesh(
     new PlaneGeometry(SHADOW_EXTENT * 2, SHADOW_EXTENT * 2),
     new ShaderMaterial({
       vertexShader: SHADOW_VERTEX,
       fragmentShader: SHADOW_FRAGMENT,
-      uniforms: { uTex: { value: target.texture }, uOpacity: { value: opacity } },
+      uniforms: { uTex: { value: target.texture }, uOpacity: { value: opacity }, uFade: fade },
       transparent: true,
       depthTest: false,
       depthWrite: false,

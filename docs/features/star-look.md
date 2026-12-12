@@ -47,12 +47,18 @@ sine of its angle.
 2. White dwarf: `face` moves the four face tones to lightness 0.97, 0.9, 0.8 and 0.66, with the
    saturation scaled to 0.75 so the object's hue and strength still tint them. `halo` adds a soft
    bluish-white glow behind the body, drawn additively from the mask.
-3. The mask is the object's silhouette blurred wide, baked once into its own 256 px render target
+3. A star casts no dark shadow: every object's drop shadow shader reads the `halo` uniform (shared
+   by reference, so nothing is written per frame) and its opacity is the base opacity times
+   `1 - halo`. It fades out as the halo fades in and back when White dwarf goes off.
+4. The mask is the object's silhouette blurred wide, baked once into its own 256 px render target
    (half floats where the card can draw to them) the first time the halo or Gravity needs it, and
    baked again after a lost graphics context. The blur spread is about 0.2 object units, so the
    field reaches about half an object radius past the outline. The Mobius strip has no fixed
-   outline, so its halo mask is a soft disc computed in the shader.
-4. Gravity: while the switch is on at detail 2 or more (High, Max) and the object shows, `bend`
+   outline, so its halo mask is a soft disc computed in the shader. The cube's halo mask is baked from a
+   solid box of the frame's outer size (not the bar outline), so the glow fills the openings; its
+   Gravity field stays the bar outline, so Gravity still bends round the bars. Each is made and
+   baked only when its effect first needs it.
+5. Gravity: while the switch is on at detail 2 or more (High, Max) and the object shows, `bend`
    eases to 1. The stage gives every background the object's silhouette texture, and each frame
    places the field: centre (placement plus the bob times the radius), radius, strength and the
    object's angle (read from the object, never allocated). In `bendPos()` a pixel outside the
@@ -60,11 +66,11 @@ sine of its angle.
    the field's slope is taken with 4 taps, and the position moves toward the shape along that
    slope, fading to 0 at the field's edge. The pull is largest at the outline, so a triangle and a
    square bend a pattern differently, and a spinning shape drags the bend round with it.
-5. The Mobius strip tumbles in 3D, so its outline is never the same twice. Its Gravity field is a
+6. The Mobius strip tumbles in 3D, so its outline is never the same twice. Its Gravity field is a
    baked disc of radius 0.9 (documented circle fallback).
-6. At Medium and Low `bend` fades out; it also fades out while the object is hidden. Reduced motion
+7. At Medium and Low `bend` fades out; it also fades out while the object is hidden. Reduced motion
    freezes the object, so the angle and bob it reports freeze too.
-7. Choosing another object, or switching an effect off, disposes nothing that is still in use; a
+8. Choosing another object, or switching an effect off, disposes nothing that is still in use; a
    changed object disposes every geometry, material and render target its pieces made.
 
 ## Outside calls
@@ -94,8 +100,8 @@ at High and that Gravity does nothing at Low; manual look check by eye. Tests ar
   two independent switches (feedback on 0.5.0). The old circular bend was replaced by one that
   follows the object's shape.
 - The Mobius strip uses a soft disc for its halo and its Gravity field, so they are round, not
-  shaped like the strip. The cube does the same while it turns (the box outline changes), and uses
-  its baked box outline when it is at rest.
+  shaped like the strip. The cube uses its baked box outline, rebaked as it turns, so it is the real
+  bar outline at every angle (see [objects.md](objects.md)).
 - With White dwarf on, the travelling light on the cube is hard to see, because its tone is nearly
   the same as the lightest face.
 - The halo colour is fixed and does not follow the Rainbow.

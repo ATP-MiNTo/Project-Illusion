@@ -40,6 +40,13 @@ export interface BackgroundInstance {
   /** Size in CSS pixels and the ratio of drawing pixels to CSS pixels. */
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void;
   setDetail(detail: number): void;
+  /**
+   * Eases the slant of the lines towards Rising (false) or Falling (true) by `dt` seconds. Only
+   * the backgrounds with `directionMode: 'slant'` use it. The first step snaps to the target.
+   */
+  stepSlant(dt: number, falling: boolean): void;
+  /** Whether the slant has not reached `falling` yet, so the loop must keep drawing. */
+  slantSettling(falling: boolean): boolean;
   /** Seconds of one seamless loop at 1x. */
   readonly period: number;
   dispose(): void;
@@ -55,5 +62,11 @@ export interface BackgroundEntry {
   readonly beat: SoundBeat;
   /** What the direction button says for each saved direction. Absent: no direction. */
   readonly direction?: { readonly forward: string; readonly reverse: string };
+  /**
+   * What the reverse direction does: `time` runs the pattern clock backwards (the default),
+   * `slant` eases the slant of the lines between its two directions and keeps the clock running
+   * forward.
+   */
+  readonly directionMode?: 'time' | 'slant';
   create(env: BackgroundEnv): BackgroundInstance;
 }

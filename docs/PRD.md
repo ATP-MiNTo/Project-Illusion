@@ -197,7 +197,7 @@ change never jumps: the pattern carries on from where it is, the other way.
 | Op-art waves | Roll forward | Roll back |
 | Cafe wall | Slide | Slide swapped |
 | Scintillating grid | Drift forward | Drift back |
-| Zollner lines | Travel | Travel swapped |
+| Zollner lines | Rising | Falling (the lines slant the other way; the hatching keeps travelling) |
 | Fraser spiral | No direction: button disabled | |
 
 Sound reactions (0.7.0): two switches on page 2 under Reactions, both off by default and disabled

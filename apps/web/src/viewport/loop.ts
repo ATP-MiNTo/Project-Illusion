@@ -50,6 +50,8 @@ export class FrameLoop {
     soundHueObject: false,
     soundPulseBackground: false,
     soundHueBackground: false,
+    sensitivityObject: 1,
+    sensitivityBackground: 1,
     listeningObject: false,
     listeningBackground: false,
     level: 0,
@@ -130,6 +132,8 @@ export class FrameLoop {
     c.soundHueObject = s.soundHueObject;
     c.soundPulseBackground = s.soundPulseBackground;
     c.soundHueBackground = s.soundHueBackground;
+    c.sensitivityObject = s.soundSensitivityObject;
+    c.sensitivityBackground = s.soundSensitivityBackground;
     // Sound: smoothed numbers for this frame, one step. A held colour (reduced motion) is not
     // moved by sound either, and a hidden object does not listen, so it never keeps the loop awake.
     this.sound.step(now, dt);
@@ -141,9 +145,15 @@ export class FrameLoop {
     c.treble = heard.treble;
     const fx = this.stage.fx;
     // The colour has its own clock: it moves while the layers are stopped, and the loop must not
-    // idle while it does. The star look counts too while it fades.
+    // idle while it does. The star look counts too while it fades, and so does a background
+    // slant that is still turning (a Direction change counts at once, so it needs no dirty mark).
+    const reversed = s.backgroundDirection === 'reverse';
     const animating =
-      objectSpeed > 0 || backgroundSpeed > 0 || fx.animating(c) || this.stage.starSettling;
+      objectSpeed > 0 ||
+      backgroundSpeed > 0 ||
+      fx.animating(c) ||
+      this.stage.starSettling ||
+      this.stage.backgroundSettling(reversed);
 
     const previewing = this.hooks.stepPreview(dt);
     if (!animating && !this.dirty && !moving) {
@@ -154,6 +164,8 @@ export class FrameLoop {
     this.dirty = false;
 
     if (moving) this.placement.step(dtMs);
+    // A slanted background turns to its direction even while its pattern is stopped.
+    this.stage.stepBackgroundDirection(dt, reversed);
     fx.step(dt, c);
     this.stage.stepEffects(dt, s.hidden);
     if (objectSpeed > 0 && !s.hidden) {
@@ -172,8 +184,7 @@ export class FrameLoop {
       // The pattern clock follows the speed and the direction. Key effects age at no more than 2x,
       // and the flash gap counts real time.
       // A background without direction labels always runs forward, whatever is saved.
-      const sign =
-        s.backgroundDirection === 'reverse' && this.stage.backgroundHasDirection ? -1 : 1;
+      const sign = reversed && this.stage.backgroundReversesTime ? -1 : 1;
       this.stage.updateBackground(
         dt * backgroundSpeed * sign,
         dt * Math.min(backgroundSpeed, REACTION_SPEED_CAP),
