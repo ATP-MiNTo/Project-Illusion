@@ -6,6 +6,16 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.10.1] - 2026-12-12
+
+### Fixed
+
+- White dwarf on the Mobius strip no longer shows a large bright blob: its halo is tighter and
+  about half as strong, so it matches the cube's glow.
+- Gravity with the spinning cube now bends the background smoothly as the cube turns, instead of
+  in steps about five times a second. The field is redrawn every frame, but only while Gravity is
+  on and the cube turns, and the halo field only while White dwarf is on.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

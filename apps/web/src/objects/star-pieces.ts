@@ -30,7 +30,7 @@ float maskAt(vec2 uv) {
   return texture2D(uMask, uv).r;
 #else
   float r = length(uv - 0.5) * ${(SHADOW_EXTENT * 2).toFixed(1)};
-  return 1.0 - smoothstep(0.55, 1.35, r);
+  return 1.0 - smoothstep(0.3, 0.95, r);
 #endif
 }
 // Fades the quad out before its edge, so no edge ever shows.
@@ -40,13 +40,16 @@ float edgeFade(vec2 uv) {
 }
 `;
 
-/** A soft bluish-white halo from the mask. */
+/**
+ * A soft bluish-white halo from the mask. The soft disc has no outline to hug, so its peak is
+ * lower than the baked mask's, which keeps it as dim as the cube's glow.
+ */
 const HALO_FRAGMENT = /* glsl */ `
 ${COMMON}
 uniform float uHalo;
 void main() {
   float m = clamp(maskAt(vUv), 0.0, 1.0);
-  float a = pow(m, 1.5) * 0.6 * uHalo * edgeFade(vUv);
+  float a = pow(m, 1.5) * HALO_PEAK * uHalo * edgeFade(vUv);
   gl_FragColor = vec4(vec3(0.72, 0.85, 1.0), a);
 }
 `;
@@ -69,7 +72,7 @@ export class StarPieces {
     this.haloMaterial = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: HALO_FRAGMENT,
-      defines: mask ? { MASK_TEX: '1' } : {},
+      defines: mask ? { MASK_TEX: '1', HALO_PEAK: '0.6' } : { HALO_PEAK: '0.3' },
       uniforms: mask ? { uMask: { value: mask.texture }, uHalo: star.halo } : { uHalo: star.halo },
       transparent: true,
       blending: AdditiveBlending,

@@ -41,11 +41,10 @@ const SHADOW_Z = -1.1;
  * While the box turns, the shadow is baked again from the box at its current angle, so it is the
  * real bar outline as at rest. A bake is one silhouette render and a few blur passes, so it waits
  * until the angle has moved this far since the last bake. At 1x (45 s a turn) that is about five
- * small bakes a second, and at the fastest speed at most one per frame.
+ * small bakes a second, and at the fastest speed at most one per frame. The White dwarf halo field
+ * uses the same step, but only while the halo is showing.
  */
 const BAKE_STEP = (1.5 * Math.PI) / 180;
-/** The wide field (white dwarf, gravity) costs more to bake and is soft, so it waits longer. */
-const WIDE_BAKE_STEP = (4 * Math.PI) / 180;
 
 /** The shortest angle between two turns, in radians, from 0 to half a turn. */
 function turnApart(a: number, b: number): number {
@@ -188,7 +187,7 @@ export class CubeObject implements ObjectInstance {
     this.bakeShadow();
   }
 
-  /** Draws the shadow, and the wide fields that exist, again at the current angle, for a lost graphics context. */
+  /** Draws the shadow, and the wide fields that exist, again at the current angle, for a lost graphics context. A field that is not showing is baked once more when it is next needed. */
   rebake(): void {
     this.bakeShadow();
     if (this.wideTarget) this.bakeWideField(this.wideTarget);
@@ -222,13 +221,25 @@ export class CubeObject implements ObjectInstance {
     this.bakedHaloAngle = this.angle;
   }
 
-  /** Bakes what has moved at least `step` radians since its last bake, each at most once. */
-  private bakeMoved(step: number, wideStep: number): void {
+  /**
+   * Bakes what has moved, each at most once. The shadow waits for `step` radians. The halo field
+   * waits for `step` too, but only while the halo shows (`star.halo`). The Gravity field is baked
+   * at every change of angle, so the bend turns smoothly with the box, but only while the bend
+   * shows (`star.bend`): one 256 px silhouette render and five blur passes per frame, only while
+   * Gravity is on and the box turns. A field that is not showing is left alone, and since its
+   * baked angle then differs from the box's, it is baked once when it is next needed.
+   */
+  private bakeMoved(step: number): void {
     if (turnApart(this.angle, this.bakedAngle) > step) this.bakeShadow();
-    if (this.wideTarget && turnApart(this.angle, this.bakedWideAngle) > wideStep) {
+    const star = this.env.star;
+    if (this.wideTarget && star.bend.value > 0 && this.angle !== this.bakedWideAngle) {
       this.bakeWideField(this.wideTarget);
     }
-    if (this.haloTarget && turnApart(this.angle, this.bakedHaloAngle) > wideStep) {
+    if (
+      this.haloTarget &&
+      star.halo.value > 0 &&
+      turnApart(this.angle, this.bakedHaloAngle) > step
+    ) {
       this.bakeHaloField(this.haloTarget);
     }
   }
@@ -270,7 +281,10 @@ export class CubeObject implements ObjectInstance {
   }
 
   gravityTexture(): Texture {
-    return this.wide().texture;
+    const target = this.wide();
+    // Left alone while the bend was off, so catch up once before it is read again.
+    if (this.angle !== this.bakedWideAngle) this.bakeWideField(target);
+    return target.texture;
   }
 
   pose(out: ObjectPose): void {
@@ -286,7 +300,7 @@ export class CubeObject implements ObjectInstance {
     this.floatAmount = 1;
     this.spinner.rotation.y = REST_YAW;
     this.body.position.y = 0;
-    this.bakeMoved(0, 0);
+    this.bakeMoved(0);
     this.placeHead();
   }
 
@@ -299,8 +313,7 @@ export class CubeObject implements ObjectInstance {
       this.spinner.rotation.y = REST_YAW + this.angle;
     }
     // Turning: bake after a step of angle. Stopped: one last bake where the box stands.
-    if (turning) this.bakeMoved(BAKE_STEP, WIDE_BAKE_STEP);
-    else this.bakeMoved(0, 0);
+    this.bakeMoved(turning ? BAKE_STEP : 0);
     const follow = 1 - Math.exp(-dt * FLOAT_EASE);
     const target = frame.floating ? 1 : 0;
     this.floatAmount += (target - this.floatAmount) * follow;

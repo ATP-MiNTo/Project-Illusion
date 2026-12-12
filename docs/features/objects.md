@@ -92,15 +92,18 @@ How the impossible joins are built:
   or stopped. While the cube turns (`cubeSpin` on and speed above 0) `update()` bakes again whenever the
   angle has moved at least 1.5 degrees since the last shadow bake (`BAKE_STEP`), at most once per update,
   using the shortest angular difference so the wrap at a full turn is no jump: about 5 small bakes a
-  second at 1x, at most one per frame at the fastest speed. The wide field (white dwarf, Gravity), if it
-  exists, is baked on the same rule at 4 degrees (`WIDE_BAKE_STEP`), because it costs more; each keeps
-  its own last-baked angle. When the turn stops, one last bake at the stopped angle; `restPose()` bakes
-  the rest pose. The fields are also rebaked after a lost graphics context. Pose angle is always 0,
-  since the baked field already holds the turn.
+  second at 1x, at most one per frame at the fastest speed. The Gravity field (the bar-outline wide
+  target) is baked at every change of angle, once per update, so the bend turns as smoothly as the
+  cube; that is one 256 px silhouette render and five blur passes per frame, but only while Gravity
+  is on (`star.bend` above 0) and the cube turns. While the bend is 0 the field is not baked; its
+  baked angle then differs from the cube's, and `gravityTexture()` bakes it once before it is read
+  again. Each field keeps its own last-baked angle. When the turn stops, one last bake at the stopped
+  angle; `restPose()` bakes the rest pose. The fields are also rebaked after a lost graphics
+  context. Pose angle is always 0, since the baked field already holds the turn.
   The White dwarf halo mask is its own wide target, baked from a solid box of the frame's outer size
   (`FRAME_BOX_HALF`, squashed like the frame; `haloBox`, shown only during that bake) with the same
   tilt and turn, so the glow fills the openings. It is made the first time White dwarf needs it and
-  rebaked on the same 4 degree rule, on `restPose()` and after a lost context. Gravity keeps the
+  rebaked on the 1.5 degree rule only while the halo shows (`star.halo` above 0), otherwise left stale and baked when it returns, on `restPose()` and after a lost context. Gravity keeps the
   bar-outline wide target, made only when Gravity needs it. Every object's drop shadow (`uFade`,
   shared with `star.halo`) fades out as the halo fades in, since a star casts no dark shadow.
 - Square, pentagon, rhombus: the triangle's construction for any number of sides. Each side is a
