@@ -31,6 +31,7 @@ import { el, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
+import type { SliderHandle } from './sliders.ts';
 
 export interface PanelContext {
   readonly store: AppStore;
@@ -97,6 +98,28 @@ function layerValues(s: Readonly<AppState>, layer: ColourLayer): { hue: number; 
   return layer === 'background'
     ? { hue: s.backgroundHue, strength: s.backgroundStrength }
     : { hue: s.objectHue, strength: s.objectStrength };
+}
+
+/** 'object', 'background' and 'both' as 0, 1 and 2, so a subscription key needs no string. */
+function layerIndex(layer: ColourLayer): number {
+  return layer === 'object' ? 0 : layer === 'background' ? 1 : 2;
+}
+
+/** Which layers have Rainbow on, in the words of the tooltips. Empty when neither does. */
+function rainbowScope(s: Readonly<AppState>): string {
+  if (s.rainbowObject && s.rainbowBackground) return 'both';
+  if (s.rainbowObject) return 'the object';
+  return s.rainbowBackground ? 'the background' : '';
+}
+
+/**
+ * Where a single colour layer goes when its Rainbow is on. The rainbow owns the colour of its
+ * layer, so the controls move to the other single layer when that one is free (the object only
+ * while it shows). Both is never chosen or left because of a Rainbow, so it is not handled here.
+ */
+function layerAfterRainbow(current: 'object' | 'background', s: Readonly<AppState>): ColourLayer {
+  if (current === 'object') return s.rainbowObject && !s.rainbowBackground ? 'background' : current;
+  return s.rainbowBackground && !s.rainbowObject && !s.hidden ? 'object' : current;
 }
 
 /** Draw the thumbnails the selection touches again. One call per change. */
@@ -630,33 +653,64 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
   const soundLevelRow = createSwitch('sound-level', 'Sound level', 'soundLevel');
   const soundFrequencyRow = createSwitch('sound-frequency', 'Sound frequency', 'soundFrequency');
-  const soundSensitivity = createSlider({
-    label: 'Sound sensitivity',
-    min: 0,
-    max: SENSITIVITY_TRACK,
-    step: 1,
-    value: sensitivityToTrack(state.soundSensitivity),
-    format: (pos) => sensitivityText(sensitivityFromTrack(pos)),
-    stops: [`${String(SOUND_SENSITIVITY_MIN)}×`, '1×', `${String(SOUND_SENSITIVITY_MAX)}×`],
-    onInput: (pos) => {
-      ctx.preview({ soundSensitivity: sensitivityFromTrack(pos) });
-    },
-    onChange: (pos) => {
-      ctx.commit({ soundSensitivity: sensitivityFromTrack(pos) });
-    },
-  });
-  soundSensitivity.input.setAttribute('aria-valuetext', sensitivityText(state.soundSensitivity));
-  // Arrow keys move the saved value by one 0.05 step, and Page keys by 0.25, whatever the track
-  // does under the thumb; Home and End take the native route to the two ends.
-  soundSensitivity.input.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const move = SENSITIVITY_KEY_MOVES[e.key];
-    if (move === undefined) return;
-    e.preventDefault();
-    const now = store.get().soundSensitivity;
-    const next = sensitivityFromTrack(sensitivityToTrack(now + move));
-    if (next !== now) ctx.commit({ soundSensitivity: next });
-  });
+  type SensitivityKey =
+    'soundSensitivity' | 'soundSensitivityObject' | 'soundSensitivityBackground';
+
+  /**
+   * One Sound sensitivity slider on the shared 0.25 to 2 track. The global one scales the audio
+   * numbers; the two per layer sit on top of it for that layer's Sound pulse and Sound hue.
+   */
+  function createSensitivity(key: SensitivityKey, accessibleName?: string): SliderHandle {
+    const slider = createSlider({
+      label: 'Sound sensitivity',
+      min: 0,
+      max: SENSITIVITY_TRACK,
+      step: 1,
+      value: sensitivityToTrack(state[key]),
+      format: (pos) => sensitivityText(sensitivityFromTrack(pos)),
+      stops: [`${String(SOUND_SENSITIVITY_MIN)}×`, '1×', `${String(SOUND_SENSITIVITY_MAX)}×`],
+      onInput: (pos) => {
+        ctx.preview({ [key]: sensitivityFromTrack(pos) });
+      },
+      onChange: (pos) => {
+        ctx.commit({ [key]: sensitivityFromTrack(pos) });
+      },
+    });
+    if (accessibleName) slider.input.setAttribute('aria-label', accessibleName);
+    slider.input.setAttribute('aria-valuetext', sensitivityText(state[key]));
+    // Arrow keys move the saved value by one 0.05 step, and Page keys by 0.25, whatever the track
+    // does under the thumb; Home and End take the native route to the two ends.
+    slider.input.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const move = SENSITIVITY_KEY_MOVES[e.key];
+      if (move === undefined) return;
+      e.preventDefault();
+      const now = store.get()[key];
+      const next = sensitivityFromTrack(sensitivityToTrack(now + move));
+      if (next !== now) ctx.commit({ [key]: next });
+    });
+    store.subscribe(
+      (st) => st[key],
+      (v) => {
+        // A drag already sits on a track position that gives this value: leave the thumb there.
+        if (sensitivityFromTrack(Number(slider.input.value)) !== v) {
+          slider.setValue(sensitivityToTrack(v));
+        }
+        slider.setValueText(sensitivityText(v));
+        slider.input.setAttribute('aria-valuetext', sensitivityText(v));
+      },
+    );
+    return slider;
+  }
+  const soundSensitivity = createSensitivity('soundSensitivity');
+  const soundSensitivityObject = createSensitivity(
+    'soundSensitivityObject',
+    'Sound sensitivity object colour',
+  );
+  const soundSensitivityBackground = createSensitivity(
+    'soundSensitivityBackground',
+    'Sound sensitivity background colour',
+  );
   const soundStatus = el('p', { class: 'note', attrs: { role: 'status' } });
 
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
@@ -774,6 +828,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     rainbowObjectRow.root,
     soundPulseObjectRow.root,
     soundHueObjectRow.root,
+    soundSensitivityObject.root,
     objectColourMotion,
   );
   const objectMotionSeparator = el('hr', { class: 'separator' });
@@ -791,6 +846,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       rainbowBackgroundRow.root,
       soundPulseBackgroundRow.root,
       soundHueBackgroundRow.root,
+      soundSensitivityBackground.root,
       backgroundColourMotion,
     ),
     el('hr', { class: 'separator' }),
@@ -845,8 +901,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     header,
     el('hr', { class: 'separator' }),
     pageBar,
-    el('div', { class: 'pages' }, shapesPage, motionPage),
-    el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
+    el(
+      'div',
+      { class: 'panel-scroll' },
+      el('div', { class: 'pages' }, shapesPage, motionPage),
+      el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
+    ),
   );
 
   const burger = iconButton('Open menu', 'burger', 'burger');
@@ -991,6 +1051,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     soundLevelRow,
     soundFrequencyRow,
     soundSensitivity,
+    soundSensitivityObject,
+    soundSensitivityBackground,
     soundPulseObjectRow,
     soundHueObjectRow,
     soundPulseBackgroundRow,
@@ -1008,10 +1070,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           : s.soundReason === 'needs-swiftc'
             ? 'Needs Xcode command line tools'
             : 'Not available on this system';
+      // Low quality stops the audio stream, so the sound controls grey out with it. This is
+      // display only: the saved values are not touched and come back as they were. A missing
+      // helper is the more basic reason and is shown first.
+      const low = s.level === 'low';
+      const title = off ? reason : low ? 'Sound is paused at Low quality' : '';
       for (const row of soundRows) {
-        row.input.disabled = off;
-        row.root.classList.toggle('is-disabled', off);
-        row.root.title = off ? reason : '';
+        row.input.disabled = off || low;
+        row.root.classList.toggle('is-disabled', off || low);
+        row.root.title = title;
       }
       soundStatus.textContent = off
         ? reason
@@ -1022,6 +1089,21 @@ export function createPanel(ctx: PanelContext): PanelHandle {
             : s.soundListening
               ? 'Listening'
               : 'Starting';
+    },
+    { immediate: true },
+  );
+  // Each layer's Sound sensitivity shows only while its Sound pulse or Sound hue is on.
+  store.subscribe(
+    (s) => s.soundPulseObject || s.soundHueObject,
+    (on) => {
+      soundSensitivityObject.setHidden(!on);
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.soundPulseBackground || s.soundHueBackground,
+    (on) => {
+      soundSensitivityBackground.setHidden(!on);
     },
     { immediate: true },
   );
@@ -1059,30 +1141,64 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       objectCollapse.toggleAttribute('inert', hidden);
       objectMotionGroup.hidden = hidden;
       objectMotionSeparator.hidden = hidden;
-      // Colour for: Background only while hidden, the earlier choice comes back on show.
-      colourLayer.setDisabled('object', hidden, 'The object is hidden');
-      colourLayer.setDisabled('both', hidden, 'The object is hidden');
-      if (hidden) {
-        layerBeforeHide = store.get().colourLayer;
-        if (layerBeforeHide !== 'background') ctx.preview({ colourLayer: 'background' });
-      } else if (layerBeforeHide !== null) {
-        const back = layerBeforeHide;
-        layerBeforeHide = null;
-        if (store.get().colourLayer !== back) ctx.preview({ colourLayer: back });
-      }
     },
     { immediate: true },
   );
+  // The colour controls follow the layer rules. Hiding the object takes Object and Both away, and
+  // a Rainbow greys the swatches and Hue of its own layer, and only the Hue under Both. All
+  // reasons are worked out here, in one place, so none overwrites another. Runtime only: nothing
+  // is saved.
+  let seenHidden = false;
+  let seenRainbowObject = state.rainbowObject;
+  let seenRainbowBackground = state.rainbowBackground;
   store.subscribe(
-    (s) => s.soundSensitivity,
-    (v) => {
-      // A drag already sits on a track position that gives this value: leave the thumb there.
-      if (sensitivityFromTrack(Number(soundSensitivity.input.value)) !== v) {
-        soundSensitivity.setValue(sensitivityToTrack(v));
+    (s) =>
+      (s.rainbowObject ? 1 : 0) |
+      (s.rainbowBackground ? 2 : 0) |
+      (s.hidden ? 4 : 0) |
+      (layerIndex(s.colourLayer) << 3),
+    () => {
+      const s = store.get();
+      const hiddenChanged = s.hidden !== seenHidden;
+      const rainbowTurnedOn =
+        (s.rainbowObject && !seenRainbowObject) || (s.rainbowBackground && !seenRainbowBackground);
+      seenHidden = s.hidden;
+      seenRainbowObject = s.rainbowObject;
+      seenRainbowBackground = s.rainbowBackground;
+      let layer = s.colourLayer;
+      if (hiddenChanged) {
+        if (s.hidden) {
+          // Background only while hidden; the earlier choice comes back on show.
+          layerBeforeHide = layer;
+          layer = 'background';
+        } else if (layerBeforeHide !== null) {
+          layer = layerBeforeHide;
+          layerBeforeHide = null;
+        }
       }
-      soundSensitivity.setValueText(sensitivityText(v));
-      soundSensitivity.input.setAttribute('aria-valuetext', sensitivityText(v));
+      const scope = rainbowScope(s);
+      if (rainbowTurnedOn && layer !== 'both') layer = layerAfterRainbow(layer, s);
+      if (layer !== s.colourLayer) ctx.preview({ colourLayer: layer });
+
+      const hiddenReason = 'The object is hidden';
+      const rainbowReason = scope === '' ? '' : `Rainbow is on for ${scope}`;
+      colourLayer.setDisabled('object', s.hidden, hiddenReason);
+      colourLayer.setDisabled('both', s.hidden, hiddenReason);
+      // The selected layer's own rainbow decides its colour, so its swatches and Hue wait. Both
+      // keeps its swatches and Strength, and only the Hue waits while any rainbow runs.
+      const hueHolds =
+        layer === 'object'
+          ? s.rainbowObject
+          : layer === 'background'
+            ? s.rainbowBackground
+            : scope !== '';
+      const swatchesHold = layer !== 'both' && hueHolds;
+      for (const b of presetButtons.values()) b.disabled = swatchesHold;
+      presets.title = swatchesHold ? rainbowReason : '';
+      hue.setDisabled(hueHolds);
+      hue.root.title = hueHolds ? rainbowReason : '';
     },
+    { immediate: true },
   );
   store.subscribe(
     (s) => s.size,

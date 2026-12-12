@@ -5,7 +5,7 @@
  */
 
 /** Pixels between the rings of the moire sets. */
-export const MOIRE_SPACING = 9;
+export const MOIRE_SPACING = 12;
 /** Pixels per tile of the cafe wall. */
 export const CAFE_TILE = 52;
 /** Zollner lines: the tilt of the lines in radians and the distance between them in pixels. */
@@ -261,7 +261,9 @@ void main() {
   vec2 R = uRes / uDpr;
   vec2 p = bendPos();
   vec2 m = uPointer * R;
-  float ang = ${ZOLLNER_ANGLE.toFixed(4)};
+  // Direction eases the slant of the lines from +angle (Rising, uSlant 0) to -angle (Falling,
+  // uSlant 1) through horizontal. The hatching is measured along the lines, so it follows.
+  float ang = ${ZOLLNER_ANGLE.toFixed(4)} * (1.0 - 2.0 * uSlant);
   vec2 c = p - R * 0.5;
   float ca = cos(ang);
   float sa = sin(ang);

@@ -71,6 +71,9 @@ export interface Settings {
   soundFrequency: boolean;
   /** Gain on the audio numbers before they are analysed: the Sound sensitivity slider. */
   soundSensitivity: number;
+  /** Extra gain on top of `soundSensitivity` for one layer's Sound pulse and Sound hue. */
+  soundSensitivityObject: number;
+  soundSensitivityBackground: number;
   soundPulseObject: boolean;
   soundHueObject: boolean;
   soundPulseBackground: boolean;
@@ -123,6 +126,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   soundLevel: false,
   soundFrequency: false,
   soundSensitivity: 1,
+  soundSensitivityObject: 1,
+  soundSensitivityBackground: 1,
   soundPulseObject: false,
   soundHueObject: false,
   soundPulseBackground: false,
@@ -169,6 +174,8 @@ const fieldSchemas = {
   soundLevel: z.boolean(),
   soundFrequency: z.boolean(),
   soundSensitivity: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
+  soundSensitivityObject: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
+  soundSensitivityBackground: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
   soundPulseObject: z.boolean(),
   soundHueObject: z.boolean(),
   soundPulseBackground: z.boolean(),
@@ -263,6 +270,12 @@ export function parseSettings(raw: unknown): Settings {
     soundLevel: field(source, 'soundLevel', d.soundLevel),
     soundFrequency: field(source, 'soundFrequency', d.soundFrequency),
     soundSensitivity: field(source, 'soundSensitivity', d.soundSensitivity),
+    soundSensitivityObject: field(source, 'soundSensitivityObject', d.soundSensitivityObject),
+    soundSensitivityBackground: field(
+      source,
+      'soundSensitivityBackground',
+      d.soundSensitivityBackground,
+    ),
     soundPulseObject: field(source, 'soundPulseObject', d.soundPulseObject),
     soundHueObject: field(source, 'soundHueObject', d.soundHueObject),
     soundPulseBackground: field(source, 'soundPulseBackground', d.soundPulseBackground),

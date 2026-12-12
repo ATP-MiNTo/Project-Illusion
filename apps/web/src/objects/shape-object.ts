@@ -58,7 +58,7 @@ export class ShapeObject implements ObjectInstance {
 
     this.silhouette = createSilhouette(this.geometry);
     this.shadowTarget = env.shadow.makeTarget();
-    this.shadowQuad = createShadowQuad(this.shadowTarget, SHADOW_OPACITY);
+    this.shadowQuad = createShadowQuad(this.shadowTarget, SHADOW_OPACITY, env.star.halo);
     this.shadowQuad.renderOrder = 0;
     this.shadowPivot.add(this.shadowQuad);
     this.shadowOffset.add(this.shadowPivot);

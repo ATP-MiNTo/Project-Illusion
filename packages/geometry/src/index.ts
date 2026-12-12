@@ -1,4 +1,4 @@
-export { FRAME_BOX_HALF, buildFrameBox, frameBoxRoutePoint } from './cube.ts';
+export { FRAME_BOX_HALF, FRAME_BOX_SQUASH, buildFrameBox, frameBoxRoutePoint } from './cube.ts';
 export type { FrameBoxMesh } from './cube.ts';
 export { MOBIUS_LAP, buildMobius, mobiusSurfacePoint } from './mobius.ts';
 export type { MobiusMesh } from './mobius.ts';

@@ -87,10 +87,11 @@ void main() {
 
 const SHADOW_FRAGMENT = /* glsl */ `
 precision highp float;
+uniform float uFade;
 varying vec2 vUv;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
-  float a = smoothstep(1.0, 0.1, d) * 0.4;
+  float a = smoothstep(1.0, 0.1, d) * 0.4 * (1.0 - uFade);
   gl_FragColor = vec4(0.0, 0.0, 0.0, a);
 }
 `;
@@ -162,6 +163,8 @@ export class MobiusObject implements ObjectInstance {
       new ShaderMaterial({
         vertexShader: SHADOW_VERTEX,
         fragmentShader: SHADOW_FRAGMENT,
+        // The white dwarf halo value: a star casts no dark shadow. Shared, never written here.
+        uniforms: { uFade: env.star.halo },
         transparent: true,
         depthTest: true,
         depthWrite: false,

@@ -75,7 +75,7 @@ previews live without a storage write.
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `soundLevel`, `soundFrequency` | boolean | false |
-| `soundSensitivity` | number 0.25 to 2, step 0.05 | 1 |
+| `soundSensitivity`, `soundSensitivityObject`, `soundSensitivityBackground` | number 0.25 to 2, step 0.05 | 1 |
 | `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
 | `notifications`, `notificationReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
@@ -210,7 +210,7 @@ them while Low holds, and show a note when the saved speed is above 2.
   effects (ageing, phase offsets, surge) use a separate reaction clock of the delta times the lesser
   of the speed and 2, never negative, so they never run faster than 2x. The scintillating grid's
   flash gap is measured in real time. The frame passes these as three numbers (`dt`, `dtReact`,
-  `dtReal`) and a direction `sign` in one reused object. A background without direction labels (warped grid, Fraser spiral) always gets +1. Phase-driven key effects (tunnel speed burst,
+  `dtReal`) and a direction `sign` in one reused object. A background without direction labels (warped grid, Fraser spiral) always gets +1, and so does a background with `directionMode: 'slant'` (Zollner lines), whose reverse eases the slant of the lines through the `uSlant` uniform instead. Phase-driven key effects (tunnel speed burst,
   Fraser spin kick) step by `sign` and so follow the direction. A layer at speed 0 is frozen: it takes no time, cursor
   or key input, and key presses sent meanwhile are dropped, not played later.
 - With both speeds at 0, the picture is still redrawn when something visible changes (selection,

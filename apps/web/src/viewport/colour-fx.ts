@@ -1,3 +1,5 @@
+import { regain } from '../sound/sound-levels.ts';
+
 const TAU = Math.PI * 2;
 /** Seconds of one Breathe cycle at 1x. */
 export const BREATHE_SECONDS = 8;
@@ -19,6 +21,24 @@ const SETTLED = 0.002;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+/**
+ * The Sound pulse strength multiplier for a loudness, after the layer's own sensitivity. The level
+ * is already on the soft curve from the global gain, so the layer gain is re-applied with `regain`
+ * and a layer gain of 1 changes nothing.
+ */
+function loudness(level: number, gain: number): number {
+  return LEVEL_STRENGTH_MIN + (1 - LEVEL_STRENGTH_MIN) * regain(level, gain);
+}
+
+/**
+ * The Sound hue shift, in turns, for the bass and treble after the layer's own sensitivity. Each
+ * is re-gained on the soft curve (`regain`) before the difference, so a loud bass cannot hide a treble peak.
+ */
+function hueShift(treble: number, bass: number, gain: number): number {
+  const difference = clamp(regain(treble, gain) - regain(bass, gain), -1, 1);
+  return (difference * SOUND_HUE_RANGE) / 360;
 }
 
 /** One Breathe clock step at `speed`, capped at 4x. */
@@ -51,6 +71,9 @@ export interface ColourSettings {
   soundHueObject: boolean;
   soundPulseBackground: boolean;
   soundHueBackground: boolean;
+  /** Each layer's own Sound sensitivity, on top of the global one already in the levels. */
+  sensitivityObject: number;
+  sensitivityBackground: number;
   /** True while fresh audio numbers arrive and the layer's colour is not held. */
   listeningObject: boolean;
   listeningBackground: boolean;
@@ -147,24 +170,23 @@ export class ColourFx {
     const hueSoundObject = c.listeningObject && c.soundHueObject;
     const pulseBackground = c.listeningBackground && c.soundPulseBackground;
     const hueSoundBackground = c.listeningBackground && c.soundHueBackground;
-    const loud = LEVEL_STRENGTH_MIN + (1 - LEVEL_STRENGTH_MIN) * clamp(c.level, 0, 1);
-    const shift = (clamp(c.treble - c.bass, -1, 1) * SOUND_HUE_RANGE) / 360;
+    const loudObject = pulseObject ? loudness(c.level, c.sensitivityObject) : 1;
+    const loudBackground = pulseBackground ? loudness(c.level, c.sensitivityBackground) : 1;
+    const shiftObject = hueSoundObject ? hueShift(c.treble, c.bass, c.sensitivityObject) : 0;
+    const shiftBackground = hueSoundBackground
+      ? hueShift(c.treble, c.bass, c.sensitivityBackground)
+      : 0;
     const slewLimit = (HUE_RATE_CAP / 360) * dt;
 
     let breatheO = c.breatheObject ? breathing(this.breatheClockObject) : 1;
-    if (pulseObject) breatheO *= loud;
+    breatheO *= loudObject;
     let breatheB = c.breatheBackground ? breathing(this.breatheClockBackground) : 1;
-    if (pulseBackground) breatheB *= loud;
+    breatheB *= loudBackground;
     const so = this.ease(this.strengthObject, breatheO, follow);
     const sb = this.ease(this.strengthBackground, breatheB, follow);
     // Bass pulls the hue warmer (down the wheel), treble cooler (up it).
-    const ho = this.slew(this.soundHueObject, hueSoundObject ? shift : 0, follow, slewLimit);
-    const hb = this.slew(
-      this.soundHueBackground,
-      hueSoundBackground ? shift : 0,
-      follow,
-      slewLimit,
-    );
+    const ho = this.slew(this.soundHueObject, shiftObject, follow, slewLimit);
+    const hb = this.slew(this.soundHueBackground, shiftBackground, follow, slewLimit);
     const ro = this.ease(this.rainbowObject, c.rainbowObject ? 1 : 0, follow);
     const rb = this.ease(this.rainbowBackground, c.rainbowBackground ? 1 : 0, follow);
     this.hueObject.value = this.hueClockObject;

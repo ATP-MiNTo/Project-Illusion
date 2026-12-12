@@ -134,9 +134,11 @@ button {
   width: min(340px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 16px 14px;
+  /* The header and the page bar stay put; only .panel-scroll below them scrolls. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 16px 0;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--panel-bg);
@@ -159,6 +161,25 @@ button {
     clip-path var(--dur) var(--ease),
     opacity 160ms linear,
     visibility 0s;
+}
+
+.panel-header,
+.panel > .separator,
+.page-bar {
+  flex: none;
+}
+
+/*
+ * The part of the panel that scrolls: both pages and the bottom block. The negative margin and the
+ * matching padding put the scrollbar at the panel's edge while the content keeps its 16px gutter.
+ */
+.panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -16px;
+  padding: 0 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .panel-header {
@@ -413,6 +434,15 @@ button {
 
 .preset:hover {
   background: rgba(255, 255, 255, 0.08);
+}
+
+.preset:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.preset:disabled:hover {
+  background: transparent;
 }
 
 .preset[aria-pressed='true'] {

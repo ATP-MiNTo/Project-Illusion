@@ -19,10 +19,44 @@ export function createSoundLevels(): SoundLevels {
   return { level: 0, bass: 0, treble: 0, beat: false, trebleBeat: false, fresh: false };
 }
 
-/** One raw number times the Sound sensitivity gain, held to 0 to 1. */
+/** Values up to this pass through the soft curve unchanged. */
+export const SOFT_KNEE = 0.7;
+/** How wide the soft curve's bend is: the room above the knee, up to 1. */
+const SOFT_RANGE = 1 - SOFT_KNEE;
+
+/**
+ * A soft limit to 0 to 1. Up to the knee the value is unchanged; above it the value bends towards
+ * 1 and never reaches it, with the same value and slope at the knee, so loud music keeps its
+ * shape instead of flattening against a hard ceiling. Negative and NaN values give 0.
+ */
+export function softCurve(value: number): number {
+  if (!(value > 0)) return 0;
+  if (value <= SOFT_KNEE) return value;
+  return SOFT_KNEE + SOFT_RANGE * Math.tanh((value - SOFT_KNEE) / SOFT_RANGE);
+}
+
+/**
+ * The inverse of `softCurve`: the raw value that curves to `y`. Identity up to the knee. The
+ * result stays finite (the input to `atanh` is held below 1). Non-positive and NaN give 0.
+ */
+export function softCurveInverse(y: number): number {
+  if (!(y > 0)) return 0;
+  if (y <= SOFT_KNEE) return y;
+  const t = Math.min((y - SOFT_KNEE) / SOFT_RANGE, 0.9999);
+  return SOFT_KNEE + SOFT_RANGE * Math.atanh(t);
+}
+
+/**
+ * Re-applies a gain to a value that is already on the soft curve. Equivalent to curving the raw
+ * value times both gains, so a gain of 1 is an exact identity and nothing is curved twice.
+ */
+export function regain(y: number, gain: number): number {
+  return gain === 1 ? y : softCurve(softCurveInverse(y) * gain);
+}
+
+/** One raw number times a sensitivity gain, passed through the soft curve to 0 to 1. */
 export function applyGain(value: number, gain: number): number {
-  const v = value * gain;
-  return v < 0 ? 0 : v > 1 ? 1 : v;
+  return softCurve(value * gain);
 }
 
 /** Seconds a value takes to follow a rise and a fall (time constants). */

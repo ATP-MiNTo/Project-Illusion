@@ -37,9 +37,12 @@ function entry(
   options: ShaderBackgroundOptions,
   direction?: DirectionLabels,
   beat: SoundBeat = 'bass',
+  directionMode: 'time' | 'slant' = 'time',
 ): BackgroundEntry {
   const create = (env: BackgroundEnv): ShaderBackground => new ShaderBackground(env, options);
-  return direction ? { id, label, beat, direction, create } : { id, label, beat, create };
+  return direction
+    ? { id, label, beat, direction, directionMode, create }
+    : { id, label, beat, create };
 }
 
 const randomInt = (min: number, max: number): number =>
@@ -170,7 +173,10 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
         },
       },
     },
-    { forward: 'Travel', reverse: 'Travel swapped' },
+    // Direction flips the slant of the lines; the hatching keeps travelling forward.
+    { forward: 'Rising', reverse: 'Falling' },
+    'bass',
+    'slant',
   ),
   // Spin kick: neighbouring rings turn faster for a moment. The offset wraps at one black and
   // white pair of dashes, a tenth of a turn. At most 0.84 rad/s on top of the idle

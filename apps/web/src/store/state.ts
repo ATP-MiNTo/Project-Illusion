@@ -124,6 +124,8 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     soundLevel: s.soundLevel,
     soundFrequency: s.soundFrequency,
     soundSensitivity: s.soundSensitivity,
+    soundSensitivityObject: s.soundSensitivityObject,
+    soundSensitivityBackground: s.soundSensitivityBackground,
     soundPulseObject: s.soundPulseObject,
     soundHueObject: s.soundHueObject,
     soundPulseBackground: s.soundPulseBackground,

@@ -46,6 +46,7 @@ export class Stage {
   objectId: ObjectId | null = null;
   backgroundId: BackgroundId | null = null;
   private hasBackgroundDirection = false;
+  private slantsBackground = false;
   /** The sound peak that fires the live background's key reaction. */
   beat: SoundBeat = 'bass';
   private detail = 2;
@@ -97,6 +98,7 @@ export class Stage {
     }
     const entry = findBackground(id);
     this.hasBackgroundDirection = entry.direction !== undefined;
+    this.slantsBackground = entry.directionMode === 'slant';
     this.background = entry.create({
       theme: this.theme,
       fx: this.fx,
@@ -112,6 +114,21 @@ export class Stage {
   /** Whether the active background has direction labels. Set with the background, so it is free to read per frame. */
   get backgroundHasDirection(): boolean {
     return this.hasBackgroundDirection;
+  }
+
+  /** Whether the reverse direction runs the pattern clock backwards on the active background. */
+  get backgroundReversesTime(): boolean {
+    return this.hasBackgroundDirection && !this.slantsBackground;
+  }
+
+  /** Eases the slant of the active background towards its Direction, when Direction slants it. */
+  stepBackgroundDirection(dt: number, reversed: boolean): void {
+    if (this.slantsBackground) this.background?.stepSlant(dt, reversed);
+  }
+
+  /** True while the slant is still turning (or a new background has yet to take its first step), so the loop keeps drawing. */
+  backgroundSettling(reversed: boolean): boolean {
+    return this.slantsBackground && (this.background?.slantSettling(reversed) ?? false);
   }
 
   setDetail(detail: number): void {
