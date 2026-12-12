@@ -134,7 +134,9 @@ while another object is shown, and never makes a shape jump. The Rotation button
 while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Spin
 switch shows only while the cube is selected. The Floating switch is disabled, with the title "The
 Mobius strip moves on its own", while the Mobius strip is selected. Faces grow by a hair so no seam shows between
-neighbours. The shadow offset stays fixed on screen while a shape spins. The Rotation button text comes from the object's `spinLabels`. Nothing is allocated per
+neighbours; a sharp corner is bevelled (two vertices, each pushed along one edge normal) so no grown
+vertex sits more than 1.5 times the grow from its corner, because a long miter spike showed as a
+stray pixel outside the silhouette. The shadow offset stays fixed on screen while a shape spins. The Rotation button text comes from the object's `spinLabels`. Nothing is allocated per
 frame.
 
 ## Tests

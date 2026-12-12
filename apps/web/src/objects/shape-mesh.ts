@@ -58,10 +58,25 @@ void main() {
 }
 `;
 
-/** Pushes the edges of a convex counter-clockwise polygon out by `amount`. */
-function grow(pts: readonly number[], amount: number): number[] {
+/** A corner whose miter point would sit further than this many GROW from the corner is bevelled. */
+const MAX_MITER = 1.5;
+
+/** A grown polygon: flat x, y pairs, and for each vertex the index of the original corner it came from. */
+interface Grown {
+  readonly pts: number[];
+  readonly src: number[];
+}
+
+/**
+ * Pushes the edges of a convex counter-clockwise polygon out by `amount`. A sharp corner gets two
+ * vertices, one pushed along each edge normal (a bevel), instead of one long miter point: the long
+ * point is a thin spike that rasterises as a stray pixel outside the silhouette. Every edge still
+ * moves out by the full `amount`, so seams stay covered. Runs once at geometry build time.
+ */
+function grow(pts: readonly number[], amount: number): Grown {
   const n = pts.length / 2;
   const out: number[] = [];
+  const src: number[] = [];
   for (let i = 0; i < n; i += 1) {
     const p = (i + n - 1) % n;
     const q = (i + 1) % n;
@@ -78,10 +93,18 @@ function grow(pts: readonly number[], amount: number): number[] {
     const n0y = -e0x / l0;
     const n1x = e1y / l1;
     const n1y = -e1x / l1;
-    const k = amount / Math.max(0.25, 1 + n0x * n1x + n0y * n1y);
-    out.push(x + (n0x + n1x) * k, y + (n0y + n1y) * k);
+    const d = 1 + n0x * n1x + n0y * n1y;
+    // The miter point is `amount * sqrt(2 / d)` from the corner.
+    if (d <= 2 / (MAX_MITER * MAX_MITER)) {
+      out.push(x + n0x * amount, y + n0y * amount, x + n1x * amount, y + n1y * amount);
+      src.push(i, i);
+    } else {
+      const k = amount / d;
+      out.push(x + (n0x + n1x) * k, y + (n0y + n1y) * k);
+      src.push(i);
+    }
   }
-  return out;
+  return { pts: out, src };
 }
 
 /** The faces of one shape in one geometry, in paint order. One draw call. */
@@ -90,13 +113,13 @@ export function buildShapeGeometry(shape: Shape): BufferGeometry {
   const shades: number[] = [];
   const paths: number[] = [];
   for (const face of shape.faces) {
-    const pts = grow(face.pts, GROW);
+    const { pts, src } = grow(face.pts, GROW);
     const n = pts.length / 2;
     for (let i = 1; i < n - 1; i += 1) {
       for (const k of [0, i, i + 1]) {
         positions.push(pts[2 * k] ?? 0, pts[2 * k + 1] ?? 0, 0);
         shades.push(SHADE_INDEX[face.shade]);
-        paths.push(face.path?.[k] ?? 0);
+        paths.push(face.path?.[src[k] ?? 0] ?? 0);
       }
     }
   }
