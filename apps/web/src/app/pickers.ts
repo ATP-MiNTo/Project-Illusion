@@ -12,13 +12,15 @@ interface Tile {
   readonly button: HTMLButtonElement;
   readonly image: HTMLImageElement;
   readonly live: HTMLCanvasElement;
+  /** The image the tile shows now, so an unchanged image is never set again. */
+  url: string;
 }
 
 export interface PickerHandle {
   readonly root: HTMLElement;
   /** Marks the selected tile. */
   select(id: string): void;
-  /** Loads the cached thumbnail of every tile, drawing those not yet drawn. */
+  /** Shows the latest thumbnail of every tile. Tiles not yet drawn join the queue. */
   refreshImages(): void;
   /** Re-checks which scroll arrows show, after the panel has been laid out. */
   layout(): void;
@@ -86,7 +88,7 @@ function createPicker(o: PickerOptions): PickerHandle {
       image,
       live,
     );
-    const tile: Tile = { id: item.id, button, image, live };
+    const tile: Tile = { id: item.id, button, image, live, url: '' };
     tiles.push(tile);
     row.append(button);
     button.addEventListener('click', () => {
@@ -107,6 +109,17 @@ function createPicker(o: PickerOptions): PickerHandle {
     });
     button.addEventListener('blur', stopPreview);
   }
+
+  // A tile that was drawn again swaps its own image only.
+  const show = (tile: Tile, url: string): void => {
+    if (url === '' || url === tile.url) return;
+    tile.url = url;
+    tile.image.src = url;
+  };
+  o.thumbs.onImage(o.kind, (id, url) => {
+    const tile = tiles.find((t) => t.id === id);
+    if (tile) show(tile, url);
+  });
 
   const root = el('div', { class: 'picker' });
   let left: HTMLButtonElement | null = null;
@@ -205,7 +218,7 @@ function createPicker(o: PickerOptions): PickerHandle {
       }
     },
     refreshImages() {
-      for (const t of tiles) t.image.src = o.thumbs.urlFor(o.kind, t.id);
+      for (const t of tiles) show(t, o.thumbs.urlFor(o.kind, t.id));
     },
     layout: updateArrows,
   };

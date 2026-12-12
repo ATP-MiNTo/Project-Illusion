@@ -17,6 +17,18 @@ const PREVIEW_INTERVAL = 1 / 30;
 
 export type ThumbKind = 'object' | 'background';
 
+/** Called when one tile's image is ready or has changed. */
+export type ThumbListener = (id: string, url: string) => void;
+
+/** One tile: its latest image and whether it waits in the queue to be drawn again. */
+interface Entry {
+  readonly kind: ThumbKind;
+  readonly id: string;
+  /** The latest image as a data URL. Empty until the first draw. Kept while a new one is due. */
+  url: string;
+  queued: boolean;
+}
+
 interface Preview {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
@@ -24,10 +36,19 @@ interface Preview {
   readonly background: BackgroundInstance | null;
 }
 
+/** The one live thing a tile is drawn from. Kept for the session, so its shader program stays. */
+interface Slot {
+  readonly object: ObjectInstance | null;
+  readonly background: BackgroundInstance | null;
+}
+
 /**
- * Thumbnails through the one renderer. Each is drawn once into a small render target, read into
- * a cached image, and rebuilt after a colour change. One live preview at most, redrawn at 30 per
- * second at most, which reuses one pixel buffer, so a preview frame allocates nothing.
+ * Thumbnails through the one renderer. Each is drawn into a small render target, read into a
+ * cached image and drawn again after a colour change, at most one tile per frame while the panel
+ * is open, with the old image shown until the new one is ready. Each tile keeps one object or
+ * background instance for the session, used for every draw and for the live preview, so no
+ * shader program is rebuilt. One live preview at most, redrawn at 30 per second at most, which
+ * reuses one pixel buffer, so a preview frame allocates nothing.
  */
 export class Thumbnails {
   private readonly scene = new Scene();
@@ -52,7 +73,12 @@ export class Thumbnails {
     sign: 1,
     sound: 0,
   };
-  private readonly cache = new Map<string, string>();
+  private readonly entries = new Map<string, Entry>();
+  private readonly slots = new Map<string, Slot>();
+  private readonly listeners: ThumbListener[][] = [[], []];
+  /** Tiles waiting to be drawn, oldest first. `head` is the next. Emptied when it is reached. */
+  private readonly queue: Entry[] = [];
+  private head = 0;
   private flatten: { source: HTMLCanvasElement; target: HTMLCanvasElement } | null = null;
   private preview: Preview | null = null;
   private previewTime = 0;
@@ -69,34 +95,82 @@ export class Thumbnails {
     return this.preview !== null;
   }
 
+  /** Calls `listener` whenever a tile of `kind` gets a new image. */
+  onImage(kind: ThumbKind, listener: ThumbListener): void {
+    this.listeners[kind === 'object' ? 0 : 1]?.push(listener);
+  }
+
   /**
-   * Forgets cached images, after a lost graphics context (all of them) or after a colour change
-   * (only the kind whose colour changed: object thumbnails use the object colour, backgrounds the
-   * background colour).
+   * A colour changed: every tile of `kind` is due again. Nothing is drawn here; each tile joins
+   * the queue once, however often this is called, and keeps its old image until redrawn.
    */
-  clear(kind?: ThumbKind): void {
-    if (kind === undefined) {
-      this.cache.clear();
-      return;
-    }
-    const prefix = `${kind}:`;
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(prefix)) this.cache.delete(key);
+  invalidate(kind: ThumbKind): void {
+    for (const entry of this.entries.values()) {
+      if (entry.kind === kind) this.enqueue(entry);
     }
   }
 
-  /** The cached image of one thumbnail as a data URL. Draws it first when needed. */
+  /**
+   * After a restored graphics context: the instances held GPU objects that are gone, so they are
+   * dropped and made again when next needed. Images already drawn stay valid.
+   */
+  contextRestored(): void {
+    this.stopPreview();
+    this.releaseSlots();
+  }
+
+  /**
+   * The latest image of one thumbnail as a data URL, or '' before its first draw. A tile that
+   * has none yet joins the queue; the listener gets the image when it is drawn.
+   */
   urlFor(kind: ThumbKind, id: string): string {
     const key = `${kind}:${id}`;
-    const hit = this.cache.get(key);
-    if (hit) return hit;
-    const url = this.bake(kind, id);
-    this.cache.set(key, url);
-    return url;
+    let entry = this.entries.get(key);
+    if (!entry) {
+      entry = { kind, id, url: '', queued: false };
+      this.entries.set(key, entry);
+    }
+    if (entry.url === '') this.enqueue(entry);
+    return entry.url;
   }
 
-  private bake(kind: ThumbKind, id: string): string {
-    if (this.viewport.contextLost) return '';
+  private enqueue(entry: Entry): void {
+    if (entry.queued) return;
+    entry.queued = true;
+    this.queue.push(entry);
+  }
+
+  /** Draws the next queued tile. Returns true when one was drawn. */
+  private drain(): boolean {
+    if (this.head >= this.queue.length) return false;
+    if (this.viewport.contextLost) return false;
+    const entry = this.queue[this.head];
+    this.head += 1;
+    if (this.head >= this.queue.length) {
+      this.queue.length = 0;
+      this.head = 0;
+    }
+    if (!entry) return false;
+    entry.queued = false;
+    const slot = this.slotFor(entry.kind, entry.id);
+    this.restPose(slot);
+    this.attach(slot);
+    this.draw();
+    const url = this.toDataUrl();
+    this.detach(slot);
+    if (url === '' || url === entry.url) return true;
+    entry.url = url;
+    for (const listener of this.listeners[entry.kind === 'object' ? 0 : 1] ?? []) {
+      listener(entry.id, url);
+    }
+    return true;
+  }
+
+  /** The instance of one tile, made on first use. */
+  private slotFor(kind: ThumbKind, id: string): Slot {
+    const key = `${kind}:${id}`;
+    const hit = this.slots.get(key);
+    if (hit) return hit;
     const object =
       kind === 'object' ? findObject(id as ObjectId).create(this.stage.plainEnv) : null;
     const background =
@@ -109,28 +183,44 @@ export class Thumbnails {
         : null;
     background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
     background?.setDetail(2);
-    background?.setTime(background.period * 0.17);
-    this.attach(object, background);
-    this.draw();
-    const url = this.toDataUrl();
-    this.detach(object, background);
-    object?.dispose();
-    background?.dispose();
-    return url;
+    const slot: Slot = { object, background };
+    this.slots.set(key, slot);
+    return slot;
   }
 
-  private attach(object: ObjectInstance | null, background: BackgroundInstance | null): void {
-    if (background) this.scene.add(background.mesh);
-    if (object) {
-      object.root.scale.setScalar(1);
-      object.root.position.set(0, 0, 0);
-      this.scene.add(object.root);
+  /**
+   * Back to the state a new instance has, so a tile looks the same after a preview as before it:
+   * the background at a fixed time of its loop, the object at rest and in the current colours.
+   * A background that never gets a key press or sound keeps nothing else the preview could move.
+   */
+  private restPose(slot: Slot): void {
+    slot.background?.setTime(slot.background.period * 0.17);
+    if (slot.object) {
+      slot.object.restPose();
+      slot.object.syncEffects(this.stage.plainEnv.star);
     }
   }
 
-  private detach(object: ObjectInstance | null, background: BackgroundInstance | null): void {
-    if (object) this.scene.remove(object.root);
-    if (background) this.scene.remove(background.mesh);
+  private releaseSlots(): void {
+    for (const slot of this.slots.values()) {
+      slot.object?.dispose();
+      slot.background?.dispose();
+    }
+    this.slots.clear();
+  }
+
+  private attach(slot: Slot): void {
+    if (slot.background) this.scene.add(slot.background.mesh);
+    if (slot.object) {
+      slot.object.root.scale.setScalar(1);
+      slot.object.root.position.set(0, 0, 0);
+      this.scene.add(slot.object.root);
+    }
+  }
+
+  private detach(slot: Slot): void {
+    if (slot.object) this.scene.remove(slot.object.root);
+    if (slot.background) this.scene.remove(slot.background.mesh);
   }
 
   /** Draws the attached content into the render target and reads it back. Allocation free. */
@@ -173,38 +263,29 @@ export class Thumbnails {
     if (!context || this.viewport.contextLost) return;
     canvas.width = THUMB_WIDTH;
     canvas.height = THUMB_HEIGHT;
-    const object =
-      kind === 'object' ? findObject(id as ObjectId).create(this.stage.plainEnv) : null;
-    const background =
-      kind === 'background'
-        ? findBackground(id as BackgroundId).create({
-            theme: this.theme,
-            fx: this.stage.plainFx,
-            gravity: this.stage.plainGravity,
-          })
-        : null;
-    background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
-    background?.setDetail(2);
-    background?.setTime(background.period * 0.17);
+    const slot = this.slotFor(kind, id);
+    this.restPose(slot);
     this.frame.canSpin = kind === 'object' && findObject(id as ObjectId).spinning;
-    this.attach(object, background);
+    this.attach(slot);
     this.previewTime = 0;
-    this.preview = { canvas, context, object, background };
+    this.preview = { canvas, context, object: slot.object, background: slot.background };
   }
 
   stopPreview(): void {
     const p = this.preview;
     if (!p) return;
     this.preview = null;
-    this.detach(p.object, p.background);
-    p.object?.dispose();
-    p.background?.dispose();
+    this.detach(p);
   }
 
-  /** One preview frame, in real time. Returns true while a preview runs. Allocation free. */
-  step(dt: number): boolean {
+  /**
+   * One frame of work, in real time: the live preview if one runs, otherwise at most one queued
+   * tile, and only while the panel is open. Returns true when it did something that makes the
+   * frame slow, so the quality sampler leaves it out. Allocation free.
+   */
+  step(dt: number, panelOpen: boolean): boolean {
     const p = this.preview;
-    if (!p) return false;
+    if (!p) return panelOpen && this.drain();
     if (this.viewport.contextLost) return true;
     // Real time is collected until a redraw is due, so the preview runs at its true speed.
     this.previewTime += dt;
@@ -223,6 +304,7 @@ export class Thumbnails {
 
   dispose(): void {
     this.stopPreview();
+    this.releaseSlots();
     this.target.dispose();
   }
 }

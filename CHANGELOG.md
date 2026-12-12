@@ -6,6 +6,27 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.9.0] - 2026-12-12
+
+### Added
+
+- A "Sound sensitivity" slider on page 2, after Sound frequency, from 0.25x to 2x with 1x in the
+  middle (default 1x, saved as `soundSensitivity`). It scales the loudness, bass and treble before
+  anything reacts, so Sound level, Sound frequency, Sound pulse and Sound hue all follow it.
+
+### Changed
+
+- Thumbnails are redrawn one tile per frame after a colour change, with the old image shown until
+  the new one is ready, instead of all at once. Each tile keeps one object or background for the
+  session, so shader programs are no longer rebuilt on every redraw and every hover.
+- Background colour effects (Breathe, Sound pulse, Sound hue) are worked out once per frame on the
+  CPU instead of for every pixel. Only a running Rainbow still shifts the hue per pixel, and it no
+  longer converts to HSL there.
+
+### Fixed
+
+- Object thumbnails now follow a change of the background colour; they kept the old backdrop.
+
 ## [0.8.1] - 2026-12-10
 
 ### Fixed

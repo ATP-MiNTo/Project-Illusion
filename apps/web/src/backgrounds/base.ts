@@ -3,6 +3,7 @@ import type { IUniform } from 'three';
 import type { InputSource } from '../input/input-source.ts';
 import { GRAVITY_EXTENT } from '../viewport/gravity.ts';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
+import { BackgroundFxColour } from './fx-colour.ts';
 import { MAX_INSTANCES, ReactionStack } from './reactions.ts';
 import type { ReactionSpec } from './reactions.ts';
 import type { BackgroundEnv, BackgroundFrame, BackgroundInstance } from './types.ts';
@@ -27,11 +28,11 @@ uniform float uLife;
 // A phase offset the CPU drives for the effects that speed a pattern up.
 uniform float uPhase;
 uniform float uDetail;
-uniform vec3 uBgDarkBase;
-uniform vec3 uBgMidBase;
-uniform vec3 uBgLineBase;
-uniform vec3 uBgAccentBase;
-uniform vec3 uFraserMidBase;
+// The five role colours (dark, mid, line, accent, Fraser mid): the base colours as HSL, and the
+// final colours the CPU worked out while no rainbow runs (uFxCpu is 1).
+uniform vec3 uBgHsl[5];
+uniform vec3 uBgFinal[5];
+uniform float uFxCpu;
 // Colour animation: saturation scale, turn of the hue wheel, and how much of it this layer takes.
 uniform float uFxStrength;
 uniform float uFxHue;
@@ -58,13 +59,27 @@ vec3 gFraser;
 #define uBgLine gLine
 #define uBgAccent gAccent
 #define uFraserMid gFraser
+// fxApply for a colour already in HSL: no conversion to HSL per pixel. Only the rainbow needs it.
+vec3 fxApplyHsl(vec3 hsl, float hueTurns) {
+  float s = mix(hsl.y, max(hsl.y, FX_RAINBOW_FLOOR), uFxRainbow) * uFxStrength;
+  float hue = fract(hsl.x + hueTurns * uFxRainbow + uFxSoundHue * (1.0 - uFxRainbow));
+  return fxHsl2Rgb(vec3(hue, clamp(s, 0.0, 1.0), hsl.z));
+}
 void fxSetup(float idx) {
+  if (uFxCpu > 0.5) {
+    gDark = uBgFinal[0];
+    gMid = uBgFinal[1];
+    gLine = uBgFinal[2];
+    gAccent = uBgFinal[3];
+    gFraser = uBgFinal[4];
+    return;
+  }
   float h = uFxHue + idx * 0.08;
-  gDark = fxApply(uBgDarkBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
-  gMid = fxApply(uBgMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
-  gLine = fxApply(uBgLineBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
-  gAccent = fxApply(uBgAccentBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
-  gFraser = fxApply(uFraserMidBase, h, uFxRainbow, uFxSoundHue, uFxStrength, 0.0, 0.0, 1.0);
+  gDark = fxApplyHsl(uBgHsl[0], h);
+  gMid = fxApplyHsl(uBgHsl[1], h);
+  gLine = fxApplyHsl(uBgHsl[2], h);
+  gAccent = fxApplyHsl(uBgHsl[3], h);
+  gFraser = fxApplyHsl(uBgHsl[4], h);
 }
 // Gravity: how far the sample moves toward the shape, in object radii, where the field is
 // steepest (the outline).
@@ -141,6 +156,7 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uPhase: IUniform<number> = { value: 0 };
   private readonly uSound: IUniform<number> = { value: 0 };
   private readonly reactions: ReactionStack;
+  private readonly fxColour: BackgroundFxColour;
   private time = 0;
   private sound = 0;
   private readonly soundMode: 'time' | 'shader';
@@ -150,7 +166,7 @@ export class ShaderBackground implements BackgroundInstance {
     this.soundMode = options.sound;
     this.reactions = new ReactionStack(options.reaction);
     this.uLife.value = this.reactions.life;
-    const t = env.theme;
+    this.fxColour = new BackgroundFxColour(env.theme, env.fx);
     this.material = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: COMMON + options.fragment,
@@ -166,11 +182,9 @@ export class ShaderBackground implements BackgroundInstance {
         uPhase: this.uPhase,
         uSound: this.uSound,
         uDetail: this.uDetail,
-        uBgDarkBase: { value: t.bgDark },
-        uBgMidBase: { value: t.bgMid },
-        uBgLineBase: { value: t.bgLine },
-        uBgAccentBase: { value: t.bgAccent },
-        uFraserMidBase: { value: t.fraserMid },
+        uBgHsl: this.fxColour.hsl,
+        uBgFinal: this.fxColour.final,
+        uFxCpu: this.fxColour.cpu,
         uFxStrength: env.fx.strengthBackground,
         uFxHue: env.fx.hueBackground,
         uFxRainbow: env.fx.rainbowBackground,
@@ -184,6 +198,8 @@ export class ShaderBackground implements BackgroundInstance {
     });
     this.mesh = new Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
+    // The colours follow the theme and the colour animation whenever the background is drawn.
+    this.mesh.onBeforeRender = this.fxColour.sync;
   }
 
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void {

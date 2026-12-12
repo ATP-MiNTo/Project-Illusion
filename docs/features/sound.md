@@ -10,7 +10,8 @@ The sound itself is analysed in memory and thrown away: never recorded, stored o
 
 ## Data model
 
-Saved settings: `soundLevel` and `soundFrequency` (the Reactions switches) and the per-layer colour
+Saved settings: `soundLevel` and `soundFrequency` (the Reactions switches), `soundSensitivity`
+(0.25 to 2 in steps of 0.05, default 1: a gain on the three numbers) and the per-layer colour
 switches `soundPulseObject`, `soundHueObject`, `soundPulseBackground` and `soundHueBackground`
 (booleans, all off). Runtime store fields: `soundAvailable`, `soundReason`
 (`unsupported`, `needs-permission`, `needs-swiftc` or `null`) and `soundListening`.
@@ -58,15 +59,21 @@ numbers arrived in the last 500 ms.
    over 256 characters dropped, at most about 50 a second forwarded) and written to the response.
    When `res.write` returns false, frames are dropped until `drain`, never queued. The stream ends
    when the request closes.
-4. Frame loop: `SoundController.step` fills `levels`. Sound level gives each background the smoothed
+4. Sound sensitivity: each frame from the stream is multiplied by `soundSensitivity` (loudness,
+   bass and treble each) and held to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
+   the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
+   frame. The gain is read from the store, so nothing is allocated. The helper sends the
+   unscaled numbers. The page 2 slider has 1x in the middle of its track (see
+   [app-shell.md](app-shell.md)).
+5. Frame loop: `SoundController.step` fills `levels`. Sound level gives each background the smoothed
    loudness (0 when off). Sound frequency pushes a beat into the input queue (see Rules).
-5. Windows: `audio.ps1` compiles inline C# with `Add-Type` and captures the default playback device
+6. Windows: `audio.ps1` compiles inline C# with `Add-Type` and captures the default playback device
    by WASAPI shared-mode loopback (COM interop: `IMMDeviceEnumerator`, `IAudioClient` with
    `AUDCLNT_STREAMFLAGS_LOOPBACK`, `IAudioCaptureClient`), float32 or int16 including
    `WAVE_FORMAT_EXTENSIBLE`, mixes to mono, and every 33 ms analyses with biquad filters: bass is a 20
    Hz high-pass then a 4th-order 250 Hz low-pass, treble a 4th-order 4 kHz high-pass then a 12 kHz
    low-pass. Filters are cheaper than an FFT and robust. If the default device changes it reopens.
-6. macOS 14.2 or later: the helper checks `os.release()` and `xcode-select -p` (so that
+7. macOS 14.2 or later: the helper checks `os.release()` and `xcode-select -p` (so that
    `/usr/bin/swiftc` never opens the installer dialog). On the first stream it hashes
    `audio-tap.swift` (SHA-256, first 16 hex), writes that copy and compiles it with
    `/usr/bin/swiftc -O -o <bin> <copy>` (120 s timeout) into
@@ -75,7 +82,7 @@ numbers arrived in the last 500 ms.
    file are owned by this user, are not links and are not group or world writable. The program uses a
    Core Audio process tap (`CATapDescription` stereo global tap) in a private aggregate device and the
    same analysis. macOS asks once for System Audio Recording permission.
-7. Other systems report `{"available":false,"reason":"unsupported"}` and the stream ends at once.
+8. Other systems report `{"available":false,"reason":"unsupported"}` and the stream ends at once.
 
 ## Outside calls
 

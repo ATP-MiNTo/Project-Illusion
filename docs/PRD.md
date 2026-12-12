@@ -205,6 +205,9 @@ with a reason when the helper cannot capture system audio. They need the helper 
 numbers (loudness, bass, treble), never the sound itself.
 
 - Sound level: the background reacts to loudness, smoothly, never flashing.
+- Sound sensitivity: a slider on page 2, from 0.25 to 2 with 1 in the middle (default 1), that
+  scales the loudness, bass and treble before anything reacts, so quiet music can be made to react
+  and loud music calmed.
 - Sound frequency: a bass beat starts the background's own key reaction (the Keyboard column) in
   the middle of the screen. At most 2 beats a second. The Scintillating grid does not react to bass;
   its sparkle burst starts on treble peaks instead and keeps its 0.7 s gap.

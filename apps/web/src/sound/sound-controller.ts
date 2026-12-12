@@ -1,7 +1,7 @@
 import { CLIENT_HEADERS } from '../media/media-poller.ts';
 import type { AppState, AppStore, SoundReason } from '../store/state.ts';
 import { AudioStream } from './audio-stream.ts';
-import { SoundAnalyser, createSoundLevels } from './sound-levels.ts';
+import { SoundAnalyser, applyGain, createSoundLevels } from './sound-levels.ts';
 
 const AVAILABILITY_TIMEOUT_MS = 4000;
 const RECHECK_MS = 30_000;
@@ -49,7 +49,15 @@ export class SoundController {
   constructor(private readonly store: AppStore) {
     this.stream = new AudioStream({
       onFrame: (level, bass, treble) => {
-        this.analyser.push(level, bass, treble, performance.now());
+        // Sound sensitivity scales the numbers before anything reads them, so the beats, the
+        // loudness boost, Sound pulse and Sound hue all follow it. The store read allocates nothing.
+        const gain = this.store.get().soundSensitivity;
+        this.analyser.push(
+          applyGain(level, gain),
+          applyGain(bass, gain),
+          applyGain(treble, gain),
+          performance.now(),
+        );
         this.backoff = BACKOFF_START_MS;
         if (!this.store.get().soundListening) this.store.set({ soundListening: true });
       },

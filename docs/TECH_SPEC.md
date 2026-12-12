@@ -75,6 +75,7 @@ previews live without a storage write.
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `soundLevel`, `soundFrequency` | boolean | false |
+| `soundSensitivity` | number 0.25 to 2, step 0.05 | 1 |
 | `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
 | `notifications`, `notificationReactions` | boolean | true |
 | `hidden`, `autoHide` | boolean | false |
@@ -175,6 +176,9 @@ them while Low holds, and show a note when the saved speed is above 2.
   per-fragment hue offset (`vPath`, the angle round the centre, or the Mobius running angle).
   Background shaders call `fxSetup(index)` with an element index (tunnel ring, grid cell, moire ring,
   wave band, cafe row, scintillating node, Zollner line, Fraser ring) at the start of `main`.
+  Backgrounds do not convert to HSL per pixel: the HSL of the base colours is worked out when the
+  theme changes, and while the rainbow is off the five final colours are worked out on the CPU
+  (`packages/colour` `fx.ts`, `backgrounds/fx-colour.ts`), only when their inputs change.
   Thumbnails use a `ColourFx` and `StarFx` that never move.
 - White dwarf and Gravity (`objects/star-fx.ts`, `star-pieces.ts`, `viewport/gravity.ts`). `StarFx`
   eases three uniforms (face, halo, bend) towards their targets: the first two follow `whiteDwarf`,
@@ -194,8 +198,11 @@ them while Low holds, and show a note when the saved speed is above 2.
   the position toward the shape by `gradient x radius x 0.16 x strength`, fading to 0 at the field's
   edge. The shape's outline shapes the pull, so a triangle and a square bend differently. Every
   background shader calls `bendPos()` for its position.
-- Thumbnails render once through the same renderer and are cached as images. Only the hovered tile
-  animates. Rebuild them when a colour drag ends, only for the kind whose colour changed (object thumbnails use the object colour, background thumbnails the background colour).
+- Thumbnails render through the same renderer and are cached as images. Only the hovered tile
+  animates. Each tile keeps one instance for the session. When a colour drag ends the tiles are
+  marked due and redrawn one per frame while the panel is open, keeping the old image until the
+  new one is ready (object colour: object tiles; background colour: both kinds, because object
+  tiles stand on the darkest background colour).
 - The frame loop is time-based, clamps large deltas, and applies the frame cap. Each layer's time
   advances by the delta times its own speed. The background's pattern clock is signed: it advances
   by the delta times its speed times the direction (`backgroundDirection`, +1 or -1) and wraps into

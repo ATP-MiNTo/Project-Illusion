@@ -210,6 +210,21 @@ export class CubeObject implements ObjectInstance {
     out.offsetY = this.body.position.y;
   }
 
+  restPose(): void {
+    this.angle = 0;
+    this.lap = 0;
+    this.float = 0;
+    this.floatAmount = 1;
+    this.spinner.rotation.y = REST_YAW;
+    this.body.position.y = 0;
+    if (this.round) {
+      this.round = false;
+      this.silSpinner.rotation.y = REST_YAW;
+      this.rebake();
+    }
+    this.placeHead();
+  }
+
   update(dt: number, frame: ObjectFrame): void {
     const turning = frame.canSpin && dt > 0;
     if (turning) {

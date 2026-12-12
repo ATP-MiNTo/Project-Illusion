@@ -9,7 +9,7 @@ Remember the owner's choices.
 ## Data model
 
 The table in TECH_SPEC section 5, including `showBubble`, `bubbleAutoHide` and `bubblePosition`
-(0.6.0) and `notifications` and `notificationReactions` (0.8.0, both default true). The player state (`media*`) is runtime state and is never saved. Stored as one entry, `project-illusion:settings`, holding
+(0.6.0), `notifications` and `notificationReactions` (0.8.0, both default true) and `soundSensitivity` (0.9.0, a number from 0.25 to 2, default 1). The player state (`media*`) is runtime state and is never saved. Stored as one entry, `project-illusion:settings`, holding
 `{ "version": 1, "settings": { ... } }`.
 
 ## Code map
@@ -40,7 +40,7 @@ non-boolean `whiteDwarf`, `gravity`, `breatheObject`, `breatheBackground`, `soun
 `rainbowObject` or `rainbowBackground` becomes false, a non-boolean `notifications` or `notificationReactions` becomes true, a non-boolean `floating` becomes true, a
 `objectColourSpeed` or `backgroundColourSpeed` that is not one of `SPEEDS` becomes 1 (a valid legacy `colourSpeed` from before the split is used for both instead, and is not written again), an invalid `spin` becomes `cw`, an invalid
 `backgroundDirection` becomes `forward`, and a non-boolean `cursorReactions` or `keyboardReactions`
-becomes true. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
+becomes true. A `soundSensitivity` that is not a number from 0.25 to 2 becomes 1. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
 steps of 0.25, 4, 8) falls back to 1. The storage version stays 1, so an entry saved before 0.4.0
 loads with the new fields at their defaults, and so does an entry saved before 0.5.0. Each layer
 colour (`objectPreset`, `objectHue`, `objectStrength` and the three `background` ones) is checked

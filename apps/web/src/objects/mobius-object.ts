@@ -238,6 +238,13 @@ export class MobiusObject implements ObjectInstance {
     out.offsetY = 0;
   }
 
+  restPose(): void {
+    this.turn = 0;
+    this.travel = 0;
+    this.spinner.rotation.set(0.6, 0.5, 0);
+    this.placeBall();
+  }
+
   update(dt: number, _frame: ObjectFrame): void {
     this.turn = (this.turn + (dt * TAU) / TURN_SECONDS) % (TAU * 100);
     this.spinner.rotation.y = 0.5 + this.turn;
