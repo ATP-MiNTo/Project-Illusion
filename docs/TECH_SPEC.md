@@ -5,7 +5,8 @@ Companion documents: [PRD.md](PRD.md), [architecture.md](architecture.md).
 ## 1. Summary
 
 A static Vite app served on `127.0.0.1`, rendering with Three.js, plus a small Vite plugin that
-reports system CPU, memory and power.
+reports system CPU, memory and power. The same server is also built in Rust inside a Tauri 2
+desktop app (`src-tauri`) that Windows users install from one file.
 
 ## 2. Stack
 
@@ -21,6 +22,8 @@ reports system CPU, memory and power.
 | ESLint | 10.15.0 |
 | Prettier | 3.10.1 |
 | Zod | pin the current 4.x at M1 |
+| Tauri | 2.x (`@tauri-apps/cli` 2.13.1, crate versions in `src-tauri/Cargo.lock`) |
+| Rust | stable, edition 2021 (the desktop app only) |
 
 Pin exact versions. If two do not work together, stop and tell the owner. Vitest and Playwright are
 not installed in 0.2.0, because tests are deferred (see section 11). Also pinned: `@types/three`
@@ -37,10 +40,11 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,notify,persistence,test}
 packages/{schema,geometry,quality,colour}     scope @pi/*
 services/system-helper/{src,src/media,src/audio,src/notify,scripts}
+src-tauri/{src,src/system,src/media,src/audio,src/notify,icons}   the desktop app
 e2e/
 scripts/
 docs/
-.github/workflows/ci.yml
+.github/workflows/{ci.yml,desktop.yml}
 ```
 
 ## 4. Running the app
@@ -49,6 +53,15 @@ docs/
 only when a hash of the sources changed, serves the build on `127.0.0.1:5173` with a strict port,
 and opens the browser. Options: `--port N`, `--no-browser`. `pnpm start` runs it. `.sh` and
 `.command` use LF line endings, `.cmd` uses CRLF (set in `.gitattributes`).
+
+### Desktop app
+
+`pnpm desktop:build` runs `pnpm build` and `tauri build` and writes an NSIS `.exe` and an `.msi`
+(Windows), a dmg and app (macOS) or a deb and AppImage (Linux) under `src-tauri/target/release/bundle`.
+The app binds `127.0.0.1:5173` (`--port N` overrides; a busy port is a native error dialog) and
+serves the embedded bundle and every helper route. The window loads that URL, so Host, Origin and
+`Sec-Fetch-Site` checks are unchanged. `pnpm desktop:dev` runs `tauri dev`. Builds are unsigned.
+Details: [features/desktop-app.md](features/desktop-app.md).
 
 ## 5. Settings
 
@@ -247,6 +260,9 @@ them while Low holds, and show a note when the saved speed is above 2.
   8. No body: a `Content-Length` above 0 or any `Transfer-Encoding` is 400.
 - Commands are rate limited: one in flight and at most 5 a second; extras get 429. A request that
   fails any check never starts the Windows child process and never runs a command.
+- Desktop app: the Rust server applies every check of this section in the same order. On Windows
+  it reads the system, the media player and the audio in-process (system APIs, WASAPI loopback),
+  so no child process exists. The page gets no Tauri IPC permission.
 - Audio: the capture child is the second long-lived child (the first is the Windows media child).
   It runs only while one `GET /api/audio/stream` is open, one stream at a time (a new valid stream
   ends the previous one), and is stopped (stdin closed, then killed) within 2 s after the last
@@ -529,6 +545,9 @@ On pull requests:
 - `checks`: paths-check, typecheck, lint, format:check, test:coverage, build, bundle-check.
 - `e2e`: Playwright Chromium, with failure output uploaded.
 - `docs`: script tests, docs-check, `version-check --base origin/<base>`.
+- `rust`: in `src-tauri`, `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
+
+`desktop.yml` builds the bundles on a `v*` tag or by hand (Windows required, macOS and Linux allowed to fail for now).
 - `helper`: system helper tests on macOS and Windows runners.
 
 In 0.2.0 only `checks` (without `test:coverage`) and `docs` (without script tests) exist; the `e2e`

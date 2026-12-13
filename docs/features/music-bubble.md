@@ -54,7 +54,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    edge glides over 320 ms with the object's easing, only on a panel toggle (the `is-sliding`
    class), never on resize or under reduced motion.
 8. The title and artist read "Title – Artist" (a margin before the dash).
-9. On Windows the helper cleans the app id for the status line: the part after `!` unless it is
+9. (The desktop app does the media session in-process on Windows, in one worker thread with no
+   PowerShell child; see [desktop-app.md](desktop-app.md).) On Windows the helper cleans the app id for the status line: the part after `!` unless it is
    "App", else the part before it; then a package publisher suffix (`_<13 characters>`), a
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".

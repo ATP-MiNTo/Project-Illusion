@@ -17,7 +17,7 @@ const FORBIDDEN_IN_PACKAGES = [
 ];
 
 export default defineConfig(
-  { ignores: ['dist', 'node_modules', '.start-cache'] },
+  { ignores: ['dist', 'node_modules', '.start-cache', 'src-tauri/target', 'src-tauri/gen'] },
   js.configs.recommended,
   {
     files: ['**/*.ts'],

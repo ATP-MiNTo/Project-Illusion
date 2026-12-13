@@ -34,6 +34,12 @@ flowchart LR
   H -- notice lines --> UI
 ```
 
+The same server also exists in Rust, inside the desktop app (`src-tauri`, see
+[features/desktop-app.md](features/desktop-app.md)). It serves the built bundle and every helper
+route with the same checks, and on Windows reads the system, the media player and the system audio
+in-process (no PowerShell, no child). The desktop window loads the page from that server, so the
+page is same-origin with the API and has no other channel.
+
 ## Frame flow
 
 ```mermaid
@@ -163,7 +169,8 @@ sequenceDiagram
 
 ### Security
 
-- Loopback only. No external calls. See TECH_SPEC section 8.
+- Loopback only. No external calls. See TECH_SPEC section 8. The desktop app's server keeps every
+  rule below, and its page gets no Tauri IPC permission.
 - The helper is zero trust: it reads the system, the media player and the system audio (as numbers
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
   the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
@@ -204,4 +211,5 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |
 | Versioning | [features/versioning.md](features/versioning.md) | Built |
+| Desktop app | [features/desktop-app.md](features/desktop-app.md) | Partial |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |
