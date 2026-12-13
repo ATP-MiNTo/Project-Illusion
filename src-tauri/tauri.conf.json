@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Project Illusion",
+  "mainBinaryName": "Project Illusion",
   "identifier": "com.atpminto.illusion",
   "build": {
     "frontendDist": "../dist",
@@ -24,9 +25,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "publisher": "ATP-MiNTo",
+    "copyright": "© 2026 ATP-MiNTo",
     "category": "Utility",
     "shortDescription": "An ambient optical illusion for a second monitor",
     "windows": {
+      "wix": { "upgradeCode": "391a54dd-3493-55ea-85e0-cb1ff8d8744e" },
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": false

@@ -25,6 +25,13 @@ The server answers exactly the routes and bodies of the Node helper (see
   NSIS (current user, no admin prompt) and MSI bundles, the WebView2 bootstrapper, macOS and Linux
   targets (configured, not yet built or tested). No capability file exists, so no window has any
   Tauri permission.
+- Identity (set in `tauri.conf.json`): the built binary is `Project Illusion.exe` (`mainBinaryName`;
+  the Cargo package and bin stay `illusion-desktop`), publisher `ATP-MiNTo` (the installer
+  manufacturer and the exe's CompanyName), copyright "© 2026 ATP-MiNTo" (LegalCopyright). The WiX
+  upgrade code is pinned to `391a54dd-3493-55ea-85e0-cb1ff8d8744e`, the value Tauri derives from the
+  product name, so a later product name change cannot stop the MSI upgrading older installs. The
+  identifier `com.atpminto.illusion` and the upgrade code must never change: they tie installs,
+  upgrades and app data together.
 - [lib.rs](../../src-tauri/src/lib.rs): `--port`, the single instance plugin, binding the port
   (a native error dialog and exit when busy), the runtime, and the window with the external URL.
   [main.rs](../../src-tauri/src/main.rs).
