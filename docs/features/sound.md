@@ -111,6 +111,10 @@ constant, and held at the base with no fresh sound or with reduced motion.
 
 ## Outside calls
 
+In the desktop app on Windows the capture is in-process: a thread on WASAPI shared-mode loopback
+(default playback device), the same filters and 16 ms frames, no PowerShell and no child (see
+[desktop-app.md](desktop-app.md)). The rest of this section describes the Node helper.
+
 The page calls only `GET /api/audio` and `GET /api/audio/stream`, with `X-Illusion-Client: 1`,
 `credentials: 'omit'` and `cache: 'no-store'`. The helper runs `powershell.exe` (Windows) or
 `/usr/bin/xcode-select -p`, `/usr/bin/swiftc` and the compiled program (macOS), all by absolute path,

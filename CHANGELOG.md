@@ -6,6 +6,26 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.12.0] - 2026-12-13
+
+### Added
+
+- A Windows desktop app (Tauri 2) in `src-tauri`: one unsigned `.exe` or `.msi` installs it with a
+  Start menu entry, with no Node, pnpm or terminal. The system helper is rewritten in Rust and runs
+  inside the app on `127.0.0.1:5173` (`--port N` to change it), serving the built page and every
+  helper route with the same checks, limits and bodies. On Windows the system readings, the media
+  session and the audio loopback meter run in-process, with no PowerShell child. A second launch
+  focuses the open window. macOS and Linux build the same server with CPU, memory and power;
+  media and audio report unavailable until a later release.
+- `pnpm desktop:dev` and `pnpm desktop:build`, a `rust` CI job (fmt, clippy, tests) and a
+  `desktop.yml` workflow that builds the bundles on a `v*` tag or by hand.
+- Rust tests for the guard order, the webhook, the envelope, the hub, the audio
+  lifecycle, the analyser maths, the parsers and the router.
+
+### Changed
+
+- `pnpm dev`, `pnpm start` and `homebase.json` are unchanged: HomeBase still starts the Node app.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

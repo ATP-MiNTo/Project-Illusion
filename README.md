@@ -36,6 +36,24 @@ and opens the app at `http://illusion.localhost:4300`, which keeps its own saved
 also show notifications from the apps HomeBase runs (such as PRDashboards) as a small message in the top right corner (see
 [notifications](docs/features/notifications.md)).
 
+## Desktop app
+
+A Windows app for people without Node or a terminal. Download `Project Illusion` (`.exe` or
+`.msi`) from the releases, run it and start it from the Start menu. The installer is not signed, so
+Windows SmartScreen says it protects your PC: choose "More info", then "Run anyway". The app serves
+the page on `http://127.0.0.1:5173` and opens it in its own window; a second launch focuses the
+open window. It needs the WebView2 runtime, which Windows 11 has and the installer fetches if missing.
+To use another port, start it with `--port N`.
+
+Build it yourself with Rust (stable) and the Tauri prerequisites for your system:
+
+```sh
+pnpm install
+pnpm desktop:build   # installers are written to src-tauri/target/release/bundle
+```
+
+`pnpm desktop:dev` runs it in development. See [desktop app](docs/features/desktop-app.md).
+
 ## Documents
 
 - [Product requirements](docs/PRD.md)

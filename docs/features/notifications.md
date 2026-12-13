@@ -98,7 +98,8 @@ and `notifyConnected` (the stream is open).
 
 ## Outside calls
 
-None from the app. HomeBase calls the helper, not the other way round. The helper makes no network
+None from the app. The desktop app's Rust server (see [desktop-app.md](desktop-app.md)) answers the
+same webhook with the same checks. HomeBase calls the helper, not the other way round. The helper makes no network
 call and starts no process for notices. `HOMEBASE_HUB_TOKEN` is read once at start from the
 environment, kept in memory only, and never logged, echoed, stored or sent.
 

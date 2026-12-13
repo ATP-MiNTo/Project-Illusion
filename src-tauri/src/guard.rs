@@ -1,0 +1,514 @@
+//! Zero-trust checks for every page request to the helper's routes, in a fixed order, failing
+//! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
+
+use hyper::header::{HeaderMap, HeaderName};
+use std::collections::VecDeque;
+
+pub const SYSTEM_PATH: &str = "/api/system";
+pub const MEDIA_PATH: &str = "/api/media";
+pub const AUDIO_PATH: &str = "/api/audio";
+pub const AUDIO_STREAM_PATH: &str = "/api/audio/stream";
+pub const NOTIFY_API_PATH: &str = "/api/notify";
+pub const NOTIFY_STREAM_PATH: &str = "/api/notify/stream";
+pub const CLIENT_HEADER: &str = "x-illusion-client";
+
+/// The only commands the helper will ever send to a media player.
+#[cfg(test)]
+pub const MEDIA_ACTIONS: [&str; 6] = ["play", "pause", "toggle", "next", "previous", "restart"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaAction {
+    Play,
+    Pause,
+    Toggle,
+    Next,
+    Previous,
+    Restart,
+}
+
+impl MediaAction {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "play" => Some(Self::Play),
+            "pause" => Some(Self::Pause),
+            "toggle" => Some(Self::Toggle),
+            "next" => Some(Self::Next),
+            "previous" => Some(Self::Previous),
+            "restart" => Some(Self::Restart),
+            _ => None,
+        }
+    }
+}
+
+/// The slice of a request the checks read. `target` is the request target: path and query.
+pub struct GuardInput<'a> {
+    pub method: &'a str,
+    pub target: &'a str,
+    pub headers: &'a HeaderMap,
+    pub port: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    State,
+    Action(MediaAction),
+    Audio,
+    AudioStream,
+    Notify,
+    NotifyStream,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deny {
+    pub status: u16,
+    pub allow: Option<&'static str>,
+}
+
+pub type Verdict = Result<Route, Deny>;
+
+const fn deny(status: u16) -> Deny {
+    Deny {
+        status,
+        allow: None,
+    }
+}
+
+/// The path of a request target, without the query.
+pub fn path_of(target: &str) -> &str {
+    target.split('?').next().unwrap_or("")
+}
+
+fn under(target: &str, base: &str) -> bool {
+    let path = path_of(target);
+    path == base || (path.starts_with(base) && path.as_bytes().get(base.len()) == Some(&b'/'))
+}
+
+pub fn is_media_path(target: &str) -> bool {
+    under(target, MEDIA_PATH)
+}
+
+pub fn is_audio_path(target: &str) -> bool {
+    under(target, AUDIO_PATH)
+}
+
+pub fn is_notify_api_path(target: &str) -> bool {
+    under(target, NOTIFY_API_PATH)
+}
+
+/// A header read as one string. Absent is `None`. Repeated headers are joined with ", " so any
+/// equality check against a fixed value fails closed.
+pub fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
+    let mut values = headers.get_all(&name).iter();
+    let first = values.next()?;
+    let mut out = String::from_utf8_lossy(first.as_bytes()).into_owned();
+    for v in values {
+        out.push_str(", ");
+        out.push_str(&String::from_utf8_lossy(v.as_bytes()));
+    }
+    Some(out)
+}
+
+/// The Host must be this machine's loopback address or `localhost`, with the served port.
+pub fn is_allowed_host(host: Option<&str>, port: u16) -> bool {
+    match host {
+        None => false,
+        Some(h) => {
+            let h = h.to_ascii_lowercase();
+            h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}")
+        }
+    }
+}
+
+/// Exactly one Host header, and an allowed one.
+pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
+    headers.get_all("host").iter().count() == 1
+        && is_allowed_host(header_value(headers, "host").as_deref(), port)
+}
+
+/// Zero-trust checks for the media, audio and notice routes, in a fixed order: path, Host,
+/// method, query, client header, Origin, Sec-Fetch-Site, body.
+pub fn check_request(req: &GuardInput<'_>) -> Verdict {
+    let query_at = req.target.find('?');
+    let path = path_of(req.target);
+
+    // 1. Path: exactly one of the allow-listed paths.
+    let route = if path == MEDIA_PATH {
+        Route::State
+    } else if let Some(name) = path.strip_prefix("/api/media/") {
+        match MediaAction::parse(name) {
+            Some(action) => Route::Action(action),
+            None => return Err(deny(404)),
+        }
+    } else if path == AUDIO_PATH {
+        Route::Audio
+    } else if path == AUDIO_STREAM_PATH {
+        Route::AudioStream
+    } else if path == NOTIFY_API_PATH {
+        Route::Notify
+    } else if path == NOTIFY_STREAM_PATH {
+        Route::NotifyStream
+    } else {
+        return Err(deny(404));
+    };
+    let read_only = !matches!(route, Route::Action(_));
+
+    // 2. Host: this machine's loopback name with the served port. One Host header only.
+    if !host_ok(req.headers, req.port) {
+        return Err(deny(403));
+    }
+
+    // 3. Method: GET for a read, POST for an action. OPTIONS is refused like the rest.
+    let wanted = if read_only { "GET" } else { "POST" };
+    if req.method != wanted {
+        return Err(Deny {
+            status: 405,
+            allow: Some(wanted),
+        });
+    }
+
+    // 4. No query string.
+    if query_at.is_some() {
+        return Err(deny(400));
+    }
+
+    // 5. A header no plain form or image request can send. It forces a CORS preflight.
+    if header_value(req.headers, CLIENT_HEADER).as_deref() != Some("1") {
+        return Err(deny(403));
+    }
+
+    // 6. Origin: this page only. A POST must carry one.
+    match header_value(req.headers, "origin") {
+        None => {
+            if !read_only {
+                return Err(deny(403));
+            }
+        }
+        Some(origin) => {
+            let port = req.port;
+            if origin != format!("http://127.0.0.1:{port}")
+                && origin != format!("http://localhost:{port}")
+            {
+                return Err(deny(403));
+            }
+        }
+    }
+
+    // 7. Fetch metadata: same-origin only. A direct GET (no page) reports `none`.
+    if let Some(site) = header_value(req.headers, "sec-fetch-site") {
+        if site != "same-origin" && !(read_only && site == "none") {
+            return Err(deny(403));
+        }
+    }
+
+    // 8. No body: no Content-Length above 0 and no Transfer-Encoding.
+    if req.headers.contains_key("transfer-encoding") {
+        return Err(deny(400));
+    }
+    if let Some(length) = header_value(req.headers, "content-length") {
+        if length != "0" {
+            return Err(deny(400));
+        }
+    }
+
+    Ok(route)
+}
+
+/// The JSON error text for a denied status.
+pub fn deny_text(status: u16) -> &'static str {
+    match status {
+        400 => "bad request",
+        403 => "forbidden",
+        404 => "not found",
+        _ => "method not allowed",
+    }
+}
+
+/// At most one command at a time and at most `max` starts in any one `window_ms`.
+pub struct ActionLimiter {
+    busy: bool,
+    starts: VecDeque<u64>,
+    max: usize,
+    window_ms: u64,
+}
+
+impl ActionLimiter {
+    pub fn new(max: usize, window_ms: u64) -> Self {
+        Self {
+            busy: false,
+            starts: VecDeque::new(),
+            max,
+            window_ms,
+        }
+    }
+
+    pub fn try_start(&mut self, now: u64) -> bool {
+        if self.busy {
+            return false;
+        }
+        while let Some(first) = self.starts.front() {
+            if now.saturating_sub(*first) >= self.window_ms {
+                self.starts.pop_front();
+            } else {
+                break;
+            }
+        }
+        if self.starts.len() >= self.max {
+            return false;
+        }
+        self.starts.push_back(now);
+        self.busy = true;
+        true
+    }
+
+    pub fn finish(&mut self) {
+        self.busy = false;
+    }
+}
+
+impl Default for ActionLimiter {
+    fn default() -> Self {
+        Self::new(5, 1000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyper::header::HeaderValue;
+
+    const PORT: u16 = 5173;
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.append(
+                HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                HeaderValue::from_str(v).unwrap(),
+            );
+        }
+        h
+    }
+
+    fn good() -> Vec<(&'static str, &'static str)> {
+        vec![("host", "127.0.0.1:5173"), ("x-illusion-client", "1")]
+    }
+
+    fn run(method: &str, target: &str, pairs: &[(&str, &str)]) -> Verdict {
+        let h = headers(pairs);
+        check_request(&GuardInput {
+            method,
+            target,
+            headers: &h,
+            port: PORT,
+        })
+    }
+
+    #[test]
+    fn accepts_a_page_get() {
+        assert_eq!(run("GET", "/api/media", &good()), Ok(Route::State));
+        assert_eq!(run("GET", "/api/audio", &good()), Ok(Route::Audio));
+        assert_eq!(
+            run("GET", "/api/audio/stream", &good()),
+            Ok(Route::AudioStream)
+        );
+        assert_eq!(run("GET", "/api/notify", &good()), Ok(Route::Notify));
+        assert_eq!(
+            run("GET", "/api/notify/stream", &good()),
+            Ok(Route::NotifyStream)
+        );
+    }
+
+    #[test]
+    fn accepts_localhost_host_and_none_fetch_site_on_reads() {
+        let mut p = vec![("host", "LocalHost:5173"), ("x-illusion-client", "1")];
+        p.push(("sec-fetch-site", "none"));
+        assert_eq!(run("GET", "/api/media", &p), Ok(Route::State));
+    }
+
+    #[test]
+    fn path_comes_first() {
+        // Everything else is wrong too, but the path answer wins.
+        assert_eq!(run("DELETE", "/api/media/nope?x=1", &[]), Err(deny(404)));
+        assert_eq!(run("GET", "/api/media/", &good()), Err(deny(404)));
+        assert_eq!(run("GET", "/api/audio/other", &good()), Err(deny(404)));
+        assert_eq!(run("GET", "/api/notify/other", &good()), Err(deny(404)));
+        assert_eq!(run("GET", "/api/mediax", &good()), Err(deny(404)));
+    }
+
+    #[test]
+    fn host_comes_before_method() {
+        assert_eq!(
+            run("PUT", "/api/media", &[("host", "evil.test:5173")]),
+            Err(deny(403))
+        );
+        assert_eq!(
+            run("GET", "/api/media", &[("x-illusion-client", "1")]),
+            Err(deny(403))
+        );
+        assert_eq!(
+            run(
+                "GET",
+                "/api/media",
+                &[
+                    ("host", "127.0.0.1:5173"),
+                    ("host", "127.0.0.1:5173"),
+                    ("x-illusion-client", "1")
+                ]
+            ),
+            Err(deny(403))
+        );
+        assert_eq!(
+            run(
+                "GET",
+                "/api/media",
+                &[("host", "127.0.0.1:80"), ("x-illusion-client", "1")]
+            ),
+            Err(deny(403))
+        );
+    }
+
+    #[test]
+    fn method_comes_before_query() {
+        let get = Err(Deny {
+            status: 405,
+            allow: Some("GET"),
+        });
+        assert_eq!(run("POST", "/api/media?x=1", &good()), get);
+        assert_eq!(run("OPTIONS", "/api/media", &good()), get);
+        let post = Err(Deny {
+            status: 405,
+            allow: Some("POST"),
+        });
+        assert_eq!(run("GET", "/api/media/play", &good()), post);
+        assert_eq!(run("OPTIONS", "/api/media/play", &good()), post);
+    }
+
+    #[test]
+    fn query_comes_before_client_header() {
+        assert_eq!(
+            run("GET", "/api/media?x=1", &[("host", "127.0.0.1:5173")]),
+            Err(deny(400))
+        );
+        assert_eq!(run("GET", "/api/media?", &good()), Err(deny(400)));
+    }
+
+    #[test]
+    fn client_header_must_be_exactly_one() {
+        assert_eq!(
+            run("GET", "/api/media", &[("host", "127.0.0.1:5173")]),
+            Err(deny(403))
+        );
+        assert_eq!(
+            run(
+                "GET",
+                "/api/media",
+                &[("host", "127.0.0.1:5173"), ("x-illusion-client", "2")]
+            ),
+            Err(deny(403))
+        );
+        assert_eq!(
+            run(
+                "GET",
+                "/api/media",
+                &[
+                    ("host", "127.0.0.1:5173"),
+                    ("x-illusion-client", "1"),
+                    ("x-illusion-client", "1")
+                ]
+            ),
+            Err(deny(403))
+        );
+    }
+
+    #[test]
+    fn origin_rules() {
+        let mut p = good();
+        p.push(("origin", "http://evil.test"));
+        assert_eq!(run("GET", "/api/media", &p), Err(deny(403)));
+        let mut p = good();
+        p.push(("origin", "http://localhost:5173"));
+        assert_eq!(run("GET", "/api/media", &p), Ok(Route::State));
+        // A POST must carry an Origin.
+        assert_eq!(run("POST", "/api/media/play", &good()), Err(deny(403)));
+        let mut p = good();
+        p.push(("origin", "http://127.0.0.1:5173"));
+        assert_eq!(
+            run("POST", "/api/media/play", &p),
+            Ok(Route::Action(MediaAction::Play))
+        );
+    }
+
+    #[test]
+    fn fetch_site_rules() {
+        let mut p = good();
+        p.push(("sec-fetch-site", "cross-site"));
+        assert_eq!(run("GET", "/api/media", &p), Err(deny(403)));
+        let mut p = good();
+        p.push(("sec-fetch-site", "same-site"));
+        assert_eq!(run("GET", "/api/media", &p), Err(deny(403)));
+        let mut p = good();
+        p.extend([
+            ("origin", "http://127.0.0.1:5173"),
+            ("sec-fetch-site", "none"),
+        ]);
+        assert_eq!(run("POST", "/api/media/play", &p), Err(deny(403)));
+        let mut p = good();
+        p.extend([
+            ("origin", "http://127.0.0.1:5173"),
+            ("sec-fetch-site", "same-origin"),
+        ]);
+        assert_eq!(
+            run("POST", "/api/media/pause", &p),
+            Ok(Route::Action(MediaAction::Pause))
+        );
+    }
+
+    #[test]
+    fn body_is_refused_last() {
+        let mut p = good();
+        p.push(("content-length", "5"));
+        assert_eq!(run("GET", "/api/media", &p), Err(deny(400)));
+        let mut p = good();
+        p.push(("content-length", "0"));
+        assert_eq!(run("GET", "/api/media", &p), Ok(Route::State));
+        let mut p = good();
+        p.push(("transfer-encoding", "chunked"));
+        assert_eq!(run("GET", "/api/media", &p), Err(deny(400)));
+    }
+
+    #[test]
+    fn only_six_actions() {
+        for name in MEDIA_ACTIONS {
+            let mut p = good();
+            p.push(("origin", "http://127.0.0.1:5173"));
+            assert!(run("POST", &format!("/api/media/{name}"), &p).is_ok());
+        }
+        assert_eq!(run("POST", "/api/media/stop", &good()), Err(deny(404)));
+        assert_eq!(run("POST", "/api/media/Play", &good()), Err(deny(404)));
+    }
+
+    #[test]
+    fn limiter_one_in_flight_and_five_a_second() {
+        let mut l = ActionLimiter::default();
+        assert!(l.try_start(0));
+        assert!(!l.try_start(1), "one in flight");
+        l.finish();
+        for t in 1..5 {
+            assert!(l.try_start(t));
+            l.finish();
+        }
+        assert!(!l.try_start(10), "sixth start in a second");
+        assert!(l.try_start(1000), "window moved on");
+    }
+
+    #[test]
+    fn path_helpers() {
+        assert!(is_media_path("/api/media?x=1"));
+        assert!(is_media_path("/api/media/play"));
+        assert!(!is_media_path("/api/mediax"));
+        assert!(is_audio_path("/api/audio/stream"));
+        assert!(is_notify_api_path("/api/notify/stream"));
+        assert!(!is_notify_api_path("/homebase/notify"));
+    }
+}

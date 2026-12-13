@@ -48,6 +48,10 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
   the media and the audio paths. [line-splitter.ts](../../services/system-helper/src/line-splitter.ts)
   is shared by both children (8 KiB cap for media, 256 characters for audio).
 
+- The desktop app runs the same helper in Rust, in-process: see [desktop-app.md](desktop-app.md).
+  Routes, bodies, status codes, the check order and the limits are the same; the Node plugin above
+  stays the helper for `pnpm dev` and `pnpm start`.
+
 ## Key flows
 
 1. Request arrives; check Host, method and path.
@@ -72,7 +76,8 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
 
 ## Outside calls
 
-No network. Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
+No network. In the desktop app on Windows nothing is run: system readings, media and audio use
+system APIs in-process (no PowerShell, no child). Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
 `-x Music` (exit 0 means running, so no app is launched and no "where is" prompt appears), then
 `/usr/bin/osascript` with fixed scripts for the running apps (macOS asks once per app to allow
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a

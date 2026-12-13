@@ -6,7 +6,8 @@ Background: [docs/PRD.md](docs/PRD.md), [docs/TECH_SPEC.md](docs/TECH_SPEC.md) a
 
 ## Repo map
 
-Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
+Built in 0.2.0 (milestones M1 to M6). TypeScript tests are deferred and not present; the Rust
+desktop app has unit tests (`cargo test` in `src-tauri`).
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
   `objects/`, `backgrounds/`, `input/`, `quality/`, `persistence/`, `test/`.
@@ -17,6 +18,9 @@ Built in 0.2.0 (milestones M1 to M6). Tests are deferred and not present.
 - `services/system-helper` - Vite plugin that reads CPU, memory and power, reads and controls the
   media player (six fixed commands) and meters system audio as numbers only, on macOS and Windows.
   Zero trust: see Security. Also receives HomeBase's signed notices.
+- `src-tauri` - the Tauri 2 desktop app: the helper rewritten in Rust (server, guards, webhook,
+  hub, system, media, audio) serving the embedded `dist/`. On Windows it reads the system, the
+  media player and the audio in-process, with no PowerShell. Zero trust: see Security.
 - `homebase.json` - the manifest HomeBase reads (start command, notifications).
 - `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
@@ -39,6 +43,8 @@ pnpm install
 pnpm dev             # development server
 pnpm start           # build if the source changed, serve, open the browser [--port N] [--no-browser]
 pnpm typecheck       # also: lint, format:check, build, bundle-check
+pnpm desktop:dev     # the desktop app in development (needs Rust)
+pnpm desktop:build   # unsigned installers in src-tauri/target/release/bundle
 pnpm docs-check
 pnpm version-check   # add `--base origin/main` to compare
 pnpm paths-check
@@ -75,6 +81,10 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   shipped inline C# of `audio.ps1` in memory. macOS compiles the shipped `audio-tap.swift` locally
   on first use into `.start-cache`, in a folder named after the hash of that source, and runs
   nothing else. No prebuilt binary, no third-party code, no downloaded file.
+- The desktop app's Rust server keeps every rule above (same checks, same order, same limits),
+  binds `127.0.0.1` only and gives the page no Tauri IPC permission (no capability file). On
+  Windows the audio capture and media session run in-process (no PowerShell, no child); nothing
+  about them is logged.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls.
 - Test hooks exist only in the e2e build.
