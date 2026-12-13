@@ -51,8 +51,9 @@ docs/
 
 `scripts/start.sh` (with `start.command` and `start.cmd`) checks Node and pnpm, installs and builds
 only when a hash of the sources changed, serves the build on `127.0.0.1:5173` with a strict port,
-and opens the browser. Options: `--port N`, `--no-browser`. `pnpm start` runs it. `.sh` and
-`.command` use LF line endings, `.cmd` uses CRLF (set in `.gitattributes`).
+and opens the browser. Options: `--port N`, `--no-browser`. `pnpm start` runs it. Every text file is
+checked out with LF line endings on every OS, so Prettier's check passes on Windows. The one exception is
+`.cmd`, which uses CRLF (set in `.gitattributes`).
 
 ### Desktop app
 

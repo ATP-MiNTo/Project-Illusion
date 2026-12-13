@@ -13,6 +13,11 @@ a dated entry for that version. There is no "Unreleased" section.
 - The desktop app is named `Project Illusion.exe`, with publisher and copyright `ATP-MiNTo` in the
   installers and the exe properties, and the MSI upgrade code pinned so upgrades survive a rename.
 
+### Fixed
+
+- Windows clones check out text files with LF line endings, so `pnpm format:check` no longer flags
+  every file; `.cmd` stays CRLF.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
