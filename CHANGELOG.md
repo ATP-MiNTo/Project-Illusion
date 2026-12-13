@@ -6,6 +6,13 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.12.1] - 2026-12-13
+
+### Changed
+
+- The desktop app is named `Project Illusion.exe`, with publisher and copyright `ATP-MiNTo` in the
+  installers and the exe properties, and the MSI upgrade code pinned so upgrades survive a rename.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
