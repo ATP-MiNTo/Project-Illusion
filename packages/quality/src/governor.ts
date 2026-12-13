@@ -4,8 +4,8 @@ import {
   FAILED_LIFT_MS,
   IGNORE_AFTER_CHANGE_MS,
   IGNORE_AFTER_DISTURB_MS,
+  AUTO_ORDER,
   LEVELS,
-  LEVEL_ORDER,
   MAX_CALM_MS,
   MEMORY_LIMIT,
   OVERLOAD_MS,
@@ -14,14 +14,15 @@ import {
 } from './levels.ts';
 import type { Level, Power, PressureState, QualityMode } from './levels.ts';
 
-const HIGH = 1;
-const LOWEST = 3;
+/** Places on the Auto ladder (`AUTO_ORDER`), 0 the best. Ultra is not on it. */
+const HIGH = AUTO_ORDER.indexOf('high');
+const LOWEST = AUTO_ORDER.length - 1;
 
 function indexForCpu(cpu: number, margin: number): number {
   if (cpu < CPU_LIMITS[0] - margin) return 0;
   if (cpu < CPU_LIMITS[1] - margin) return 1;
   if (cpu < CPU_LIMITS[2] - margin) return 2;
-  return 3;
+  return LOWEST;
 }
 
 function targetIndex(cpu: number | null, memory: number | null, margin: number): number {
@@ -59,12 +60,12 @@ export class QualityGovernor {
     return this.current;
   }
 
-  /** Max is allowed only on mains power. */
+  /** Max and Ultra are allowed only on mains power. */
   get maxAllowed(): boolean {
     return this.power === 'mains';
   }
 
-  /** Manual Max is chosen but runs High until mains power is confirmed. */
+  /** Manual Max or Ultra is chosen but runs High until mains power is confirmed. */
   get maxDegraded(): boolean {
     return this.degraded;
   }
@@ -163,7 +164,7 @@ export class QualityGovernor {
   private baseIndex(): number {
     let index = this.readingIndex;
     if (!this.cpuKnown) index = Math.max(index, HIGH);
-    if (index === 0 && this.power !== 'mains') index = HIGH;
+    if (index === AUTO_ORDER.indexOf('max') && this.power !== 'mains') index = HIGH;
     return index;
   }
 
@@ -175,10 +176,10 @@ export class QualityGovernor {
       this.frameOffset = Math.min(this.frameOffset, LOWEST - this.baseIndex());
       const index = this.baseIndex() + this.frameOffset;
       let result = index;
-      if (this.pressure === 'serious') result = Math.max(result, 2);
+      if (this.pressure === 'serious') result = Math.max(result, AUTO_ORDER.indexOf('medium'));
       if (this.pressure === 'critical') result = LOWEST;
-      next = LEVEL_ORDER[result] ?? 'low';
-    } else if (this.mode === 'max' && this.power !== 'mains') {
+      next = AUTO_ORDER[result] ?? 'low';
+    } else if ((this.mode === 'max' || this.mode === 'ultra') && this.power !== 'mains') {
       next = 'high';
       degraded = true;
     } else {

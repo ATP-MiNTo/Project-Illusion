@@ -1,3 +1,4 @@
+import { open, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import { run } from './exec.ts';
 import {
@@ -5,10 +6,11 @@ import {
   memoryPercentFromOs,
   parseBatteryStatus,
   parsePmset,
+  parsePowerSupplies,
   parseVmStat,
   sumCpuTimes,
 } from './parsers.ts';
-import type { Power } from './parsers.ts';
+import type { Power, PowerSupply } from './parsers.ts';
 
 export interface SystemReading {
   cpu: number | null;
@@ -25,6 +27,10 @@ const WINDOWS_BATTERY_ARGS = [
   '-Command',
   '(Get-CimInstance -ClassName Win32_Battery | ForEach-Object { $_.BatteryStatus }) -join ","',
 ] as const;
+
+const POWER_SUPPLY_DIR = '/sys/class/power_supply';
+const MAX_SUPPLIES = 16;
+const MAX_SUPPLY_FILE_BYTES = 64;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,6 +51,46 @@ async function readMemory(platform: NodeJS.Platform): Promise<number | null> {
   return memoryPercentFromOs(os.freemem(), os.totalmem());
 }
 
+/** Reads at most a few bytes of one sysfs file, or null when it is missing or unreadable. */
+async function readSmallFile(path: string): Promise<string | null> {
+  let handle;
+  try {
+    handle = await open(path, 'r');
+    const buffer = Buffer.alloc(MAX_SUPPLY_FILE_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, MAX_SUPPLY_FILE_BYTES, 0);
+    return buffer.toString('utf8', 0, bytesRead);
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/** Linux: the type and online state of each power supply in sysfs. A fixed path, no shell. */
+async function readLinuxPower(): Promise<Power> {
+  let names: string[];
+  try {
+    names = (await readdir(POWER_SUPPLY_DIR)).slice(0, MAX_SUPPLIES);
+  } catch {
+    return 'unknown';
+  }
+  const supplies = await Promise.all(
+    names.map(async (name): Promise<PowerSupply | null> => {
+      // Entry names come from the kernel: skip anything that could climb out of the folder.
+      if (name.includes('/') || name.startsWith('.')) return null;
+      const dir = `${POWER_SUPPLY_DIR}/${name}`;
+      const type = await readSmallFile(`${dir}/type`);
+      if (type === null) return null;
+      const online = await readSmallFile(`${dir}/online`);
+      return { type, online };
+    }),
+  );
+  const read = supplies.filter((s): s is PowerSupply => s !== null);
+  // Entries that exist but none of which can be read say nothing: unknown, not mains.
+  if (names.length > 0 && read.length === 0) return 'unknown';
+  return parsePowerSupplies(read);
+}
+
 async function readPower(platform: NodeJS.Platform): Promise<Power> {
   if (platform === 'darwin') {
     const out = await run('pmset', ['-g', 'batt']);
@@ -54,6 +100,7 @@ async function readPower(platform: NodeJS.Platform): Promise<Power> {
     const out = await run('powershell.exe', WINDOWS_BATTERY_ARGS);
     return out === null ? 'unknown' : parseBatteryStatus(out);
   }
+  if (platform === 'linux') return readLinuxPower();
   return 'unknown';
 }
 

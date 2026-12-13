@@ -69,23 +69,28 @@ export function startApp(root: HTMLElement): void {
 
   let viewport: Viewport;
   try {
-    viewport = new Viewport(root, {
-      onResize: () => {
-        updatePlacement(false);
-        stage.syncBackgroundSize();
-        late.quality?.disturb(performance.now());
-        late.loop?.markDirty();
+    viewport = new Viewport(
+      root,
+      {
+        onResize: () => {
+          updatePlacement(false);
+          stage.syncBackgroundSize();
+          late.quality?.disturb(performance.now());
+          late.loop?.markDirty();
+        },
+        onContextLost: () => {
+          thumbs.stopPreview();
+        },
+        onContextRestored: () => {
+          stage.syncBackgroundSize();
+          stage.rebake();
+          thumbs.contextRestored();
+          late.loop?.markDirty();
+        },
       },
-      onContextLost: () => {
-        thumbs.stopPreview();
-      },
-      onContextRestored: () => {
-        stage.syncBackgroundSize();
-        stage.rebake();
-        thumbs.contextRestored();
-        late.loop?.markDirty();
-      },
-    });
+      // Only a saved Ultra asks for the high performance card, so laptops keep the other one asleep.
+      settings.quality === 'ultra',
+    );
   } catch {
     showFatal(root, 'Project Illusion needs WebGL, which this browser could not start.');
     return;

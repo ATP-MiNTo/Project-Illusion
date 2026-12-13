@@ -52,7 +52,7 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 - Bind `127.0.0.1` only. The system helper rejects any other Host header.
 - The helper reads the system, the media player and the system audio. Its only actions are six
   fixed media commands (play, pause, toggle, next, previous, restart) and metering audio as numbers
-  only (loudness, bass, treble), which are never stored or sent anywhere. `GET /api/system` takes
+  only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
   no parameters. Page requests: every `/api/media`, `/api/audio` and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never

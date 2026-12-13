@@ -17,7 +17,7 @@ export const BACKGROUND_IDS = [
 ] as const;
 export type BackgroundId = (typeof BACKGROUND_IDS)[number];
 
-export const QUALITY_IDS = ['auto', 'max', 'high', 'medium', 'low'] as const;
+export const QUALITY_IDS = ['auto', 'ultra', 'max', 'high', 'medium', 'low'] as const;
 export type QualityId = (typeof QUALITY_IDS)[number];
 
 export const INTERVALS = [5, 15, 25, 50, 100] as const;

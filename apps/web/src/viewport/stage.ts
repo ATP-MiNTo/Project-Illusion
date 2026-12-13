@@ -3,9 +3,11 @@ import { findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance, SoundBeat } from '../backgrounds/types.ts';
 import type { InputSource } from '../input/input-source.ts';
 import { findObject } from '../objects/registry.ts';
-import { ShadowBaker } from '../objects/shadow.ts';
+import { SHADOW_EXTENT, ShadowBaker } from '../objects/shadow.ts';
 import { StarFx } from '../objects/star-fx.ts';
 import { canSpin } from '../objects/types.ts';
+import { LEVELS } from '@pi/quality';
+import type { LevelParams } from '@pi/quality';
 import type {
   ObjectEntry,
   ObjectEnv,
@@ -14,16 +16,28 @@ import type {
   ObjectPose,
 } from '../objects/types.ts';
 import { ColourFx } from './colour-fx.ts';
+import { PixelBox } from './object-layer.ts';
 import type { Placement } from './placement.ts';
 import { GravityField } from './gravity.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
 
+/**
+ * How far the object's drawing reaches from its centre, in radii: the shadow and halo quads
+ * (`SHADOW_EXTENT`), the shadow's offset (about 0.12) and the bob (0.035), with some margin.
+ */
+const OBJECT_REACH = SHADOW_EXTENT + 0.2;
+/** Room for the glow round the object, in drawing pixels. */
+const GLOW_PAD = 48;
+
 /** The live object and background, and how they are placed in the scenes. */
 export class Stage {
-  readonly shadow: ShadowBaker;
+  /** The baker of the live object: 256 texels, or 512 at Ultra. */
+  shadow: ShadowBaker;
+  /** The 256 texel baker: thumbnails always use it, and the live object does outside Ultra. */
+  private readonly plainShadow: ShadowBaker;
   /** The live object: it follows the colour animation and the object effects. */
-  readonly objectEnv: ObjectEnv;
+  objectEnv: ObjectEnv;
   /** For thumbnails: the base colour and no object effects, always. */
   readonly plainEnv: ObjectEnv;
   readonly star = new StarFx();
@@ -39,7 +53,10 @@ export class Stage {
     dtReal: 0,
     sign: 1,
     sound: 0,
+    blur: false,
   };
+  /** Where the object is on screen in drawing pixels, from the top left. Rewritten by `place`. */
+  readonly box = new PixelBox();
   object: ObjectInstance | null = null;
   private entry: ObjectEntry | null = null;
   background: BackgroundInstance | null = null;
@@ -50,6 +67,7 @@ export class Stage {
   /** The sound peak that fires the live background's key reaction. */
   beat: SoundBeat = 'bass';
   private detail = 2;
+  private params: LevelParams = LEVELS.high;
 
   constructor(
     private readonly viewport: Viewport,
@@ -58,21 +76,64 @@ export class Stage {
     /** Colour animation that never moves, for thumbnails. */
     readonly plainFx: ColourFx = new ColourFx(),
   ) {
-    this.shadow = new ShadowBaker(viewport.renderer);
-    this.objectEnv = {
-      renderer: viewport.renderer,
-      shadow: this.shadow,
-      theme,
-      fx,
-      star: this.star,
-    };
+    this.plainShadow = new ShadowBaker(viewport.renderer, 256);
+    this.shadow = this.plainShadow;
+    this.objectEnv = this.makeEnv(this.plainShadow, LEVELS.high.mobiusSegments);
     this.plainEnv = {
       renderer: viewport.renderer,
-      shadow: this.shadow,
+      shadow: this.plainShadow,
       theme,
       fx: plainFx,
       star: new StarFx(),
+      mobiusSegments: LEVELS.high.mobiusSegments,
     };
+  }
+
+  private makeEnv(shadow: ShadowBaker, mobiusSegments: readonly [number, number]): ObjectEnv {
+    return {
+      renderer: this.viewport.renderer,
+      shadow,
+      theme: this.theme,
+      fx: this.fx,
+      star: this.star,
+      mobiusSegments,
+    };
+  }
+
+  /**
+   * Applies what a level asks of the content: background samples, blur and dither, and the
+   * size of the baked fields and the Mobius strip. Only a change of the field size or the strip
+   * segments (in or out of Ultra) rebuilds the live object. The new object starts at rest: its
+   * turn and bob are not carried over, which is rare and only on a manual change of level.
+   */
+  setQuality(params: LevelParams): void {
+    const previous = this.params;
+    this.params = params;
+    this.background?.setQuality(params.samples, params.motionBlur, params.dither);
+    this.setDetail(params.detail);
+    if (
+      previous.fieldSize === params.fieldSize &&
+      previous.mobiusSegments[0] === params.mobiusSegments[0] &&
+      previous.mobiusSegments[1] === params.mobiusSegments[1]
+    ) {
+      return;
+    }
+    const oldShadow = this.shadow;
+    this.shadow =
+      params.fieldSize === this.plainShadow.size
+        ? this.plainShadow
+        : new ShadowBaker(this.viewport.renderer, params.fieldSize);
+    this.objectEnv = this.makeEnv(this.shadow, params.mobiusSegments);
+    const id = this.objectId;
+    if (id) {
+      if (this.object) {
+        this.viewport.objectScene.remove(this.object.root);
+        this.object.dispose();
+        this.object = null;
+      }
+      this.setObject(id);
+    }
+    if (oldShadow !== this.plainShadow && oldShadow !== this.shadow) oldShadow.dispose();
   }
 
   /** Disposes the old object and creates the new one. */
@@ -107,6 +168,7 @@ export class Stage {
     this.beat = entry.beat;
     this.backgroundId = id;
     this.background.setDetail(this.detail);
+    this.background.setQuality(this.params.samples, this.params.motionBlur, this.params.dither);
     this.syncBackgroundSize();
     this.viewport.backgroundScene.add(this.background.mesh);
   }
@@ -178,7 +240,8 @@ export class Stage {
 
   /**
    * `dt` is signed by direction, `dtReact` is capped at 2x, `dtReal` is unscaled, `sign` is the
-   * direction and `sound` is the smoothed loudness the background may react to (0 when off).
+   * direction and `sound` is the smoothed loudness the background may react to (0 when off). `blur`
+   * allows Ultra's motion blur this frame.
    */
   updateBackground(
     dt: number,
@@ -187,6 +250,7 @@ export class Stage {
     sign: number,
     sound: number,
     input: InputSource,
+    blur: boolean,
   ): void {
     const f = this.backgroundFrame;
     f.dt = dt;
@@ -194,7 +258,13 @@ export class Stage {
     f.dtReal = dtReal;
     f.sign = sign;
     f.sound = sound;
+    f.blur = blur;
     this.background?.update(f, input);
+  }
+
+  /** The pattern is not advancing: any motion blur from the last frame goes. */
+  stopBackgroundBlur(): void {
+    this.background?.clearBlur();
   }
 
   place(placement: Placement): void {
@@ -204,6 +274,29 @@ export class Stage {
     root.scale.setScalar(placement.radius);
     this.object?.syncEffects(this.star);
     this.placeGravity(placement);
+    this.placeBox(placement);
+  }
+
+  /** The screen box of the object in drawing pixels, clamped to the drawing buffer. */
+  private placeBox(placement: Placement): void {
+    const v = this.viewport;
+    const dw = v.drawWidth;
+    const dh = v.drawHeight;
+    const sx = dw / v.width;
+    const sy = dh / v.height;
+    const cx = dw * 0.5 + placement.x * sx;
+    const cy = dh * 0.5 - placement.y * sy;
+    const rx = placement.radius * OBJECT_REACH * sx + GLOW_PAD;
+    const ry = placement.radius * OBJECT_REACH * sy + GLOW_PAD;
+    const x0 = Math.max(0, Math.floor(cx - rx));
+    const y0 = Math.max(0, Math.floor(cy - ry));
+    const x1 = Math.min(dw, Math.ceil(cx + rx));
+    const y1 = Math.min(dh, Math.ceil(cy + ry));
+    const b = this.box;
+    b.x = x0;
+    b.y = y0;
+    b.w = Math.max(0, x1 - x0);
+    b.h = Math.max(0, y1 - y0);
   }
 
   /** Where the silhouette is on screen, in drawing pixels, bob and turn included. */
@@ -233,6 +326,7 @@ export class Stage {
   dispose(): void {
     this.object?.dispose();
     this.background?.dispose();
-    this.shadow.dispose();
+    if (this.shadow !== this.plainShadow) this.shadow.dispose();
+    this.plainShadow.dispose();
   }
 }

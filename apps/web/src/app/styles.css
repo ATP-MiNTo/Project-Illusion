@@ -406,6 +406,102 @@ button {
   text-decoration: line-through;
 }
 
+/* Ultra: the word shifts by a pixel or two in a burst of about 0.4 s every 4 s, with faint cyan and
+   magenta fringes. It is a small displacement, never a change of brightness. */
+.glitch {
+  position: relative;
+  display: inline-block;
+}
+
+.glitch::before,
+.glitch::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.glitch::before {
+  color: hsl(185 90% 60%);
+  animation: glitch-a 4s steps(1, end) infinite;
+}
+
+.glitch::after {
+  color: hsl(320 90% 65%);
+  animation: glitch-b 4s steps(1, end) infinite;
+}
+
+@keyframes glitch-a {
+  0%,
+  10%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+
+  1% {
+    opacity: 0.55;
+    transform: translate(-2px, 0);
+    clip-path: inset(10% 0 55% 0);
+  }
+
+  4% {
+    opacity: 0.55;
+    transform: translate(1px, 1px);
+    clip-path: inset(50% 0 10% 0);
+  }
+
+  7% {
+    opacity: 0.55;
+    transform: translate(-1px, 0);
+    clip-path: inset(25% 0 35% 0);
+  }
+}
+
+@keyframes glitch-b {
+  0%,
+  10%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+
+  2% {
+    opacity: 0.55;
+    transform: translate(2px, 0);
+    clip-path: inset(55% 0 5% 0);
+  }
+
+  5% {
+    opacity: 0.55;
+    transform: translate(-1px, -1px);
+    clip-path: inset(5% 0 60% 0);
+  }
+
+  8% {
+    opacity: 0.55;
+    transform: translate(1px, 0);
+    clip-path: inset(35% 0 25% 0);
+  }
+}
+
+.stop.is-disabled .glitch::before,
+.stop.is-disabled .glitch::after,
+.reduce-motion .glitch::before,
+.reduce-motion .glitch::after {
+  display: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glitch::before,
+  .glitch::after {
+    display: none;
+    animation: none;
+  }
+}
+
 .note {
   margin: 4px 0 6px;
   font-size: 12px;

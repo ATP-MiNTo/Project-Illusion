@@ -48,6 +48,11 @@ uniform float uSound;
 uniform sampler2D uGravTex;
 uniform vec4 uGravA;
 uniform vec2 uGravRot;
+// Ultra: samples per pixel (1 or 4), the time span the four samples cover (0 for none, signed like
+// the clock), and 1 to add the fixed dither to the output.
+uniform float uSamples;
+uniform float uBlurSpan;
+uniform float uDither;
 #define TAU 6.28318530718
 ${FX_GLSL}
 // The theme colours as this pixel sees them. Each shader names its element with fxSetup, and the
@@ -92,11 +97,11 @@ void fxSetup(float idx) {
 float gravField(vec2 q) {
   return texture2D(uGravTex, q * (0.5 / GRAV_EXTENT) + 0.5).r;
 }
-// The pixel position in CSS pixels. With Gravity on, light bends round the outline of the object:
+// The sample position (a window position in drawing pixels) in CSS pixels. With Gravity on, light bends round the outline of the object:
 // the position moves toward the shape along the slope of its blurred silhouette, so a triangle
 // bends the pattern differently from a square. Outside the field's box nothing moves.
-vec2 bendPos() {
-  vec2 f = gl_FragCoord.xy;
+vec2 bendPos(vec2 fragCoord) {
+  vec2 f = fragCoord;
   if (uGravA.w > 0.0001) {
     vec2 d = (f - uGravA.xy) / uGravA.z;
     if (dot(d, d) < 2.0 * GRAV_EXTENT * GRAV_EXTENT) {
@@ -118,6 +123,37 @@ vec2 bendPos() {
   return f / uDpr;
 }
 float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)); }
+`;
+
+/**
+ * The shared `main`, after the shader's own `bgColour`. At one sample it is a single call. At
+ * Ultra it averages four samples on a rotated grid inside the pixel, and when `uBlurSpan` is not 0
+ * each sample also takes a different time across the span, so the cost stays four samples. The
+ * dither is fixed per pixel (never animated) and about half a step of 8 bit.
+ */
+const MAIN = /* glsl */ `
+void main() {
+  vec3 col;
+  if (uSamples < 1.5) {
+    col = bgColour(gl_FragCoord.xy, uTime);
+  } else {
+    vec2 offsets[4] = vec2[4](
+      vec2(0.125, 0.375), vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(-0.375, 0.125)
+    );
+    col = vec3(0.0);
+    for (int k = 0; k < 4; k++) {
+      float tk = uTime;
+      if (uBlurSpan != 0.0) tk = mod(uTime - uBlurSpan * float(k) * 0.25, uPeriod);
+      col += bgColour(gl_FragCoord.xy + offsets[k], tk);
+    }
+    col *= 0.25;
+  }
+  if (uDither > 0.5) {
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    col += (n - 0.5) / 255.0;
+  }
+  gl_FragColor = vec4(col, 1.0);
+}
 `;
 
 export interface ShaderBackgroundOptions {
@@ -161,6 +197,10 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uPhase: IUniform<number> = { value: 0 };
   private readonly uSound: IUniform<number> = { value: 0 };
   private readonly uSlant: IUniform<number> = { value: 0 };
+  private readonly uSamples: IUniform<number> = { value: 1 };
+  private readonly uBlurSpan: IUniform<number> = { value: 0 };
+  private readonly uDither: IUniform<number> = { value: 0 };
+  private motionBlur = false;
   /** Linear progress of the slant, 0 Rising to 1 Falling; -1 until the first step snaps it. */
   private slantProgress = -1;
   private readonly reactions: ReactionStack;
@@ -177,7 +217,7 @@ export class ShaderBackground implements BackgroundInstance {
     this.fxColour = new BackgroundFxColour(env.theme, env.fx);
     this.material = new ShaderMaterial({
       vertexShader: VERTEX,
-      fragmentShader: COMMON + options.fragment,
+      fragmentShader: COMMON + options.fragment + MAIN,
       uniforms: {
         uTime: this.uTime,
         uPeriod: { value: options.period },
@@ -191,6 +231,9 @@ export class ShaderBackground implements BackgroundInstance {
         uSound: this.uSound,
         uDetail: this.uDetail,
         uSlant: this.uSlant,
+        uSamples: this.uSamples,
+        uBlurSpan: this.uBlurSpan,
+        uDither: this.uDither,
         uBgHsl: this.fxColour.hsl,
         uBgFinal: this.fxColour.final,
         uFxCpu: this.fxColour.cpu,
@@ -220,6 +263,17 @@ export class ShaderBackground implements BackgroundInstance {
 
   setDetail(detail: number): void {
     this.uDetail.value = detail;
+  }
+
+  setQuality(samples: number, motionBlur: boolean, dither: boolean): void {
+    this.uSamples.value = samples;
+    this.motionBlur = motionBlur;
+    this.uDither.value = dither ? 1 : 0;
+    if (!motionBlur) this.uBlurSpan.value = 0;
+  }
+
+  clearBlur(): void {
+    this.uBlurSpan.value = 0;
   }
 
   stepSlant(dt: number, falling: boolean): void {
@@ -256,8 +310,11 @@ export class ShaderBackground implements BackgroundInstance {
     const boost = this.soundMode === 'time' ? 1 + SOUND_SPEED_GAIN * this.sound : 1;
     // The pattern clock is signed, so a reversed direction runs it backwards without a jump.
     // Loud sound speeds it up; it still wraps at the period, so the loop stays seamless.
-    this.time = wrap(this.time + frame.dt * boost, this.period);
+    const advance = frame.dt * boost;
+    this.time = wrap(this.time + advance, this.period);
     this.uTime.value = this.time;
+    // Motion blur: the samples of a pixel spread over the time this frame advanced.
+    this.uBlurSpan.value = this.motionBlur && frame.blur ? advance : 0;
     this.uSound.value = this.soundMode === 'shader' ? this.sound : 0;
 
     // Smoothing and key effects use the capped, never negative clock.

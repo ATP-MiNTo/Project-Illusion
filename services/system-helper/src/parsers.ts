@@ -87,3 +87,24 @@ export function parseBatteryStatus(output: string): Power {
   if (values.every((v) => v === 10)) return 'unknown';
   return 'mains';
 }
+
+/** One entry of `/sys/class/power_supply`: its type, and `online` when it has one. */
+export interface PowerSupply {
+  type: string;
+  online: string | null;
+}
+
+/**
+ * Linux power from the power supplies. A Mains or USB supply that is online is mains. Otherwise a
+ * battery means battery. A machine with no battery at all (including an empty list) counts as
+ * mains, as on the other systems. A directory that cannot be read is the caller's unknown.
+ */
+export function parsePowerSupplies(supplies: readonly PowerSupply[]): Power {
+  let battery = false;
+  for (const s of supplies) {
+    const type = s.type.trim().toLowerCase();
+    if ((type === 'mains' || type.startsWith('usb')) && s.online?.trim() === '1') return 'mains';
+    if (type === 'battery') battery = true;
+  }
+  return battery ? 'battery' : 'mains';
+}

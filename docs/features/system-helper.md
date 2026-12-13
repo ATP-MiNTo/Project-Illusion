@@ -21,7 +21,7 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
 (seen before) or an error with `{"error":"..."}` (see [notifications.md](notifications.md)).
 
 `GET /api/audio`: `{ available, reason }`. `GET /api/audio/stream`: newline-delimited
-`{"l","b","t"}`, about 30 a second (see [sound.md](sound.md)).
+`{"l","b","m","t"}`, about 60 a second (see [sound.md](sound.md)).
 
 ## Code map
 
@@ -78,8 +78,16 @@ No network. Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. ma
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a
 newline cannot shift the fields. Windows: a PowerShell `Win32_Battery` query; for media, one persistent
 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <media.ps1>` child.
-Other systems: CPU and memory from `os`, power `unknown`. Power cached 15 s. CPU from two
+Linux: power from `/sys/class/power_supply` with `fs/promises` (a fixed path, no shell, no input): the `type` and `online` files of at most 16 entries, at most 64 bytes each. A Mains or USB supply with `online` 1 is mains; otherwise any Battery is battery; no battery counts as mains; an unreadable folder is `unknown` (`parsePowerSupplies` in parsers.ts). Other systems: CPU and memory from `os`, power `unknown`. Power cached 15 s. CPU from two
 `os.cpus()` snapshots 1 s apart.
+
+Audio lines are validated as four finite numbers (clamped to 0 to 1) and rebuilt with three
+decimals; frames closer than 12 ms (`MIN_FRAME_GAP_MS`) are dropped. The Windows meter asks for a 1 ms
+timer (`timeBeginPeriod`) while it runs, so its 16 ms frames are steady, and sleeps until the next
+frame is due (about 60 wakeups a second, not 1000); the capture buffer holds a second, so draining
+once a frame loses nothing. The macOS meter uses a 16 ms
+`DispatchSourceTimer`. Source changes recompile the macOS binary, because the cache folder is named
+after the hash of the source.
 
 Audio: Windows runs `powershell.exe` on `audio.ps1` (the same absolute path and arguments as media).
 macOS runs `/usr/bin/xcode-select -p`, then `/usr/bin/swiftc -O -o <bin> <copy>` once per source

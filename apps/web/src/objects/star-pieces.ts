@@ -1,4 +1,13 @@
-import { AdditiveBlending, Mesh, PlaneGeometry, ShaderMaterial } from 'three';
+import {
+  AddEquation,
+  CustomBlending,
+  OneFactor,
+  SrcAlphaFactor,
+  ZeroFactor,
+  Mesh,
+  PlaneGeometry,
+  ShaderMaterial,
+} from 'three';
 import type { Object3D, WebGLRenderTarget } from 'three';
 import { SHADOW_EXTENT } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
@@ -75,7 +84,15 @@ export class StarPieces {
       defines: mask ? { MASK_TEX: '1', HALO_PEAK: '0.6' } : { HALO_PEAK: '0.3' },
       uniforms: mask ? { uMask: { value: mask.texture }, uHalo: star.halo } : { uHalo: star.halo },
       transparent: true,
-      blending: AdditiveBlending,
+      // Adds the light to the colour and leaves the alpha alone (the same as additive blending
+      // on the canvas, which has no alpha), so the Ultra object layer can be laid over the
+      // background without this halo darkening it.
+      blending: CustomBlending,
+      blendEquation: AddEquation,
+      blendSrc: SrcAlphaFactor,
+      blendDst: OneFactor,
+      blendSrcAlpha: ZeroFactor,
+      blendDstAlpha: OneFactor,
       // Tested against depth, so the Mobius strip stands in front of it. Never written.
       depthTest: true,
       depthWrite: false,

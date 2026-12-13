@@ -22,6 +22,15 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/**
+ * A word with the glitch effect (see `.glitch` in styles.css): two copies of the text, made by CSS
+ * from `data-text`, flicker by a pixel or two in a short burst now and then. Built with the DOM,
+ * never from markup.
+ */
+export function glitchText(text: string): HTMLElement {
+  return el('span', { class: 'glitch', text, attrs: { 'data-text': text } });
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function svgEl<K extends keyof SVGElementTagNameMap>(

@@ -74,7 +74,7 @@ export class QualityController {
     const params = LEVELS[g.level];
     this.viewport.setLevel(params);
     this.stage.syncBackgroundSize();
-    this.stage.setDetail(params.detail);
+    this.stage.setQuality(params);
     this.loop?.setFrameCap(params.frameCap);
     this.loop?.markDirty();
     g.disturb(nowMs);

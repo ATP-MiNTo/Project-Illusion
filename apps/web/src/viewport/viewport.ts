@@ -3,9 +3,13 @@ import {
   ColorManagement,
   OrthographicCamera,
   Scene,
+  Vector2,
   WebGLRenderer,
 } from 'three';
+import { LEVELS } from '@pi/quality';
 import type { LevelParams } from '@pi/quality';
+import { ObjectLayer } from './object-layer.ts';
+import type { PixelBox } from './object-layer.ts';
 
 // Colours are given as the sRGB values to show, with no conversion in the pipeline.
 ColorManagement.enabled = false;
@@ -31,16 +35,28 @@ export class Viewport {
   pixelRatio = 1;
   contextLost = false;
 
-  private levelParams: LevelParams = { frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2 };
+  /** Size of the drawing buffer in pixels (the canvas size times the pixel ratio). */
+  drawWidth = 1;
+  drawHeight = 1;
+
+  private levelParams: LevelParams = LEVELS.high;
+  /** The Ultra object path: set only while the level asks for it. */
+  private layer: ObjectLayer | null = null;
+  private readonly bufferSize = new Vector2();
 
   constructor(
     private readonly container: HTMLElement,
     private readonly events: ViewportEvents,
+    /**
+     * Ask for the high performance graphics card. Only Ultra does, chosen from the saved level at
+     * start: the context is made once, so a switch to Ultra later keeps the card it has.
+     */
+    highPerformance = false,
   ) {
     this.renderer = new WebGLRenderer({
       antialias: true,
       alpha: false,
-      powerPreference: 'default',
+      powerPreference: highPerformance ? 'high-performance' : 'default',
     });
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.autoClear = false;
@@ -57,6 +73,8 @@ export class Viewport {
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.contextLost = false;
+      // A new context starts in sRGB: ask for the wide colour again.
+      this.applyGamut();
       this.applySize();
       this.events.onContextRestored();
     });
@@ -70,7 +88,62 @@ export class Viewport {
   /** Applies frame cap independent settings: pixel ratio and render scale. */
   setLevel(params: LevelParams): void {
     this.levelParams = params;
+    this.applyGamut();
+    if (params.objectSamples > 0) {
+      if (!this.layer) {
+        this.renderer.getDrawingBufferSize(this.bufferSize);
+        this.layer = new ObjectLayer(
+          this.renderer,
+          params.objectSamples,
+          this.bufferSize.x,
+          this.bufferSize.y,
+          params.bloom,
+        );
+      }
+      this.layer.setDither(params.dither);
+      this.layer.setBloom(params.bloom);
+    } else if (this.layer) {
+      this.layer.dispose();
+      this.layer = null;
+    }
     this.applySize();
+  }
+
+  /**
+   * Ultra asks for the Display P3 drawing buffer where the screen is wide gamut and the browser
+   * lets the page choose. Colours are written as they are, so black, white and greys stay the same
+   * and saturated hues get more vivid. Anywhere else (or outside Ultra) it stays sRGB.
+   */
+  private applyGamut(): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext & {
+      drawingBufferColorSpace?: string;
+    };
+    const wide =
+      this.levelParams.wideGamut &&
+      'drawingBufferColorSpace' in gl &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(color-gamut: p3)').matches;
+    const want = wide ? 'display-p3' : 'srgb';
+    if (!('drawingBufferColorSpace' in gl)) return;
+    if (gl.drawingBufferColorSpace !== want) {
+      try {
+        gl.drawingBufferColorSpace = want;
+      } catch {
+        // Not allowed here: stay as it is.
+      }
+    }
+  }
+
+  /** Ultra: moves the glow strength towards the base plus the mid band (0 when there is no sound). */
+  stepBloom(dt: number, mid: number): void {
+    if (!this.layer) return;
+    this.layer.setMid(mid);
+    this.layer.step(dt);
+  }
+
+  /** True while the glow strength is still easing, so the loop keeps drawing. */
+  get bloomSettling(): boolean {
+    return this.layer?.settling ?? false;
   }
 
   private applySize(): void {
@@ -90,22 +163,34 @@ export class Viewport {
     cam.top = h / 2;
     cam.bottom = -h / 2;
     cam.updateProjectionMatrix();
+    this.renderer.getDrawingBufferSize(this.bufferSize);
+    this.drawWidth = this.bufferSize.x;
+    this.drawHeight = this.bufferSize.y;
+    this.layer?.resize(this.drawWidth, this.drawHeight);
   }
 
-  /** Draws the background, then the object (when `drawObject`). Allocation free. */
-  render(drawObject: boolean): void {
+  /**
+   * Draws the background, then the object (when `drawObject`). `box` is where the object is, in
+   * drawing pixels: Ultra draws only that part. Allocation free.
+   */
+  render(drawObject: boolean, box: PixelBox): void {
     if (this.contextLost) return;
     const r = this.renderer;
     r.setRenderTarget(null);
     r.clear();
     r.render(this.backgroundScene, this.backgroundCamera);
     if (drawObject) {
-      r.clearDepth();
-      r.render(this.objectScene, this.objectCamera);
+      if (this.layer) {
+        this.layer.render(this.objectScene, this.objectCamera, box);
+      } else {
+        r.clearDepth();
+        r.render(this.objectScene, this.objectCamera);
+      }
     }
   }
 
   dispose(): void {
+    this.layer?.dispose();
     this.renderer.dispose();
     this.canvas.remove();
   }

@@ -3,8 +3,9 @@
 // Compiled from this one file by the system helper on first use (swiftc -O, fixed arguments) and
 // started only while one page stream is open. It never takes arguments or commands.
 // It listens to everything the Mac is playing through a Core Audio process tap, reads it in
-// memory, and writes numbers only, about 30 lines a second:
-//   {"l":0.420,"b":0.310,"t":0.100}   loudness, bass (20 to 250 Hz), treble (4 to 12 kHz), 0 to 1
+// memory, and writes numbers only, about 60 lines a second:
+//   {"l":0.420,"b":0.310,"m":0.200,"t":0.100}   loudness, bass (20 to 250 Hz), mid (250 Hz to
+//   4 kHz), treble (4 to 12 kHz), 0 to 1
 // The sound is thrown away as it is analysed: nothing is recorded, saved or sent, and no file or
 // network is used. macOS asks once for "System Audio Recording" permission.
 //
@@ -66,34 +67,43 @@ final class Biquad {
     }
 }
 
-// Loudness, bass and treble of a mono signal, once per frame. Two band filters per band are
+// Loudness, bass, mid and treble of a mono signal, once per frame. Two band filters per band are
 // cheaper than an FFT and do the job: bass is a 20 Hz high-pass then a 4th-order 250 Hz low-pass;
-// treble is a 4th-order 4 kHz high-pass then a 12 kHz low-pass. Same maths as the Windows meter.
+// mid is a 20 Hz high-pass, a 4th-order 250 Hz high-pass, then a 4th-order 4 kHz low-pass; treble
+// is a 4th-order 4 kHz high-pass then a 12 kHz low-pass. Same maths as the Windows meter.
 final class Analyzer {
     private let dc: Biquad
     private let bassA: Biquad, bassB: Biquad
+    private let midA: Biquad, midB: Biquad, midC: Biquad, midD: Biquad
     private let trebleA: Biquad, trebleB: Biquad, trebleC: Biquad
-    private var sumAll = 0.0, sumBass = 0.0, sumTreble = 0.0
+    private var sumAll = 0.0, sumBass = 0.0, sumMid = 0.0, sumTreble = 0.0
     private var count = 0
-    private var peakBass = 0.003, peakTreble = 0.003
-    // The peaks fall by half in about 10 seconds at 30 frames a second.
-    private let peakDecay = 0.99770
+    private var peakBass = 0.003, peakMid = 0.003, peakTreble = 0.003
+    // The peaks fall by half in about 10 seconds at 60 frames a second.
+    private let peakDecay = 0.998850
     private let peakFloor = 0.003
 
     init(rate: Double) {
         dc = Biquad(low: false, rate: rate, freq: 20)
         bassA = Biquad(low: true, rate: rate, freq: 250)
         bassB = Biquad(low: true, rate: rate, freq: 250)
+        midA = Biquad(low: false, rate: rate, freq: 250)
+        midB = Biquad(low: false, rate: rate, freq: 250)
+        midC = Biquad(low: true, rate: rate, freq: 4000)
+        midD = Biquad(low: true, rate: rate, freq: 4000)
         trebleA = Biquad(low: false, rate: rate, freq: 4000)
         trebleB = Biquad(low: false, rate: rate, freq: 4000)
         trebleC = Biquad(low: true, rate: rate, freq: 12000)
     }
 
     func add(_ x: Double) {
-        let b = bassB.process(bassA.process(dc.process(x)))
+        let d = dc.process(x)
+        let b = bassB.process(bassA.process(d))
+        let m = midD.process(midC.process(midB.process(midA.process(d))))
         let t = trebleC.process(trebleB.process(trebleA.process(x)))
         sumAll += x * x
         sumBass += b * b
+        sumMid += m * m
         sumTreble += t * t
         count += 1
     }
@@ -103,22 +113,28 @@ final class Analyzer {
         return min(1.0, max(0.0, v))
     }
 
-    func take() -> (Double, Double, Double) {
+    func take() -> (Double, Double, Double, Double) {
         let n = Double(max(1, count))
         let rmsAll = (sumAll / n).squareRoot()
         let rmsBass = (sumBass / n).squareRoot()
+        let rmsMid = (sumMid / n).squareRoot()
         let rmsTreble = (sumTreble / n).squareRoot()
         sumAll = 0
         sumBass = 0
+        sumMid = 0
         sumTreble = 0
         count = 0
         // Loudness: a soft log curve from -60 dB (0) to 0 dB (1).
         let db = 20.0 * log10(rmsAll + 1e-9)
         let level = clamp01((db + 60.0) / 60.0)
-        // Bass and treble: relative to a slowly falling peak.
+        // Bass, mid and treble: relative to a slowly falling peak.
         peakBass = max(max(peakBass * peakDecay, rmsBass), peakFloor)
+        peakMid = max(max(peakMid * peakDecay, rmsMid), peakFloor)
         peakTreble = max(max(peakTreble * peakDecay, rmsTreble), peakFloor)
-        return (level, clamp01(rmsBass / peakBass), clamp01(rmsTreble / peakTreble))
+        return (
+            level, clamp01(rmsBass / peakBass), clamp01(rmsMid / peakMid),
+            clamp01(rmsTreble / peakTreble)
+        )
     }
 }
 
@@ -249,10 +265,12 @@ func runMeter() -> Never {
     }
 
     let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + .milliseconds(33), repeating: .milliseconds(33))
+    timer.schedule(
+        deadline: .now() + .milliseconds(16), repeating: .milliseconds(16),
+        leeway: .milliseconds(1))
     timer.setEventHandler {
-        let (l, b, t) = analyzer.take()
-        line(String(format: "{\"l\":%.3f,\"b\":%.3f,\"t\":%.3f}", l, b, t))
+        let (l, b, m, t) = analyzer.take()
+        line(String(format: "{\"l\":%.3f,\"b\":%.3f,\"m\":%.3f,\"t\":%.3f}", l, b, m, t))
     }
     timer.resume()
 
