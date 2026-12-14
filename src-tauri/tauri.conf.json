@@ -29,6 +29,13 @@
     "copyright": "© 2026 ATP-MiNTo",
     "category": "Utility",
     "shortDescription": "An ambient optical illusion for a second monitor",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "entitlements": "Entitlements.plist",
+      "infoPlist": "Info.plist"
+    },
     "windows": {
       "wix": { "upgradeCode": "391a54dd-3493-55ea-85e0-cb1ff8d8744e" },
       "nsis": {

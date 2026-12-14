@@ -61,7 +61,16 @@ checked out with LF line endings on every OS, so Prettier's check passes on Wind
 (Windows), a dmg and app (macOS) or a deb and AppImage (Linux) under `src-tauri/target/release/bundle`.
 The app binds `127.0.0.1:5173` (`--port N` overrides; a busy port is a native error dialog) and
 serves the embedded bundle and every helper route. The window loads that URL, so Host, Origin and
-`Sec-Fetch-Site` checks are unchanged. `pnpm desktop:dev` runs `tauri dev`. Builds are unsigned.
+`Sec-Fetch-Site` checks are unchanged. `pnpm desktop:dev` runs `tauri dev`. The Windows
+installers are unsigned. The macOS app targets Apple Silicon (`aarch64-apple-darwin`, macOS 11 or
+later; `x86_64-apple-darwin` still compiles) and is signed ad hoc (`signingIdentity` `-`, no hardened
+runtime), so Gatekeeper blocks the first launch (System Settings, Privacy and Security, Open
+Anyway; right-click, Open works only on macOS 14 and earlier). Notarization needs an Apple Developer
+ID. The bundle carries `NSAppleEventsUsageDescription` and `NSAudioCaptureUsageDescription`
+from `src-tauri/Info.plist` and an entitlements file for the day the hardened runtime is on.
+In the desktop app the macOS meter is a Core Audio process tap in-process (no `swiftc`, no child,
+macOS 14.2 or later, checked from `kern.osrelease`) and macOS media runs `pgrep` and `osascript` with
+fixed scripts, cached for 2 s with one shared round.
 Details: [features/desktop-app.md](features/desktop-app.md).
 
 ## 5. Settings
@@ -400,7 +409,7 @@ cannot be captured the stream ends at once with no line.
 
 | | macOS | Windows | Other |
 |---|---|---|---|
-| Needs | macOS 14.2 or later (Darwin 23.2), Xcode command line tools (`xcode-select -p`), System Audio Recording permission (asked once) | Windows with the default playback device; nothing to install | none |
+| Needs | macOS 14.2 or later (Darwin 23.2), Xcode command line tools (`xcode-select -p`; not needed by the desktop app, which meters in-process), System Audio Recording permission (asked once) | Windows with the default playback device; nothing to install | none |
 | Capture | `audio-tap.swift`, a Core Audio process tap: stereo global tap, private aggregate device, an IOProc that reads float samples | `audio.ps1`: inline C#, WASAPI shared-mode loopback of the default render device by COM interop, float32 or int16 | `available: false`, `unsupported` |
 | Analysis | Two biquad band filters per band (cheaper than an FFT): bass 20 Hz high-pass then 4th-order 250 Hz low-pass, mid 20 Hz high-pass, 4th-order 250 Hz high-pass then 4th-order 4 kHz low-pass, treble 4th-order 4 kHz high-pass then 12 kHz low-pass, RMS every 16 ms (Windows asks for a 1 ms timer) | Same | none |
 | Reasons | `unsupported` (older macOS), `needs-swiftc` (no tools or the compile failed), `needs-permission` (the tap could not be created) | `unsupported` (loopback not possible) | `unsupported` |
@@ -548,7 +557,11 @@ On pull requests:
 - `docs`: script tests, docs-check, `version-check --base origin/<base>`.
 - `rust`: in `src-tauri`, `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
 
-`desktop.yml` builds the bundles on a `v*` tag or by hand (Windows required, macOS and Linux allowed to fail for now).
+`desktop.yml` builds the bundles on a `v*` tag or by hand (Windows and macOS required, Linux allowed to
+fail for now). The macOS job runs on Apple Silicon and verifies the bundle: a `.dmg` exists,
+`codesign --verify --deep --strict` passes and both usage descriptions are in the built `Info.plist`.
+The `rust` job also runs `cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings`
+from Linux, so the macOS code is type-checked on every change (no linking).
 - `helper`: system helper tests on macOS and Windows runners.
 
 In 0.2.0 only `checks` (without `test:coverage`) and `docs` (without script tests) exist; the `e2e`

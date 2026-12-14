@@ -38,6 +38,10 @@ constant, and held at the base with no fresh sound or with reduced motion.
 
 ## Code map
 
+- Desktop app (Rust): [audio/macos.rs](../../src-tauri/src/audio/macos.rs) (the Core Audio tap, the
+  version gate, the sample mixing), [audio/windows.rs](../../src-tauri/src/audio/windows.rs),
+  [audio/analyzer.rs](../../src-tauri/src/audio/analyzer.rs) and the lifecycle in
+  [audio/mod.rs](../../src-tauri/src/audio/mod.rs).
 - Helper: [audio/handler.ts](../../services/system-helper/src/audio/handler.ts) (routes, stream with
   backpressure), [audio/capture.ts](../../services/system-helper/src/audio/capture.ts) (the one child,
   lifetime, validation), [audio/types.ts](../../services/system-helper/src/audio/types.ts) (line
@@ -107,13 +111,24 @@ constant, and held at the base with no fresh sound or with reduced motion.
    file are owned by this user, are not links and are not group or world writable. The program uses a
    Core Audio process tap (`CATapDescription` stereo global tap) in a private aggregate device and the
    same analysis. macOS asks once for System Audio Recording permission.
+   In the desktop app on macOS the same tap runs in-process (see
+   [desktop-app.md](desktop-app.md)): no `xcode-select`, no `swiftc`, no Swift program, no child.
+   `audio/macos.rs` reads `kern.osrelease` (Darwin 23.2 or later, else `unsupported`), then on the
+   first stream creates the same private unmuted stereo global tap and private aggregate device
+   through the `objc2-core-audio` bindings, reads the tap format (32-bit float linear PCM, sample
+   rate from 8 kHz to 384 kHz, else `unsupported`) and feeds the shared Rust analyser at that rate
+   from an IO block on Core Audio's real-time thread (`try_lock`, a busy lock drops one buffer,
+   no allocation). A thread takes a frame every 16 ms and tears down the IO proc, the aggregate
+   device and the tap on every path. A refused tap, aggregate device or start is `needs-permission`.
+   `needs-swiftc` is never reported by the desktop app; the page still knows it for the Node helper.
 8. Other systems report `{"available":false,"reason":"unsupported"}` and the stream ends at once.
 
 ## Outside calls
 
-In the desktop app on Windows the capture is in-process: a thread on WASAPI shared-mode loopback
-(default playback device), the same filters and 16 ms frames, no PowerShell and no child (see
-[desktop-app.md](desktop-app.md)). The rest of this section describes the Node helper.
+In the desktop app the capture is in-process: on Windows a thread on WASAPI shared-mode loopback
+(default playback device), on macOS a thread on a Core Audio process tap, the same filters and
+16 ms frames, no PowerShell, no Swift and no child (see [desktop-app.md](desktop-app.md)). The
+rest of this section describes the Node helper.
 
 The page calls only `GET /api/audio` and `GET /api/audio/stream`, with `X-Illusion-Client: 1`,
 `credentials: 'omit'` and `cache: 'no-store'`. The helper runs `powershell.exe` (Windows) or
@@ -165,6 +180,9 @@ and Playwright with a fake audio helper for the reactions and the per-layer soun
 
 ## Known gaps and decisions
 
+- The desktop app's macOS tap (`audio/macos.rs`) is type-checked and linted from Linux and not run
+  on a Mac. If the default output changes during a stream, it keeps the old tap (the Windows meter
+  re-opens): a known gap.
 - Not run on Windows or macOS yet (the build session had Linux only). The PowerShell C# and the
   Swift are reviewed against the Core Audio APIs but not compiled; the owner must try them.
 - macOS 14.2 is the first version with process taps. If the permission is denied the tap may deliver

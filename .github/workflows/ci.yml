@@ -60,5 +60,13 @@ jobs:
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
+      # Type-checks the macOS code on Linux (no linking). The one C file in the dependency tree
+      # is compiled by clang for the target; its output is never linked.
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
+        working-directory: src-tauri
+        env:
+          CC_aarch64_apple_darwin: clang
+          AR_aarch64_apple_darwin: ar
       - run: cargo test
         working-directory: src-tauri

@@ -55,7 +55,9 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    class), never on resize or under reduced motion.
 8. The title and artist read "Title – Artist" (a margin before the dash).
 9. (The desktop app does the media session in-process on Windows, in one worker thread with no
-   PowerShell child; see [desktop-app.md](desktop-app.md).) On Windows the helper cleans the app id for the status line: the part after `!` unless it is
+   PowerShell child, and on macOS through `/usr/bin/pgrep` and `/usr/bin/osascript` with fixed
+   scripts, one shared round at most every 2 s with no long-lived process; see
+   [desktop-app.md](desktop-app.md).) On Windows the helper cleans the app id for the status line: the part after `!` unless it is
    "App", else the part before it; then a package publisher suffix (`_<13 characters>`), a
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".
@@ -91,7 +93,13 @@ tests of the helper side are in [system-helper.md](system-helper.md). Tests are 
 ## Known gaps and decisions
 
 - The bubble has not been seen playing real media: this was built on Linux, where the helper reports
-  `available: false`. Verify on macOS and Windows.
+  `available: false`. Verify on macOS and Windows. The desktop app's macOS media control
+  ([media/macos.rs](../../src-tauri/src/media/macos.rs)) is unit tested with a fake runner but has
+  not been run against Spotify or Music on a Mac.
+- On macOS the first `osascript` run for Spotify or Music triggers the Automation prompt ("Project
+  Illusion wants to control ..."). Each run is killed after 4 s, so if the prompt is not answered
+  in time it may close and appear again on the next read. This is unverified on a Mac and is the
+  first thing to check. If it happens, the fix is a longer timeout for the state script only.
 - Decision: the artist shows after the title only when it fits; this is done with a clipped
   second line, so no measuring code runs.
 - Decision: clicking the bubble while the panel is open closes the panel (the bubble is outside the
