@@ -216,10 +216,17 @@ Testing on a Mac (manual checks, not automated):
 - The macOS meter keeps the tap it made at the start of a stream. If the default output device
   changes during a stream (headphones plugged in), the meter may go quiet until the next stream;
   the Windows meter re-opens the new default after a second. Not handled yet.
-- macOS runtime behaviour (the tap, the aggregate device, `osascript` and the permission prompts,
-  the `.dmg`, fullscreen of the page in WKWebView) was written and type-checked on Linux and is
-  not verified on a Mac. The page's Fullscreen API on WKWebView and whether it also needs the
-  window set fullscreen (as `follow_page_fullscreen` does for WebView2) is unverified.
+- The macOS meter has been run on a Mac. The first build captured only silence because the IO
+  proc id was passed to Core Audio with the wrong layout (a doubled `Option`), so the audio
+  callback was never attached; 0.14.1 fixes that. The aggregate device, `osascript`, the `.dmg`
+  and fullscreen of the page in WKWebView are still mostly unverified. The page's Fullscreen API
+  on WKWebView and whether it also needs the window set fullscreen (as `follow_page_fullscreen`
+  does for WebView2) is unverified.
+- Ad-hoc builds may need System Audio Recording granted again after each update: System Settings,
+  Privacy and Security, Screen and System Audio Recording, System Audio Recording Only, or run
+  `tccutil reset AudioCapture com.atpminto.illusion` and start a stream again.
+- The app must be in Applications, not run from the download folder, or macOS may not keep or
+  show its privacy grants.
 - Windows runtime behaviour (loopback capture, media session, SmartScreen, the installer) is not
   yet verified on a real machine. WebView2 only makes the page's fullscreen element fill the
   window, so the app listens for `ContainsFullScreenElementChanged` and also sets the window
