@@ -36,8 +36,11 @@ flowchart LR
 
 The same server also exists in Rust, inside the desktop app (`src-tauri`, see
 [features/desktop-app.md](features/desktop-app.md)). It serves the built bundle and every helper
-route with the same checks, and on Windows reads the system, the media player and the system audio
-in-process (no PowerShell, no child). The desktop window loads the page from that server, so the
+route with the same checks. On Windows it reads the system, the media player and the system audio
+in-process (no PowerShell, no child). On macOS the system audio is metered in-process through a
+Core Audio process tap (no Swift, no child), and the media player is read and controlled through
+`/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts, one short shared round at most every
+2 s and no long-lived process. The desktop window loads the page from that server, so the
 page is same-origin with the API and has no other channel.
 
 ## Frame flow
@@ -104,7 +107,7 @@ sequenceDiagram
 
   P->>H: GET /api/media (every 2 s, only while visible and the bubble is on)
   H->>H: zero-trust checks (path, Host, method, query, header, Origin, Sec-Fetch-Site)
-  H->>M: read state (Windows child process or macOS osascript)
+  H->>M: read state (Windows child process or macOS osascript; the desktop app reads Windows in-process)
   H-->>P: nine fields
   P-->>B: store change, DOM update only if a value changed
   B->>H: POST /api/media/action (one at a time)

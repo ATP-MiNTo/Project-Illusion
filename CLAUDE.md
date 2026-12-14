@@ -20,7 +20,9 @@ desktop app has unit tests (`cargo test` in `src-tauri`).
   Zero trust: see Security. Also receives HomeBase's signed notices.
 - `src-tauri` - the Tauri 2 desktop app: the helper rewritten in Rust (server, guards, webhook,
   hub, system, media, audio) serving the embedded `dist/`. On Windows it reads the system, the
-  media player and the audio in-process, with no PowerShell. Zero trust: see Security.
+  media player and the audio in-process, with no PowerShell. On macOS (Apple Silicon) the audio is
+  a Core Audio tap in-process and the media goes through `osascript` with fixed scripts. Zero
+  trust: see Security.
 - `homebase.json` - the manifest HomeBase reads (start command, notifications).
 - `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
@@ -83,8 +85,10 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   nothing else. No prebuilt binary, no third-party code, no downloaded file.
 - The desktop app's Rust server keeps every rule above (same checks, same order, same limits),
   binds `127.0.0.1` only and gives the page no Tauri IPC permission (no capability file). On
-  Windows the audio capture and media session run in-process (no PowerShell, no child); nothing
-  about them is logged.
+  Windows the audio capture and media session run in-process (no PowerShell, no child). On macOS
+  the audio tap runs in-process (no Swift, no `swiftc`, no child) and the media runs
+  `/usr/bin/pgrep` and `/usr/bin/osascript` with compile-time constant scripts, by absolute path,
+  no shell, one at a time. Nothing about them is logged.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls.
 - Test hooks exist only in the e2e build.

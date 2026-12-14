@@ -4,9 +4,10 @@ Status: Partial. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TEC
 
 ## Purpose
 
-An installable Windows app (Tauri 2) for people who have no Node, pnpm or terminal. One unsigned
-`.exe` or `.msi` installs it with a Start menu entry. The Node helper is rewritten in Rust and runs
-inside the app, so nothing else has to be installed or started. The Vite and Node path
+An installable app (Tauri 2) for Windows and macOS, for people who have no Node, pnpm or terminal.
+On Windows one unsigned `.exe` or `.msi` installs it with a Start menu entry; on macOS (Apple
+Silicon, `aarch64-apple-darwin`) an ad-hoc signed `.dmg` holds `Project Illusion.app`. The Node
+helper is rewritten in Rust and runs inside the app, so nothing else has to be installed or started. The Vite and Node path
 (`pnpm dev`, `pnpm start`) is unchanged and stays the way HomeBase starts the app for now.
 
 ## Data model
@@ -22,9 +23,16 @@ The server answers exactly the routes and bodies of the Node helper (see
 
 - [src-tauri/Cargo.toml](../../src-tauri/Cargo.toml), [tauri.conf.json](../../src-tauri/tauri.conf.json):
   package `illusion-desktop`, product name "Project Illusion", identifier `com.atpminto.illusion`,
-  NSIS (current user, no admin prompt) and MSI bundles, the WebView2 bootstrapper, macOS and Linux
-  targets (configured, not yet built or tested). No capability file exists, so no window has any
-  Tauri permission.
+  NSIS (current user, no admin prompt) and MSI bundles, the WebView2 bootstrapper, and the macOS
+  bundle: `bundle.macOS` sets `minimumSystemVersion` 11.0 (the audio meter gates itself at run time
+  on macOS 14.2), `signingIdentity` `-` (ad hoc, no certificate), `hardenedRuntime` false (no
+  Developer ID yet), `entitlements` and `infoPlist`. Linux is configured, not yet tested. No
+  capability file exists, so no window has any Tauri permission.
+- [Info.plist](../../src-tauri/Info.plist) merged into the app's: `NSAppleEventsUsageDescription`
+  (control Spotify or Music and read what plays) and `NSAudioCaptureUsageDescription` (loudness and
+  tone as numbers only, never recorded); macOS shows them in its permission prompts.
+  [Entitlements.plist](../../src-tauri/Entitlements.plist): `com.apple.security.automation.apple-events`,
+  ready for when the hardened runtime is turned on with notarization.
 - Identity (set in `tauri.conf.json`): the built binary is `Project Illusion.exe` (`mainBinaryName`;
   the Cargo package and bin stay `illusion-desktop`), publisher `ATP-MiNTo` (the installer
   manufacturer and the exe's CompanyName), copyright "© 2026 ATP-MiNTo" (LegalCopyright). The WiX
@@ -43,11 +51,16 @@ The server answers exactly the routes and bodies of the Node helper (see
   stream and ISO time parsing. [text.rs](../../src-tauri/src/text.rs): `cleanText`.
 - [system/](../../src-tauri/src/system/mod.rs): the shared reading and the parsers, with
   `windows.rs` (GetSystemTimes, GlobalMemoryStatusEx, GetSystemPowerStatus), `linux.rs` and
-  `macos.rs`.
-- [media/](../../src-tauri/src/media/mod.rs): the state, `friendly_app_name` and, on Windows,
-  `windows.rs` (Windows.Media.Control on one worker thread).
+  `macos.rs`. [macos_exec.rs](../../src-tauri/src/macos_exec.rs) (macOS only): runs one fixed
+  program without a shell (4 s timeout, 256 KiB output cap), used by `pmset` and the media control.
+- [media/](../../src-tauri/src/media/mod.rs): the state, `friendly_app_name`, `windows.rs`
+  (Windows.Media.Control on one worker thread) and [macos.rs](../../src-tauri/src/media/macos.rs)
+  (`MacMedia`: Spotify and Music through `pgrep` and `osascript`; compiled on every system so its
+  parser, player choice and cache are tested everywhere, only the process runner is macOS-only).
 - [audio/](../../src-tauri/src/audio/mod.rs): the capture lifecycle, [analyzer.rs](../../src-tauri/src/audio/analyzer.rs)
-  (pure filters and maths, shared with later macOS work) and on Windows `windows.rs` (WASAPI loopback).
+  (pure filters and maths, shared by both platforms), `windows.rs` (WASAPI loopback) and
+  [macos.rs](../../src-tauri/src/audio/macos.rs) (`CoreAudioTap`: a Core Audio process tap through
+  the `objc2-core-audio` bindings; the version gate and the sample mixing compile everywhere).
 - [.github/workflows/desktop.yml](../../.github/workflows/desktop.yml): the bundle build on a tag or by
   hand. The `rust` job in [ci.yml](../../.github/workflows/ci.yml): fmt, clippy and tests.
 
@@ -67,15 +80,33 @@ The server answers exactly the routes and bodies of the Node helper (see
 5. Windows audio: one open `GET /api/audio/stream` starts one thread that listens to the default
    playback device in loopback, analyses 16 ms frames and sends four numbers; it stops within 2 s
    after the stream closes; a failure to open is remembered for 30 s as `unsupported`.
-6. Quit: closing the window ends the app; the streams end and the work stops.
+6. macOS media: no worker and no long-lived process. A read is one round, shared by every caller
+   that asks at the same time and cached for 2 s: `/usr/bin/pgrep -x Spotify` and `-x Music` (so no
+   app is launched), then one `/usr/bin/osascript -e <fixed script>` per open player, stopping at
+   the first that plays (the first playing player wins, else the first paused, else idle). At most
+   2 `pgrep` and 2 `osascript` runs per round, all on the blocking pool. A command runs one fixed
+   script chosen by (player, action) and resets the cache.
+7. macOS audio: one open `GET /api/audio/stream` starts one thread (`illusion-audio`) that creates a
+   private, unmuted stereo global tap, a private aggregate device (the default output as clock, the
+   tap in its tap list with drift compensation) and an IO block. The IO block runs on Core Audio's
+   real-time thread, mixes the channels to mono and feeds the shared analyser with `try_lock` (a busy
+   lock drops that one buffer; it never waits and never allocates). The thread takes a frame every
+   16 ms. On stop or failure it stops the device and destroys the IO proc, the aggregate device and
+   the tap, in that order. Before macOS 14.2 (Darwin 23.2) the probe says `unsupported`; a refused
+   tap, aggregate device or start says `needs-permission`; an unexpected tap format or no default
+   output device says `unsupported`.
+8. Quit: closing the window ends the app; the streams end and the work stops.
 
 ## Outside calls
 
 The running app makes no external calls. Windows uses system APIs in-process: `GetSystemTimes`,
 `GlobalMemoryStatusEx`, `GetSystemPowerStatus`, the Windows.Media.Control session manager, and
 WASAPI (Core Audio) loopback with `timeBeginPeriod(1)` while the meter runs. No PowerShell and no
-child process. macOS runs `/usr/bin/pmset -g batt` (absolute path, fixed arguments, no shell) and
-reads CPU and memory from the Mach host; Linux reads `/proc` and `/sys`. Install-time only: the NSIS
+child process. macOS runs `/usr/bin/pmset -g batt`, `/usr/bin/pgrep -x <Spotify|Music>` and
+`/usr/bin/osascript -e <fixed script>` (absolute paths, fixed arguments, no shell, one at a time, 4 s
+timeout), reads CPU and memory from the Mach host, reads `kern.osrelease` with `sysctl`, and meters
+audio in-process through Core Audio (no `swiftc`, no Swift program, no child, no file); Linux reads
+`/proc` and `/sys`. Install-time only: the NSIS
 and MSI installers use the WebView2 `downloadBootstrapper`, which may download the WebView2 runtime
 from Microsoft, and only when it is missing (Windows 10 and 11 normally have it).
 
@@ -95,6 +126,11 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
 - The capture runs only while a stream is open. Time and the clock are passed in; no sleeps in the
   hot loops; the sample loop allocates nothing.
 - The unsigned installer triggers Windows SmartScreen ("More info", then "Run anyway").
+- macOS: every script is a compile-time constant picked by (player, action), the programs are
+  absolute paths, and no request data reaches a command line, an argument or a script. The IO block
+  never allocates, locks with `try_lock` only, and nothing about the sound is stored or logged. The
+  tap, aggregate device and IO proc exist only while a stream is open and are destroyed on every
+  path (a guard struct with `Drop`).
 
 ## Tests
 
@@ -103,24 +139,61 @@ check, the action limiter, the webhook (each check in order, signature, timestam
 rate limit, bounded read), the envelope and `cleanText` parity, ISO time parsing, the hub and the
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
 source (rate, stop after 2 s, restart gaps, dispose), the analyzer maths, the parsers, frame and
-body formatting, the media body, `friendly_app_name`, the router with in-memory requests and a
+body formatting, the media body, `friendly_app_name`, the macOS `osascript` output parser, the
+player choice, the script table (every action for both players), `MacMedia` single flight, the
+2 s cache and the cache reset after a command (with a fake runner), the Darwin 23.2 version gate
+and the interleaved and planar sample mixing, the router with in-memory requests and a
 real loopback socket. `cargo clippy -- -D warnings` and `cargo fmt --check` run in CI. The
 Windows-only code (WASAPI, the media session, the system calls) is type-checked from Linux with
-`cargo check --target x86_64-pc-windows-msvc` and has no runtime test yet.
+`cargo check --target x86_64-pc-windows-msvc` and has no runtime test yet. The macOS-only code
+(the Core Audio tap, the process runner) is type-checked and linted from Linux in CI with
+`cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings` (clang compiles the one
+C file in the dependency tree; nothing is linked). The macOS job of `desktop.yml` builds the
+bundle on Apple Silicon and checks that a `.dmg` exists, `codesign --verify --deep --strict` passes
+and both usage descriptions are in the built `Info.plist`. It does not run the app.
+
+Testing on a Mac (manual checks, not automated):
+
+- Install from the `.dmg` built by the Desktop workflow and open the app past Gatekeeper.
+- The window loads the page.
+- The music bubble shows Spotify and Music tracks and the six controls work; the Automation prompt
+  is answered once.
+- The sound meter on macOS 14.2 or later asks for System Audio Recording once and reacts to music.
+- Closing the sound stream frees the tap within 2 s (the purple recording indicator in the menu
+  bar goes away).
+- Fullscreen works.
 
 ## Known gaps and decisions
 
 - The installers are unsigned. Windows SmartScreen shows "Windows protected your PC" (More info,
-  Run anyway) until a code-signing certificate is added. macOS Gatekeeper will need an Apple
-  Developer ID and notarization in stage 2.
+  Run anyway) until a code-signing certificate is added. The macOS app is signed ad hoc (`-`)
+  with no hardened runtime. On first launch macOS blocks the app: open System Settings, Privacy
+  and Security and click "Open Anyway" (on macOS 14 and earlier right-click, Open also works;
+  macOS 15 Sequoia and later no longer allow that), or run
+  `xattr -dr com.apple.quarantine "/Applications/Project Illusion.app"`.
+  Notarization needs an Apple Developer ID and the hardened runtime (the entitlements file is ready).
+- The first `osascript` run for Spotify or Music triggers the macOS Automation prompt ("Project
+  Illusion wants to control ..."). Each run is killed after 4 s, so if the prompt is not answered
+  in time it may close and appear again on the next read. This is unverified on a Mac and is the
+  first thing to check. If it happens, the fix is a longer timeout for the state script only.
+- macOS privacy grants (Automation for Spotify and Music, System Audio Recording) are tied to the
+  app's code signature. An ad-hoc signature changes with every build, so macOS may ask again after
+  each update. Developer ID signing would keep them.
+- If System Audio Recording is denied, the tap may still be created and deliver silence, so the
+  meter shows no signal instead of `needs-permission`. Check System Settings, Privacy and Security.
+- The macOS meter keeps the tap it made at the start of a stream. If the default output device
+  changes during a stream (headphones plugged in), the meter may go quiet until the next stream;
+  the Windows meter re-opens the new default after a second. Not handled yet.
+- macOS runtime behaviour (the tap, the aggregate device, `osascript` and the permission prompts,
+  the `.dmg`, fullscreen of the page in WKWebView) was written and type-checked on Linux and is
+  not verified on a Mac. The page's Fullscreen API on WKWebView and whether it also needs the
+  window set fullscreen (as `follow_page_fullscreen` does for WebView2) is unverified.
 - Windows runtime behaviour (loopback capture, media session, SmartScreen, the installer) is not
   yet verified on a real machine. WebView2 only makes the page's fullscreen element fill the
   window, so the app listens for `ContainsFullScreenElementChanged` and also sets the window
   fullscreen and back (`follow_page_fullscreen` in `lib.rs`); this is untested at run time.
-- The Linux build was started under Xvfb and answered `GET /` and the API routes with curl; macOS
-  was only type-checked for its system readings.
-- macOS and Linux build with the same server and system readings, but media and audio report
-  unavailable. macOS media and audio follow in a later stage.
+- The Linux build was started under Xvfb and answered `GET /` and the API routes with curl. Linux
+  has the same server and system readings, but media and audio report unavailable.
 - HomeBase still starts the Node app (`homebase.json` is unchanged) until the Windows build is
   installed and checked.
 - `dist/` is embedded twice (by this server and by Tauri's own asset table) because

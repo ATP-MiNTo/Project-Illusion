@@ -49,6 +49,10 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
   is shared by both children (8 KiB cap for media, 256 characters for audio).
 
 - The desktop app runs the same helper in Rust, in-process: see [desktop-app.md](desktop-app.md).
+  The macOS media control is [media/macos.rs](../../src-tauri/src/media/macos.rs) (the same scripts,
+  separator, cache and single flight as `media/macos.ts`; the process runner is
+  [macos_exec.rs](../../src-tauri/src/macos_exec.rs)) and the macOS meter is
+  [audio/macos.rs](../../src-tauri/src/audio/macos.rs), a Core Audio tap in-process with no Swift.
   Routes, bodies, status codes, the check order and the limits are the same; the Node plugin above
   stays the helper for `pnpm dev` and `pnpm start`.
 
@@ -77,7 +81,10 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
 ## Outside calls
 
 No network. In the desktop app on Windows nothing is run: system readings, media and audio use
-system APIs in-process (no PowerShell, no child). Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
+system APIs in-process (no PowerShell, no child). In the desktop app on macOS the audio meter is
+in-process too (no `swiftc`, no child); only `pmset`, `pgrep` and `osascript` run, by absolute path
+with fixed arguments and no shell, one at a time, from a blocking thread, with a 4 s timeout, and at
+most two `pgrep` and two `osascript` runs per 2 s round. Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
 `-x Music` (exit 0 means running, so no app is launched and no "where is" prompt appears), then
 `/usr/bin/osascript` with fixed scripts for the running apps (macOS asks once per app to allow
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a

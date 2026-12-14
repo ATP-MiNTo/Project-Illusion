@@ -3,47 +3,11 @@
 
 use super::parsers::{memory_percent, parse_pmset, CpuTimes};
 use super::{Power, SystemSource};
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use crate::macos_exec::run;
 
 const PMSET: &str = "/usr/bin/pmset";
-const TIMEOUT: Duration = Duration::from_secs(4);
-const MAX_OUTPUT: u64 = 256 * 1024;
 
 pub struct MacSystem;
-
-/// Runs a fixed command without a shell. `None` on any failure or after 4 s.
-fn run(file: &str, args: &[&str]) -> Option<String> {
-    let mut child = Command::new(file)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait().ok()? {
-            Some(status) if status.success() => break,
-            Some(_) => return None,
-            None if started.elapsed() > TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-    }
-    let mut out = String::new();
-    child
-        .stdout
-        .take()?
-        .take(MAX_OUTPUT)
-        .read_to_string(&mut out)
-        .ok()?;
-    Some(out)
-}
 
 // `libc` marks `mach_host_self` deprecated in favour of the `mach2` crate; one call is not
 // worth another dependency.

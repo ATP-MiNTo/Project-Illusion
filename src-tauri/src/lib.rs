@@ -4,13 +4,15 @@
 //! check works unchanged. The page gets no Tauri IPC permission at all: it talks only HTTP.
 
 mod assets;
-// Capture and media control are Windows-only for now; macOS follows. The shared maths and
-// parsers are compiled everywhere and tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Capture and media control run on Windows and macOS. The shared maths, parsers and the macOS
+// media logic are compiled everywhere and tested everywhere; Linux has neither.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod audio;
 mod guard;
 mod http;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(target_os = "macos")]
+mod macos_exec;
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod media;
 mod notify;
 mod server;

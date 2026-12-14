@@ -1,5 +1,6 @@
 //! Media player state and the six fixed commands. Ports of `media/types.ts`.
 
+mod macos;
 #[cfg(windows)]
 pub mod windows;
 
@@ -103,6 +104,7 @@ pub fn clean_seconds(value: Option<f64>) -> Option<f64> {
 /// A readable app name from a Windows app id. Takes the part after `!` (unless it is "App"),
 /// otherwise the part before it, then drops the package publisher suffix, a Chromium app hash and
 /// `.exe`. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App" becomes "music.youtube.com".
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn friendly_app_name(value: Option<&str>) -> Option<String> {
     let mut name = value?.trim().to_owned();
     if let Some(bang) = name.find('!') {
@@ -140,7 +142,7 @@ pub trait MediaBackend: Send + Sync {
 }
 
 /// This system has no media control.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub struct NoMedia;
 
 impl MediaBackend for NoMedia {
@@ -159,7 +161,11 @@ pub fn platform_backend(clock: Clock) -> Arc<dyn MediaBackend> {
     {
         Arc::new(windows::WindowsMedia::new(clock))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(macos::MacMedia::new(clock))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = clock;
         Arc::new(NoMedia)

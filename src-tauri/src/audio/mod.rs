@@ -4,6 +4,7 @@
 //! `audio/capture.ts`, `audio/types.ts` and `audio/handler.ts`.
 
 pub mod analyzer;
+mod macos;
 #[cfg(windows)]
 pub mod windows;
 
@@ -19,7 +20,8 @@ pub const RESTART_GAP_MS: u64 = 30_000;
 /// Frames closer together than this are dropped, so a misbehaving source cannot flood the page.
 pub const MIN_FRAME_GAP_MS: u64 = 12;
 
-/// Why system audio cannot be captured. The last two are for the macOS capture, which follows.
+/// Why system audio cannot be captured. `NeedsSwiftc` is only for the Node helper's macOS meter;
+/// the page still knows the word, so the variant stays.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
@@ -96,7 +98,7 @@ pub trait AudioSource: Send + Sync + 'static {
 }
 
 /// This system has no capture.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub struct NoAudio;
 
 impl AudioSource for NoAudio {
@@ -115,7 +117,11 @@ pub fn platform_source() -> Arc<dyn AudioSource> {
     {
         Arc::new(windows::WasapiLoopback)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(macos::CoreAudioTap)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Arc::new(NoAudio)
     }

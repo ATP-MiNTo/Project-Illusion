@@ -6,6 +6,30 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.13.0] - 2026-12-13
+
+### Added
+
+- macOS support in the desktop app (Apple Silicon, `aarch64-apple-darwin`; the Intel target still
+  compiles). The music bubble works with Spotify and Music: the Rust server reads and controls them
+  through `/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts, as one short round shared
+  by all requests and cached for 2 s, with no long-lived process and no app launched.
+- The sound meter on macOS 14.2 or later runs in the app itself, through a Core Audio process tap
+  and a private aggregate device: no Swift, no `swiftc`, no child process and no file. The IO block
+  never allocates and never waits; the tap is torn down on every path.
+- A macOS bundle: `Info.plist` with the Automation and System Audio Recording usage descriptions,
+  an entitlements file, a minimum system version of 11.0 and an ad-hoc signature.
+- Unit tests for the `osascript` output parser, the player choice, the script table, the media
+  single flight and cache, the Darwin 23.2 gate and the sample mixing.
+
+### Changed
+
+- The `Desktop` workflow's macOS job is now required (it was experimental) and checks the bundle:
+  a `.dmg`, `codesign --verify --deep --strict` and both usage descriptions in the built
+  `Info.plist`. The `rust` CI job also lints the macOS code from Linux with
+  `cargo clippy --target aarch64-apple-darwin`.
+- The shared command runner moved from `system/macos.rs` to `macos_exec.rs`.
+
 ## [0.12.1] - 2026-12-13
 
 ### Changed

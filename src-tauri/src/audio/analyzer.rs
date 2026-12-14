@@ -182,6 +182,7 @@ impl Analyzer {
     }
 
     /// Samples that arrive as silence still count, so a quiet frame reads as quiet.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn add_silence(&mut self, samples: u64) {
         self.count += samples;
     }

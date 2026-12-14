@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Project Illusion controls Spotify or Music playback (play, pause, next, previous, restart) and reads which track is playing, to show it in the music bubble.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Project Illusion measures the loudness and tone of the sound your Mac plays, as numbers only, so the illusion can move with the music. The sound is never recorded, saved or sent anywhere.</string>
+</dict>
+</plist>
