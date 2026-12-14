@@ -180,10 +180,11 @@ and Playwright with a fake audio helper for the reactions and the per-layer soun
 
 ## Known gaps and decisions
 
-- The desktop app's macOS tap (`audio/macos.rs`) is type-checked and linted from Linux and not run
-  on a Mac. If the default output changes during a stream, it keeps the old tap (the Windows meter
+- The desktop app's macOS tap (`audio/macos.rs`) has been run on a Mac: the capture was confirmed
+  silent because the IO proc id was passed to Core Audio with the wrong layout (a doubled
+  `Option`), so the audio callback was never attached; 0.14.1 fixes that. If the default output changes during a stream, it keeps the old tap (the Windows meter
   re-opens): a known gap.
-- Not run on Windows or macOS yet (the build session had Linux only). The PowerShell C# and the
+- Not run on Windows yet (the build session had Linux only). The PowerShell C# and the
   Swift are reviewed against the Core Audio APIs but not compiled; the owner must try them.
 - macOS 14.2 is the first version with process taps. If the permission is denied the tap may deliver
   silence instead of an error, so the status can say Listening while nothing reacts.

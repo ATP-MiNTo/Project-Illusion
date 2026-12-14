@@ -6,6 +6,13 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.14.1] - 2026-12-14
+
+### Fixed
+
+- The macOS sound meter only sent silence because the audio callback was never attached to the
+  capture; it now reacts to the sound. A compile-time check guards the layout that caused it.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

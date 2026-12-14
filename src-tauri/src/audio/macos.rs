@@ -96,6 +96,11 @@ mod sys {
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
 
+    // Core Audio writes the IO proc id through a raw pointer: it must be one pointer wide, with
+    // no extra `Option` tag around it.
+    const _: () =
+        assert!(std::mem::size_of::<AudioDeviceIOProcID>() == std::mem::size_of::<usize>());
+
     /// One analysis frame every 16 ms, about 60 a second.
     const FRAME: Duration = Duration::from_millis(16);
     /// How long `start` waits for the first open.
@@ -312,7 +317,8 @@ mod sys {
     struct Meter {
         tap: Option<AudioObjectID>,
         aggregate: Option<AudioObjectID>,
-        proc_id: Option<AudioDeviceIOProcID>,
+        /// `None` until created. The type is already an `Option` of a function pointer.
+        proc_id: AudioDeviceIOProcID,
         running: bool,
     }
 
@@ -321,11 +327,11 @@ mod sys {
             // SAFETY: each id was returned by Core Audio and is released once. A failed call
             // changes nothing we could still do, so the statuses are not used.
             unsafe {
-                if let (Some(device), Some(id)) = (self.aggregate, self.proc_id) {
+                if let (Some(device), Some(_)) = (self.aggregate, self.proc_id) {
                     if self.running {
-                        let _ = AudioDeviceStop(device, id);
+                        let _ = AudioDeviceStop(device, self.proc_id);
                     }
-                    let _ = AudioDeviceDestroyIOProcID(device, id);
+                    let _ = AudioDeviceDestroyIOProcID(device, self.proc_id);
                 }
                 if let Some(device) = self.aggregate {
                     let _ = AudioHardwareDestroyAggregateDevice(device);
@@ -426,26 +432,23 @@ mod sys {
                 }
             },
         );
-        let mut proc_id: Option<AudioDeviceIOProcID> = None;
+        let mut proc_id: AudioDeviceIOProcID = None;
         // SAFETY: the block is copied by Core Audio and kept until the IO proc is destroyed; the
         // proc id is a valid out value. No dispatch queue: the block runs on the IO thread.
         let created = unsafe {
             AudioDeviceCreateIOProcIDWithBlock(
-                NonNull::from(&mut proc_id).cast(),
+                NonNull::from(&mut proc_id),
                 aggregate,
                 None,
                 RcBlock::as_ptr(&block),
             )
         };
-        if created != NO_ERROR {
+        if created != NO_ERROR || proc_id.is_none() {
             return Err(Reason::NeedsPermission);
         }
         meter.proc_id = proc_id;
-        let Some(id) = proc_id else {
-            return Err(Reason::NeedsPermission);
-        };
-        // SAFETY: the device and proc id were just created.
-        if unsafe { AudioDeviceStart(aggregate, id) } != NO_ERROR {
+        // SAFETY: the device and proc id were just created; the proc id is `Some`.
+        if unsafe { AudioDeviceStart(aggregate, proc_id) } != NO_ERROR {
             return Err(Reason::NeedsPermission);
         }
         meter.running = true;
