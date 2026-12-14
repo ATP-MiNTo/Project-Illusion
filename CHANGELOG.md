@@ -6,6 +6,37 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- YouTube Music in Google Chrome in the music bubble of the macOS desktop app, shown as "YouTube
+  Music". The Rust backend checks `pgrep -x "Google Chrome"` (never launching Chrome), finds the
+  first tab whose address starts with `https://music.youtube.com/`, and reads and controls it with
+  constant AppleScript and JavaScript through `osascript`: play or pause from the `video` element,
+  title and artist from the media session, position and duration, and the next and previous
+  buttons. A round is now at most 3 `pgrep` and 3 `osascript` runs, still stopping at the first
+  player that plays. Chrome needs View, Developer, Allow JavaScript from Apple Events for the
+  controls and the progress; without it the bubble shows the tab title only, with no seeking.
+- `GET /api/wake` in the desktop app and the Node helper: a guarded page route (the checks of the
+  media state `GET`) that answers exactly `{"held":true|false}`. Unit tests for the route, the
+  guard, `WakeHold` and the Chrome scripts, parser and round.
+
+### Changed
+
+- The "Ultra" glitch runs one letter at a time, U, l, t, r, a, then again, instead of on the whole
+  word. Each letter has its own short burst, the word keeps one accessible name, and the cycle is
+  the letter count times a step (4 s for Ultra). It stays off under reduced motion and while greyed.
+- `NSAppleEventsUsageDescription` names Spotify, Music and YouTube Music in Google Chrome. The
+  Node helper keeps Spotify and Music only.
+
+### Fixed
+
+- Screen awake on the macOS desktop app: its WKWebView refuses `navigator.wakeLock` ("Permission was
+  denied"), so the app now holds an IOKit display-sleep power assertion while its window is visible
+  and not minimised, and the footer reads "Screen awake: on (kept by the app)". It is released on
+  minimise, hide and exit.
+
 ## [0.13.0] - 2026-12-13
 
 ### Added

@@ -6,6 +6,7 @@ import { createNotifyHandler } from './notify/handler.ts';
 import { NoticeHub } from './notify/hub.ts';
 import { isValidToken } from './notify/signature.ts';
 import { createWebhookHandler } from './notify/webhook.ts';
+import { createWakeHandler } from './wake/handler.ts';
 import { createMediaHandler } from './media/handler.ts';
 import { createMediaBackend } from './media/service.ts';
 import { SystemReader } from './reader.ts';
@@ -18,7 +19,8 @@ interface Closable {
 
 /**
  * Serves `GET /api/system`, the media endpoints (`GET /api/media`, `POST /api/media/<action>`)
- * the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`), the notice endpoints for the
+ * the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`), `GET /api/wake` (always
+ * `{"held":false}`: only the desktop app holds a power assertion), the notice endpoints for the
  * page (`GET /api/notify`, `GET /api/notify/stream`) and HomeBase's signed `POST /homebase/notify`
  * from both the dev server and the preview server.
  */
@@ -28,6 +30,7 @@ export function systemHelper(): Plugin {
   const mediaHandler = createMediaHandler(media);
   const audio = createAudioBackend();
   const audioHandler = createAudioHandler(audio);
+  const wakeHandler = createWakeHandler();
   // HomeBase sets the token for this run. It is read once, never logged and never sent anywhere.
   const rawToken = process.env.HOMEBASE_HUB_TOKEN;
   const token = isValidToken(rawToken) ? rawToken : null;
@@ -52,6 +55,7 @@ export function systemHelper(): Plugin {
       server.middlewares.use(handler);
       server.middlewares.use(mediaHandler);
       server.middlewares.use(audioHandler);
+      server.middlewares.use(wakeHandler);
       server.middlewares.use(webhook);
       server.middlewares.use(notify);
       closeWith(server.httpServer);
@@ -60,6 +64,7 @@ export function systemHelper(): Plugin {
       server.middlewares.use(handler);
       server.middlewares.use(mediaHandler);
       server.middlewares.use(audioHandler);
+      server.middlewares.use(wakeHandler);
       server.middlewares.use(webhook);
       server.middlewares.use(notify);
       closeWith(server.httpServer);

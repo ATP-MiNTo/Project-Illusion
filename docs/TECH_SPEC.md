@@ -70,7 +70,8 @@ ID. The bundle carries `NSAppleEventsUsageDescription` and `NSAudioCaptureUsageD
 from `src-tauri/Info.plist` and an entitlements file for the day the hardened runtime is on.
 In the desktop app the macOS meter is a Core Audio process tap in-process (no `swiftc`, no child,
 macOS 14.2 or later, checked from `kern.osrelease`) and macOS media runs `pgrep` and `osascript` with
-fixed scripts, cached for 2 s with one shared round.
+fixed scripts (Spotify, Music, YouTube Music in Google Chrome), cached for 2 s with one shared round,
+and the app holds a display-sleep power assertion while its window shows (`GET /api/wake`).
 Details: [features/desktop-app.md](features/desktop-app.md).
 
 ## 5. Settings
@@ -255,8 +256,8 @@ them while Low holds, and show a note when the saved speed is above 2.
   served port, takes no input and sends no CORS headers.
 - Every `/api/media` and `/api/audio` request passes these checks in this order and fails closed:
   1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
-     `toggle`, `next`, `previous`, `restart`), or `/api/audio` or `/api/audio/stream`; anything
-     else under `/api/media` or `/api/audio` is 404.
+     `toggle`, `next`, `previous`, `restart`), or `/api/audio`, `/api/audio/stream` or `/api/wake`; anything
+     else under `/api/media`, `/api/audio` or `/api/wake` is 404.
   2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
   3. Method: `GET` for the state and for both audio paths, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
      so a CORS preflight fails.
@@ -366,10 +367,10 @@ or 503 (the player refused or is not there). The checks are in section 8.
 
 | | macOS | Windows | Other |
 |---|---|---|---|
-| State | `osascript` with fixed scripts, at most one round every 2 s, shared and cached. It checks with `/usr/bin/pgrep -x` whether Spotify and Music run (never launching them), then runs `/usr/bin/osascript` with fields joined by the unit separator, and prefers the one that is playing | One persistent child of `powershell.exe` (started by absolute path under `SystemRoot`) (Windows PowerShell 5.1, the WinRT projection is needed) running `services/system-helper/scripts/media.ps1`, which uses the Windows media transport controls session manager | `available: false` |
+| State | `osascript` with fixed scripts, at most one round every 2 s, shared and cached. It checks with `/usr/bin/pgrep -x` whether Spotify, Music and Google Chrome run (never launching them; Chrome is read only for a `https://music.youtube.com/` tab, and only the desktop app does this, the Node helper reads Spotify and Music), then runs `/usr/bin/osascript` with fields joined by the unit separator, and prefers the one that is playing | One persistent child of `powershell.exe` (started by absolute path under `SystemRoot`) (Windows PowerShell 5.1, the WinRT projection is needed) running `services/system-helper/scripts/media.ps1`, which uses the Windows media transport controls session manager | `available: false` |
 | Commands | A fixed script per app and action | A fixed word written to the child's stdin: `Play`, `Pause`, `TogglePlayPause`, `Next`, `Previous`, `Restart` (seek to 0). The script runs only an exact match | none |
 | Process lifetime | None; each run ends in 4 s at most | Started on the first valid request. The script prints one JSON line when the state changed (checked every second) and after a command. Killed after 60 s without requests and when the server closes. If it exits, it restarts at most once every 30 s. Output lines over 8 KiB are ignored and every field is validated | none |
-| Permission | macOS asks once per app (Spotify, Music) to allow Automation | none | none |
+| Permission | macOS asks once per app (Spotify, Music, Google Chrome) to allow Automation | none | none |
 
 Because the script path is resolved from the module location and the child gets no input except the
 six words, the child cannot be made to run anything else. Any failure gives `available: false` or
@@ -390,6 +391,14 @@ The page asks once per interval, in every quality mode (manual modes need it for
 Max gating), never overlapping, and not while hidden. The interval is the saved `interval` setting,
 also in manual modes, where the slider is hidden. Where the browser Battery Status API exists,
 use its events too, so unplugging applies at once.
+
+### Wake
+
+`GET /api/wake` returns exactly `{ "held": boolean }` (`Cache-Control: no-store`, no CORS headers) and
+passes the same checks as the media state `GET`. In the desktop app on macOS `held` is true while the
+app holds an IOKit `PreventUserIdleDisplaySleep` assertion, which it does while its window is visible
+and not minimised; everywhere else, and in the Node helper, it is `false`. The page asks it only when
+`navigator.wakeLock` is missing or refused.
 
 ### Audio
 

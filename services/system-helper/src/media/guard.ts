@@ -5,6 +5,7 @@ import type { MediaAction } from './types.ts';
 export const MEDIA_PATH = '/api/media';
 export const AUDIO_PATH = '/api/audio';
 export const AUDIO_STREAM_PATH = '/api/audio/stream';
+export const WAKE_PATH = '/api/wake';
 export const NOTIFY_API_PATH = '/api/notify';
 export const NOTIFY_STREAM_PATH = '/api/notify/stream';
 export const CLIENT_HEADER = 'x-illusion-client';
@@ -23,6 +24,7 @@ export type Route =
   | { readonly kind: 'action'; action: MediaAction }
   | { readonly kind: 'audio' }
   | { readonly kind: 'audio-stream' }
+  | { readonly kind: 'wake' }
   | { readonly kind: 'notify' }
   | { readonly kind: 'notify-stream' };
 
@@ -51,6 +53,12 @@ export function isNotifyApiPath(url: string | undefined): boolean {
   return path === NOTIFY_API_PATH || path.startsWith(`${NOTIFY_API_PATH}/`);
 }
 
+/** True when the request is for `/api/wake`, whatever else is wrong with it. */
+export function isWakePath(url: string | undefined): boolean {
+  const path = (url ?? '').split('?')[0] ?? '';
+  return path === WAKE_PATH || path.startsWith(`${WAKE_PATH}/`);
+}
+
 function single(value: string | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
@@ -58,7 +66,7 @@ function single(value: string | string[] | undefined): string | undefined {
 /**
  * Zero-trust checks for every page request to the helper's media, audio and notice routes, in a
  * fixed order, failing closed: path, Host, method, query, client header, Origin, Sec-Fetch-Site,
- * body. The audio and notice paths are read-only GETs and get exactly the checks of the media
+ * body. The audio, wake and notice paths are read-only GETs and get exactly the checks of the media
  * state GET. (HomeBase's `POST /homebase/notify` is not a page request and has its own checks in
  * `notify/webhook-guard.ts`.)
  */
@@ -79,6 +87,8 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'audio' };
   } else if (path === AUDIO_STREAM_PATH) {
     route = { kind: 'audio-stream' };
+  } else if (path === WAKE_PATH) {
+    route = { kind: 'wake' };
   } else if (path === NOTIFY_API_PATH) {
     route = { kind: 'notify' };
   } else if (path === NOTIFY_STREAM_PATH) {

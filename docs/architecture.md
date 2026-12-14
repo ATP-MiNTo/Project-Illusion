@@ -15,7 +15,7 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
   end
   OS[macOS or Windows<br/>system readings, media player and system audio]
   HB[HomeBase<br/>local app, forwards app notices]
@@ -39,8 +39,10 @@ The same server also exists in Rust, inside the desktop app (`src-tauri`, see
 route with the same checks. On Windows it reads the system, the media player and the system audio
 in-process (no PowerShell, no child). On macOS the system audio is metered in-process through a
 Core Audio process tap (no Swift, no child), and the media player is read and controlled through
-`/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts, one short shared round at most every
-2 s and no long-lived process. The desktop window loads the page from that server, so the
+`/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts (Spotify, Music and YouTube Music in
+Google Chrome), one short shared round at most every 2 s and no long-lived process. It also holds a
+macOS power assertion while its window shows, because a WKWebView refuses the page's wake lock;
+`GET /api/wake` tells the page. The desktop window loads the page from that server, so the
 page is same-origin with the API and has no other channel.
 
 ## Frame flow
@@ -177,7 +179,7 @@ sequenceDiagram
 - The helper is zero trust: it reads the system, the media player and the system audio (as numbers
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
   the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
-  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/notify`) pass the path, Host, method,
+  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake`, `/api/notify`) pass the path, Host, method,
   query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are
   rate limited, and no CORS header is ever sent. HomeBase's `POST /homebase/notify` is the one other
   kind of request: it is not from the page, so it has its own ordered checks (path, Host, method,

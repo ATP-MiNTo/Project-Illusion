@@ -16,6 +16,9 @@ computer, so it is zero trust.
 (see [TECH_SPEC 9](../TECH_SPEC.md#9-system-helper-api)). `POST /api/media/<action>` with action
 `play`, `pause`, `toggle`, `next`, `previous` or `restart`: 204 or `{"ok":false}`.
 
+`GET /api/wake`: `{ held: boolean }`, always `false` here (the desktop app answers `true` while it
+keeps the display awake; see [desktop-app.md](desktop-app.md)).
+
 `GET /api/notify`: `{ available }` (a HomeBase token is set). `GET /api/notify/stream`: one notice per
 line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, answered 202, 200
 (seen before) or an error with `{"error":"..."}` (see [notifications.md](notifications.md)).
@@ -84,7 +87,7 @@ No network. In the desktop app on Windows nothing is run: system readings, media
 system APIs in-process (no PowerShell, no child). In the desktop app on macOS the audio meter is
 in-process too (no `swiftc`, no child); only `pmset`, `pgrep` and `osascript` run, by absolute path
 with fixed arguments and no shell, one at a time, from a blocking thread, with a 4 s timeout, and at
-most two `pgrep` and two `osascript` runs per 2 s round. Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
+most three `pgrep` and three `osascript` runs per 2 s round (Spotify, Music, Google Chrome). Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
 `-x Music` (exit 0 means running, so no app is launched and no "where is" prompt appears), then
 `/usr/bin/osascript` with fixed scripts for the running apps (macOS asks once per app to allow
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a
@@ -127,7 +130,7 @@ No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
 Two kinds of request reach the helper. Page requests (`/api/system`, `/api/media`, `/api/audio`,
-`/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
+`/api/wake`, `/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
 it does not use `checkRequest` and has its own checks, in order, failing closed, with short fixed
 JSON errors and no `Access-Control-*` header: path exactly (sub-path 404), single Host (403), POST
 only (405 with `Allow: POST`), no query (400), token set (503), no `Origin` or `Sec-Fetch-Site`
@@ -137,7 +140,7 @@ length within 2 s, timestamp within 300 s and HMAC-SHA256 signature (401), the e
 is the only route that takes a body. The token is read once from `HOMEBASE_HUB_TOKEN` and never
 logged. Details: [notifications.md](notifications.md).
 
-Audio is zero trust like media: `/api/audio` and `/api/audio/stream` get exactly the checks of a
+Audio is zero trust like media: `/api/audio`, `/api/audio/stream` and `/api/wake` get exactly the checks of a
 media state `GET`, never an `Access-Control-*` header, and a failed check starts nothing. At most one
 stream and one audio child; the child stops within 2 s after the last stream closes and when the
 server closes or the process exits; it restarts at most once every 30 s; its stdin accepts no
@@ -176,7 +179,11 @@ folder checks. Not written yet (deferred by the owner).
   shipped file.
 - Decision: the Windows state refreshes about once a second, so a command waits 450 ms before it
   answers, and the page then sees the new state.
-- Decision: macOS supports Spotify and Music only, and asks neither to start.
+- Decision: the Node helper on macOS supports Spotify and Music only, and asks neither to start.
+  YouTube Music in Google Chrome (0.14.0) is in the desktop app's Rust backend only, so the
+  development server stays as it was; the owner can port it later.
+- `GET /api/wake` exists here too, with the same guard, and always answers `{"held":false}`: only the
+  desktop app holds a power assertion. The page then uses the browser's own wake lock.
 
 - `audio.ps1` and `audio-tap.swift` are reviewed against the Windows Core Audio and macOS 14.2
   process tap APIs but were not compiled or run (Linux build session). The owner must try them

@@ -1,12 +1,14 @@
-//! macOS media control for Spotify and Music, through `/usr/bin/osascript` and `/usr/bin/pgrep`
+//! macOS media control for Spotify, Music and YouTube Music in Google Chrome, through `/usr/bin/osascript` and `/usr/bin/pgrep`
 //! with fixed arguments and no shell. The same semantics as
 //! `services/system-helper/src/media/macos.ts`.
 //!
-//! There is no long-lived process. A read is one short round of at most two `pgrep` runs and one
+//! There is no long-lived process. A read is one short round of at most three `pgrep` runs and one
 //! `osascript` run per player that is open, shared by every caller that asks at the same time and
 //! cached for 2 s. `pgrep` runs first so that no app is ever launched and no "where is" prompt
 //! appears. Every script is a compile-time constant picked by (player, action): no request data
-//! ever reaches a command line.
+//! ever reaches a command line. The Chrome scripts also carry a constant JavaScript that runs in
+//! the first `https://music.youtube.com/` tab; Chrome only allows that with View > Developer >
+//! Allow JavaScript from Apple Events, and without it the read falls back to the tab title.
 //!
 //! This file compiles on every system so that the parser, the player choice and the cache are
 //! tested everywhere; only the runner that starts the real programs is macOS-only.
@@ -27,17 +29,58 @@ const SEP: char = '\u{1f}';
 enum Player {
     Spotify,
     Music,
+    /// YouTube Music in a Google Chrome tab.
+    Chrome,
 }
 
-/// The order decides which player wins when both play, and which one is asked first.
-const PLAYERS: [Player; 2] = [Player::Spotify, Player::Music];
+/// The order decides which player wins when several play, and which one is asked first.
+const PLAYERS: [Player; 3] = [Player::Spotify, Player::Music, Player::Chrome];
+
+/// The tab Chrome's scripts look for: the first one whose address starts like this, found with one filtered query per window.
+macro_rules! chrome_find {
+    ($then:expr) => {
+        concat!(
+            "tell application \"Google Chrome\"\n",
+            "repeat with w in windows\n",
+            "set hits to (tabs of w whose URL starts with \"https://music.youtube.com/\")\n",
+            "if hits is not {} then\n",
+            "set t to item 1 of hits\n",
+            $then,
+            "end if\n",
+            "end repeat\n",
+            "end tell\n",
+        )
+    };
+}
+
+/// A command for the YouTube Music tab: one constant JavaScript, run in the first such tab. No
+/// tab, or JavaScript from Apple Events switched off, is an error and so a 503.
+macro_rules! chrome_command {
+    ($js:literal) => {
+        concat!(
+            chrome_find!(concat!("execute t javascript \"", $js, "\"\nreturn\n")),
+            "error \"no YouTube Music tab\"",
+        )
+    };
+}
 
 impl Player {
-    /// The app name: the process name `pgrep -x` matches and the name shown on the page.
+    /// The name shown on the page.
     fn app_name(self) -> &'static str {
         match self {
             Player::Spotify => "Spotify",
             Player::Music => "Music",
+            Player::Chrome => "YouTube Music",
+        }
+    }
+
+    /// The process name `pgrep -x` matches. Chrome is only asked when this process exists, so no
+    /// browser is ever launched by a read.
+    fn process_name(self) -> &'static str {
+        match self {
+            Player::Spotify => "Spotify",
+            Player::Music => "Music",
+            Player::Chrome => "Google Chrome",
         }
     }
 
@@ -63,6 +106,26 @@ impl Player {
                 "return s & sep & (name of t) & sep & (artist of t) & sep & (player position as text) & sep & (duration of t) as text\n",
                 "end tell"
             ),
+            // The status word is `playing` or `paused` (the first `video` element), `stopped`
+            // without one; with JavaScript from Apple Events off it is `titleonly`, then the
+            // tab title. The page's own title, artist and position come from the media session.
+            Player::Chrome => concat!(
+                "set sep to (character id 31)\n",
+                chrome_find!(concat!(
+                    "set ttl to title of t\n",
+                    "try\n",
+                    "return (execute t javascript \"",
+                    "(function(){var v=document.querySelector('video');if(!v)return 'stopped';",
+                    "var m=navigator.mediaSession&&navigator.mediaSession.metadata;",
+                    "return [v.paused?'paused':'playing',m?m.title:'',m?m.artist:'',",
+                    "v.currentTime,v.duration].join(String.fromCharCode(31))})()",
+                    "\")\n",
+                    "on error\n",
+                    "return \"titleonly\" & sep & ttl\n",
+                    "end try\n",
+                )),
+                "return \"stopped\""
+            ),
         }
     }
 }
@@ -83,6 +146,18 @@ fn command_script(player: Player, action: MediaAction) -> &'static str {
         (Player::Music, Next) => "tell application \"Music\" to next track",
         (Player::Music, Previous) => "tell application \"Music\" to previous track",
         (Player::Music, Restart) => "tell application \"Music\" to set player position to 0",
+        (Player::Chrome, Toggle) => chrome_command!(
+            "(function(){var v=document.querySelector('video');if(v.paused){v.play()}else{v.pause()}})()"
+        ),
+        (Player::Chrome, Play) => chrome_command!("(function(){document.querySelector('video').play()})()"),
+        (Player::Chrome, Pause) => chrome_command!("(function(){document.querySelector('video').pause()})()"),
+        (Player::Chrome, Next) => chrome_command!(
+            "(function(){document.querySelector('ytmusic-player-bar .next-button').click()})()"
+        ),
+        (Player::Chrome, Previous) => chrome_command!(
+            "(function(){document.querySelector('ytmusic-player-bar .previous-button').click()})()"
+        ),
+        (Player::Chrome, Restart) => chrome_command!("(function(){document.querySelector('video').currentTime=0})()"),
     }
 }
 
@@ -92,11 +167,32 @@ fn seconds(text: Option<&str>) -> Option<f64> {
     clean_seconds(Some(n))
 }
 
+/// The tab title without the site name Chrome adds. `None` when only the site name is left.
+fn tab_title(raw: &str) -> Option<String> {
+    let title = raw.strip_suffix(" - YouTube Music").unwrap_or(raw).trim();
+    (!title.is_empty() && title != "YouTube Music").then(|| title.to_owned())
+}
+
 /// The state script's output for one player. Only "playing" and "paused" count: anything else
-/// (stopped, an error, odd text) is not a track. The text is cleaned later by `normalised`.
+/// (stopped, an error, odd text) is not a track. Chrome may also answer `titleonly` (JavaScript
+/// from Apple Events is off): the tab title, taken as playing, with no artist, no position and
+/// no seeking. The text is cleaned later by `normalised`.
 fn parse_state(player: Player, out: &str) -> Option<MediaState> {
     let mut fields = out.strip_suffix('\n').unwrap_or(out).split(SEP);
     let status = fields.next()?;
+    if status == "titleonly" && player == Player::Chrome {
+        return Some(MediaState {
+            available: true,
+            active: true,
+            playing: true,
+            title: fields.next().and_then(tab_title),
+            artist: None,
+            app: Some(player.app_name().to_owned()),
+            position: None,
+            duration: None,
+            can_seek: false,
+        });
+    }
     if status != "playing" && status != "paused" {
         return None;
     }
@@ -169,11 +265,11 @@ impl Runner for SystemRunner {
 }
 
 /// One round: which players are open (`pgrep` exits non-zero when none matches), then the state
-/// of each open one, until a player that plays is found. At most 2 + 2 runs.
+/// of each open one, until a player that plays is found. At most 3 + 3 runs.
 fn take(runner: &dyn Runner) -> Read {
     let mut found = Vec::with_capacity(PLAYERS.len());
     for player in PLAYERS {
-        if runner.run(PGREP, &["-x", player.app_name()]).is_none() {
+        if runner.run(PGREP, &["-x", player.process_name()]).is_none() {
             continue;
         }
         let Some(state) = runner
@@ -391,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn every_action_has_a_fixed_script_for_both_players() {
+    fn every_action_has_a_fixed_script_for_each_player() {
         let verbs = [
             (MediaAction::Toggle, "playpause"),
             (MediaAction::Play, "play"),
@@ -400,7 +496,7 @@ mod tests {
             (MediaAction::Previous, "previous track"),
             (MediaAction::Restart, "set player position to 0"),
         ];
-        for player in PLAYERS {
+        for player in [Player::Spotify, Player::Music] {
             for (action, verb) in verbs {
                 assert_eq!(
                     command_script(player, action),
@@ -408,6 +504,88 @@ mod tests {
                 );
             }
         }
+        // Chrome: the same tab lookup for every action, then one JavaScript each.
+        let js = [
+            (MediaAction::Toggle, "v.paused"),
+            (MediaAction::Play, ".play()"),
+            (MediaAction::Pause, ".pause()"),
+            (MediaAction::Next, "ytmusic-player-bar .next-button"),
+            (MediaAction::Previous, "ytmusic-player-bar .previous-button"),
+            (MediaAction::Restart, "currentTime=0"),
+        ];
+        let mut seen = Vec::new();
+        for (action, needle) in js {
+            let script = command_script(Player::Chrome, action);
+            assert!(script
+                .starts_with("tell application \"Google Chrome\"\nrepeat with w in windows\n"));
+            assert!(script.contains("starts with \"https://music.youtube.com/\""));
+            assert!(script.contains(needle), "{action:?}");
+            assert!(script.contains("execute t javascript \""));
+            assert!(script.ends_with("error \"no YouTube Music tab\""));
+            assert!(!seen.contains(&script), "{action:?} repeats a script");
+            seen.push(script);
+        }
+        assert_eq!(seen.len(), 6);
+        // 18 arms in all: three players, six actions.
+        assert_eq!(PLAYERS.len() * 6, 18);
+    }
+
+    #[test]
+    fn the_chrome_state_script_looks_only_in_a_youtube_music_tab() {
+        let s = Player::Chrome.state_script();
+        assert!(s.starts_with("set sep to (character id 31)\ntell application \"Google Chrome\"\n"));
+        assert!(s.contains("starts with \"https://music.youtube.com/\""));
+        assert!(s.contains("navigator.mediaSession.metadata"));
+        assert!(s.contains("document.querySelector('video')"));
+        assert!(s.contains("on error\nreturn \"titleonly\" & sep & ttl"));
+        assert!(s.ends_with("return \"stopped\""));
+        // Constant JavaScript: it never holds a double quote or a backslash that AppleScript
+        // would read.
+        let js = s.split("execute t javascript \"").nth(1).unwrap();
+        let js = &js[..js.find("\")\n").unwrap()];
+        assert!(!js.contains('"') && !js.contains('\\'));
+    }
+
+    #[test]
+    fn a_chrome_line_is_parsed_as_youtube_music() {
+        let out = sep(&["playing", "Song", "Artist", "12.5", "215.25"]) + "\n";
+        let s = parse_state(Player::Chrome, &out).unwrap();
+        assert!(s.playing && s.can_seek);
+        assert_eq!(s.app.as_deref(), Some("YouTube Music"));
+        assert_eq!((s.position, s.duration), (Some(12.5), Some(215.25)));
+        let s = parse_state(Player::Chrome, &sep(&["paused", "", "", "0", "NaN"])).unwrap();
+        assert!(!s.playing);
+        assert_eq!(s.duration, None);
+        assert_eq!(parse_state(Player::Chrome, "stopped\n"), None);
+    }
+
+    #[test]
+    fn the_title_only_fallback_is_playing_without_seeking() {
+        let s = parse_state(
+            Player::Chrome,
+            &sep(&["titleonly", "Some Song - YouTube Music"]),
+        )
+        .unwrap();
+        assert!(s.available && s.active && s.playing && !s.can_seek);
+        assert_eq!(s.title.as_deref(), Some("Some Song"));
+        assert_eq!((s.artist, s.position, s.duration), (None, None, None));
+        assert_eq!(s.app.as_deref(), Some("YouTube Music"));
+        for bare in ["YouTube Music", " - YouTube Music", "", "  "] {
+            let s = parse_state(Player::Chrome, &sep(&["titleonly", bare])).unwrap();
+            assert_eq!(s.title, None, "{bare:?}");
+        }
+        let s = parse_state(Player::Chrome, "titleonly").unwrap();
+        assert_eq!(s.title, None);
+        // Only Chrome has the fallback.
+        assert_eq!(parse_state(Player::Music, &sep(&["titleonly", "T"])), None);
+        assert_eq!(parse_state(Player::Spotify, "titleonly"), None);
+    }
+
+    #[test]
+    fn process_names_are_exact() {
+        assert_eq!(Player::Chrome.process_name(), "Google Chrome");
+        assert_eq!(Player::Chrome.app_name(), "YouTube Music");
+        assert_eq!(PLAYERS, [Player::Spotify, Player::Music, Player::Chrome]);
     }
 
     #[test]
@@ -441,8 +619,12 @@ mod tests {
             }
             assert_eq!(file, OSASCRIPT);
             assert_eq!(args[0], "-e");
-            for (app, state) in &self.states {
-                if args[1].starts_with(&format!("tell application \"{app}\"\nset sep")) {
+            for (process, state) in &self.states {
+                let player = PLAYERS
+                    .into_iter()
+                    .find(|p| p.process_name() == *process)
+                    .unwrap();
+                if args[1] == player.state_script() {
                     return Some(state.clone());
                 }
             }
@@ -487,8 +669,10 @@ mod tests {
         let s = r.media.read().await;
         assert_eq!(s, MediaState::idle());
         let runs = r.fake.runs.lock().unwrap();
-        assert_eq!(runs.len(), 2);
+        assert_eq!(runs.len(), 3);
         assert!(runs.iter().all(|(f, _)| f == PGREP));
+        let asked: Vec<&str> = runs.iter().map(|(_, a)| a[1].as_str()).collect();
+        assert_eq!(asked, ["Spotify", "Music", "Google Chrome"]);
     }
 
     #[tokio::test]
@@ -508,6 +692,45 @@ mod tests {
         assert_eq!(s.app.as_deref(), Some("Music"));
         // pgrep x2 and osascript x2.
         assert_eq!(count(&r.fake), 4);
+    }
+
+    #[tokio::test]
+    async fn chrome_is_asked_last_and_only_when_it_is_open() {
+        let mut fake = Fake {
+            open: vec!["Spotify", "Music", "Google Chrome"],
+            command_ok: true,
+            ..Fake::default()
+        };
+        fake.states
+            .insert("Spotify", sep(&["paused", "S", "A", "1", "100000"]));
+        fake.states
+            .insert("Music", sep(&["paused", "M", "B", "2", "200"]));
+        fake.states
+            .insert("Google Chrome", sep(&["playing", "Y", "C", "3", "300"]));
+        let r = rig(fake);
+        let s = r.media.read().await;
+        assert!(s.playing);
+        assert_eq!(s.app.as_deref(), Some("YouTube Music"));
+        // The most a round does: pgrep x3 and osascript x3.
+        assert_eq!(count(&r.fake), 6);
+        assert!(r.media.command(MediaAction::Next).await);
+        let runs = r.fake.runs.lock().unwrap();
+        let last = runs.last().unwrap();
+        assert_eq!(last.1[1], command_script(Player::Chrome, MediaAction::Next));
+    }
+
+    #[tokio::test]
+    async fn a_playing_first_player_stops_the_round_before_chrome() {
+        let mut fake = Fake {
+            open: vec!["Spotify", "Google Chrome"],
+            ..Fake::default()
+        };
+        fake.states
+            .insert("Spotify", sep(&["playing", "S", "A", "1", "100000"]));
+        let r = rig(fake);
+        r.media.read().await;
+        // pgrep Spotify and osascript Spotify, then nothing.
+        assert_eq!(count(&r.fake), 2);
     }
 
     #[tokio::test]
@@ -575,7 +798,7 @@ mod tests {
             ..Fake::default()
         });
         assert!(!r.media.command(MediaAction::Play).await);
-        assert_eq!(count(&r.fake), 2);
+        assert_eq!(count(&r.fake), 3);
     }
 
     #[tokio::test]
