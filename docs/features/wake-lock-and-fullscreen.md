@@ -21,13 +21,21 @@ Runtime status only: `wake` (`pending`, `on`, `off`, `refused`, `unsupported`) w
 
 1. Request the lock when visible; request again after returning (`visibilitychange`) and after a
    release while visible.
-2. Show on or off in the footer ("Screen awake: on").
+2. Show on or off in the footer ("Screen awake: on"). When `navigator.wakeLock` is missing or the
+   request is refused (the macOS desktop app's WKWebView refuses with "Permission was denied"), and
+   the page is visible, the page asks `GET /api/wake` once (header `X-Illusion-Client: 1`,
+   `cache: 'no-store'`, `credentials: 'omit'`, 2 s timeout, no body). Only a body that is exactly
+   `{"held":true}` counts: the footer then reads "Screen awake: on (kept by the app)", because the
+   desktop app holds a macOS power assertion while its window shows. Anything else keeps the
+   refused or unavailable status. It asks again on each return to the page, never on a timer, and
+   never overlaps (the same `requesting` flag).
 3. The fullscreen icon button (four rounded corner brackets) at the right of the panel header enters
    and leaves fullscreen. Its name and icon change with the state.
 
 ## Outside calls
 
-None.
+Only the local helper: `GET /api/wake`, and only after the page's own lock is missing or refused.
+The Rust side is in [desktop-app.md](desktop-app.md); the Node helper always answers `{"held":false}`.
 
 ## Rules and invariants
 
@@ -39,8 +47,11 @@ it.
 ## Tests
 
 Planned: unit with a fake API, including both speeds at 0; manual check past the OS sleep timeout on
-both systems. Tests are not written yet (deferred by the owner).
+both systems, and on a Mac (see [desktop-app.md](desktop-app.md)). Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions
 
 The system may release the lock on low battery or power saving.
+- After restoring a minimised window, the page may ask `/api/wake` before the app has taken the
+  assertion again, so the footer can show "refused" until the next return to the page; the display
+  is still kept awake.

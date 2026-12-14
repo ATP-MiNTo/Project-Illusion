@@ -19,6 +19,7 @@ mod server;
 mod system;
 mod text;
 mod util;
+mod wake;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -84,10 +85,52 @@ fn follow_page_fullscreen(window: &tauri::WebviewWindow) {
     });
 }
 
+/// Holds the display awake while the window shows (visible and not minimised) and lets go when
+/// it is minimised or hidden. Tauri has no minimise event, so focus, resize and move events
+/// re-check the window, and one re-check a moment later catches a minimise whose animation had
+/// not finished when the event came. At most one such re-check waits at a time.
+#[cfg(target_os = "macos")]
+fn keep_display_awake(
+    window: &tauri::WebviewWindow,
+    hold: &Arc<wake::WakeHold<wake::Platform>>,
+    runtime: &tokio::runtime::Handle,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri::WindowEvent;
+
+    fn showing(window: &tauri::WebviewWindow) -> bool {
+        window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+    }
+
+    hold.sync(showing(window));
+    let pending = Arc::new(AtomicBool::new(false));
+    let target = window.clone();
+    let hold = Arc::clone(hold);
+    let runtime = runtime.clone();
+    window.on_window_event(move |event| {
+        if !matches!(
+            event,
+            WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Moved(_)
+        ) {
+            return;
+        }
+        hold.sync(showing(&target));
+        if !pending.swap(true, Ordering::SeqCst) {
+            let (target, hold, pending) = (target.clone(), Arc::clone(&hold), Arc::clone(&pending));
+            runtime.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                pending.store(false, Ordering::SeqCst);
+                hold.sync(showing(&target));
+            });
+        }
+    });
+}
+
 /// What lives as long as the app: the server's runtime, its context and its stop signal.
 struct Server {
     _runtime: tokio::runtime::Runtime,
     ctx: Arc<server::Ctx>,
+    wake: Arc<wake::WakeHold<wake::Platform>>,
     stop: watch::Sender<bool>,
 }
 
@@ -118,7 +161,9 @@ pub fn run() {
                 .build()?;
             let clock = util::system_clock();
             let token = server::token_from_env();
-            let backends = server::Backends::platform(&clock);
+            let held = wake::new_flag();
+            let wake = Arc::new(wake::WakeHold::new(Arc::clone(&held)));
+            let backends = server::Backends::platform(&clock, held);
             let (stop, stopped) = watch::channel(false);
             let ctx = {
                 let _guard = runtime.enter();
@@ -130,7 +175,14 @@ pub fn run() {
                 let listener = tokio::net::TcpListener::from_std(listener)?;
                 runtime.spawn(server::serve(listener, ctx, stopped));
             }
-            app.manage(Server { _runtime: runtime, ctx, stop });
+            #[cfg(target_os = "macos")]
+            let handle = runtime.handle().clone();
+            app.manage(Server {
+                _runtime: runtime,
+                ctx,
+                wake: Arc::clone(&wake),
+                stop,
+            });
 
             let url = format!("http://127.0.0.1:{port}/").parse()?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -144,7 +196,9 @@ pub fn run() {
                 .build()?;
             #[cfg(windows)]
             follow_page_fullscreen(&window);
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
+            keep_display_awake(&window, &wake, &handle);
+            #[cfg(not(any(windows, target_os = "macos")))]
             let _ = window;
             Ok(())
         })
@@ -156,6 +210,7 @@ pub fn run() {
             if let Some(server) = handle.try_state::<Server>() {
                 let _ = server.stop.send(true);
                 server.ctx.dispose();
+                server.wake.dispose();
             }
         }
     });

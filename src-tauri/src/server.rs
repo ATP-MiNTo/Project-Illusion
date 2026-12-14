@@ -6,8 +6,8 @@
 use crate::assets;
 use crate::audio::{AudioFrame, AudioService, AudioSink, AudioSource};
 use crate::guard::{
-    check_request, deny_text, host_ok, is_audio_path, is_media_path, is_notify_api_path, path_of,
-    ActionLimiter, GuardInput, Route, SYSTEM_PATH,
+    check_request, deny_text, host_ok, is_audio_path, is_media_path, is_notify_api_path,
+    is_wake_path, path_of, ActionLimiter, GuardInput, Route, SYSTEM_PATH,
 };
 use crate::http::{self, full, json, json_error, no_content, stream, Body, Overflow, StreamWriter};
 use crate::media::MediaBackend;
@@ -17,12 +17,14 @@ use crate::notify::stream::NotifyStreams;
 use crate::notify::webhook::{is_notify_path, Abort, Webhook};
 use crate::system::{SystemReader, SystemSource};
 use crate::util::Clock;
+use crate::wake::Held;
 use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -41,6 +43,7 @@ pub struct Ctx {
     media: Arc<dyn MediaBackend>,
     limiter: Mutex<ActionLimiter>,
     audio: Arc<AudioService>,
+    wake: Held,
     notify: Arc<NotifyStreams>,
     webhook: Webhook,
 }
@@ -50,14 +53,17 @@ pub struct Backends {
     pub system: Arc<dyn SystemSource>,
     pub media: Arc<dyn MediaBackend>,
     pub audio: Arc<dyn AudioSource>,
+    /// Whether the app holds a display-sleep assertion; flipped by the window code.
+    pub wake: Held,
 }
 
 impl Backends {
-    pub fn platform(clock: &Clock) -> Self {
+    pub fn platform(clock: &Clock, wake: Held) -> Self {
         Self {
             system: crate::system::platform_source(),
             media: crate::media::platform_backend(Arc::clone(clock)),
             audio: crate::audio::platform_source(),
+            wake,
         }
     }
 }
@@ -74,6 +80,7 @@ impl Ctx {
             media: backends.media,
             limiter: Mutex::new(ActionLimiter::default()),
             audio: AudioService::new(backends.audio, Arc::clone(&clock)),
+            wake: backends.wake,
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
             notify,
             clock,
@@ -170,6 +177,22 @@ fn audio_route(ctx: &Ctx, route: Route) -> Response<Body> {
     }
 }
 
+/// `{"held":true|false}`: whether the app keeps the display awake. Nothing else, no parameters.
+fn wake_route(ctx: &Ctx, route: Route) -> Response<Body> {
+    match route {
+        Route::Wake => json(
+            200,
+            if ctx.wake.load(Ordering::SeqCst) {
+                "{\"held\":true}"
+            } else {
+                "{\"held\":false}"
+            },
+            None,
+        ),
+        _ => json_error(404, "not found", None),
+    }
+}
+
 fn notify_route(ctx: &Ctx, route: Route) -> Response<Body> {
     match route {
         Route::Notify => json(200, ctx.notify.availability_body(), None),
@@ -228,7 +251,10 @@ where
     if path == SYSTEM_PATH {
         return Ok(system_route(&ctx, &method, &target, req.headers()).await);
     }
-    let guarded = is_media_path(&target) || is_audio_path(&target) || is_notify_api_path(&target);
+    let guarded = is_media_path(&target)
+        || is_audio_path(&target)
+        || is_wake_path(&target)
+        || is_notify_api_path(&target);
     if guarded {
         let input = GuardInput {
             method: &method,
@@ -244,6 +270,8 @@ where
             media_route(&ctx, route).await
         } else if is_audio_path(&target) {
             audio_route(&ctx, route)
+        } else if is_wake_path(&target) {
+            wake_route(&ctx, route)
         } else {
             notify_route(&ctx, route)
         });
@@ -377,6 +405,7 @@ mod tests {
             system: Arc::new(FakeSystem),
             media: media.clone(),
             audio,
+            wake: crate::wake::new_flag(),
         };
         (Ctx::new(PORT, token, backends, clock), media)
     }
@@ -533,6 +562,74 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn wake_reports_the_flag_and_is_guarded_like_media() {
+        let c = ctx();
+        let r = send(&c, page("GET", "/api/wake", &[])).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(
+            r.headers()["content-type"],
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        assert_no_cors(&r);
+        assert_eq!(text(r).await, "{\"held\":false}");
+        c.wake.store(true, Ordering::SeqCst);
+        let r = send(&c, page("GET", "/api/wake", &[])).await;
+        assert_eq!(text(r).await, "{\"held\":true}");
+
+        let missing = Request::builder()
+            .uri("/api/wake")
+            .header("host", "127.0.0.1:5173")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        let r = send(&c, missing).await;
+        assert_eq!(r.status(), 403);
+        assert_no_cors(&r);
+        let r = send(
+            &c,
+            page("POST", "/api/wake", &[("origin", "http://127.0.0.1:5173")]),
+        )
+        .await;
+        assert_eq!(r.status(), 405);
+        assert_eq!(r.headers()["allow"], "GET");
+        let r = send(&c, page("OPTIONS", "/api/wake", &[])).await;
+        assert_eq!(r.status(), 405);
+        assert_eq!(
+            send(&c, page("GET", "/api/wake?x=1", &[])).await.status(),
+            400
+        );
+        assert_eq!(
+            send(&c, page("GET", "/api/wake/x", &[])).await.status(),
+            404
+        );
+        let r = send(
+            &c,
+            page("GET", "/api/wake", &[("origin", "http://evil.test")]),
+        )
+        .await;
+        assert_eq!(r.status(), 403);
+        let r = send(
+            &c,
+            page("GET", "/api/wake", &[("sec-fetch-site", "cross-site")]),
+        )
+        .await;
+        assert_eq!(r.status(), 403);
+        let r = send(&c, page("GET", "/api/wake", &[("content-length", "3")])).await;
+        assert_eq!(r.status(), 400);
+        let r = send(
+            &c,
+            Request::builder()
+                .uri("/api/wake")
+                .header("host", "evil.test:5173")
+                .header("x-illusion-client", "1")
+                .body(Full::new(Bytes::new()))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(r.status(), 403);
     }
 
     #[tokio::test]
@@ -803,6 +900,7 @@ mod tests {
                 ok: true,
             }),
             audio: Arc::new(NoAudio),
+            wake: crate::wake::new_flag(),
         };
         let c = Ctx::new(port, None, backends, clock);
         let (stop, stopped) = watch::channel(false);

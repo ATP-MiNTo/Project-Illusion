@@ -29,7 +29,7 @@ The server answers exactly the routes and bodies of the Node helper (see
   Developer ID yet), `entitlements` and `infoPlist`. Linux is configured, not yet tested. No
   capability file exists, so no window has any Tauri permission.
 - [Info.plist](../../src-tauri/Info.plist) merged into the app's: `NSAppleEventsUsageDescription`
-  (control Spotify or Music and read what plays) and `NSAudioCaptureUsageDescription` (loudness and
+  (control Spotify, Music or YouTube Music in Google Chrome and read what plays) and `NSAudioCaptureUsageDescription` (loudness and
   tone as numbers only, never recorded); macOS shows them in its permission prompts.
   [Entitlements.plist](../../src-tauri/Entitlements.plist): `com.apple.security.automation.apple-events`,
   ready for when the hardened runtime is turned on with notarization.
@@ -55,8 +55,14 @@ The server answers exactly the routes and bodies of the Node helper (see
   program without a shell (4 s timeout, 256 KiB output cap), used by `pmset` and the media control.
 - [media/](../../src-tauri/src/media/mod.rs): the state, `friendly_app_name`, `windows.rs`
   (Windows.Media.Control on one worker thread) and [macos.rs](../../src-tauri/src/media/macos.rs)
-  (`MacMedia`: Spotify and Music through `pgrep` and `osascript`; compiled on every system so its
+  (`MacMedia`: Spotify, Music and YouTube Music in Chrome through `pgrep` and `osascript`; compiled on every system so its
   parser, player choice and cache are tested everywhere, only the process runner is macOS-only).
+- [wake.rs](../../src-tauri/src/wake.rs): keeps the display awake on macOS. `WakeHold` holds at most
+  one IOKit power assertion (`PreventUserIdleDisplaySleep`, named "Project Illusion is showing the
+  illusion", made through a hand-written `IOPMAssertionCreateWithName` and `IOPMAssertionRelease`
+  binding with `CFString`s from `objc2-core-foundation`; no new crate) and flips the shared flag that
+  `GET /api/wake` reads. The window hook is `keep_display_awake` in [lib.rs](../../src-tauri/src/lib.rs).
+  Compiled everywhere and tested with a fake source; only the IOKit calls are macOS-only.
 - [audio/](../../src-tauri/src/audio/mod.rs): the capture lifecycle, [analyzer.rs](../../src-tauri/src/audio/analyzer.rs)
   (pure filters and maths, shared by both platforms), `windows.rs` (WASAPI loopback) and
   [macos.rs](../../src-tauri/src/audio/macos.rs) (`CoreAudioTap`: a Core Audio process tap through
@@ -81,11 +87,21 @@ The server answers exactly the routes and bodies of the Node helper (see
    playback device in loopback, analyses 16 ms frames and sends four numbers; it stops within 2 s
    after the stream closes; a failure to open is remembered for 30 s as `unsupported`.
 6. macOS media: no worker and no long-lived process. A read is one round, shared by every caller
-   that asks at the same time and cached for 2 s: `/usr/bin/pgrep -x Spotify` and `-x Music` (so no
-   app is launched), then one `/usr/bin/osascript -e <fixed script>` per open player, stopping at
-   the first that plays (the first playing player wins, else the first paused, else idle). At most
-   2 `pgrep` and 2 `osascript` runs per round, all on the blocking pool. A command runs one fixed
-   script chosen by (player, action) and resets the cache.
+   that asks at the same time and cached for 2 s: `/usr/bin/pgrep -x Spotify`, `-x Music` and
+   `-x "Google Chrome"` (so no app is launched), then one `/usr/bin/osascript -e <fixed script>` per
+   open player, in that order, stopping at the first that plays (the first playing player wins, else
+   the first paused, else idle). At most 3 `pgrep` and 3 `osascript` runs per round, all on the
+   blocking pool. A command runs one fixed script chosen by (player, action) and resets the cache.
+   YouTube Music in Chrome is the first tab whose address starts with `https://music.youtube.com/`
+   (windows scanned in order, one filtered `tabs of w whose URL starts with ...` query per window
+   rather than one Apple Event per tab, so many tabs stay well inside the 4 s timeout). A constant JavaScript runs in that tab (`execute ... javascript`): the state of its
+   first `video` element, the title and artist from `navigator.mediaSession.metadata`, and the
+   position and duration. It needs Chrome's View, Developer, Allow JavaScript from Apple Events.
+   When that is off the read falls back to the tab title (without " - YouTube Music"), counted as
+   playing, with no artist, no progress and no seeking (`can_seek` false), and the commands, which
+   need the same setting, answer 503. The six commands are constant JavaScript too: the video's
+   play and pause, a click on `ytmusic-player-bar`'s `.next-button` or `.previous-button`, and
+   `currentTime = 0`. The app shows as "YouTube Music". No tab means nothing is read.
 7. macOS audio: one open `GET /api/audio/stream` starts one thread (`illusion-audio`) that creates a
    private, unmuted stereo global tap, a private aggregate device (the default output as clock, the
    tap in its tap list with drift compensation) and an IO block. The IO block runs on Core Audio's
@@ -96,13 +112,22 @@ The server answers exactly the routes and bodies of the Node helper (see
    tap, aggregate device or start says `needs-permission`; an unexpected tap format or no default
    output device says `unsupported`.
 8. Quit: closing the window ends the app; the streams end and the work stops.
+9. macOS display awake: a WKWebView refuses `navigator.wakeLock`, so the app holds the assertion
+   itself while the main window is visible and not minimised. Tauri has no minimise event, so
+   focus, resize and move events re-check `is_visible()` and `is_minimized()`, and one re-check
+   1.5 s later (at most one waiting) catches a minimise whose animation had not finished. A
+   minimised or hidden window releases it; restoring takes it again; exit releases it. The state
+   is one `Arc<AtomicBool>` read by `GET /api/wake`, a guarded page route with exactly the checks of
+   the media state `GET`, answering `{"held":true|false}` and nothing else (Windows and Linux
+   always `false`). The page asks once when its own lock is missing or refused (see
+   [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)). `GET /api/system` is unchanged.
 
 ## Outside calls
 
 The running app makes no external calls. Windows uses system APIs in-process: `GetSystemTimes`,
 `GlobalMemoryStatusEx`, `GetSystemPowerStatus`, the Windows.Media.Control session manager, and
 WASAPI (Core Audio) loopback with `timeBeginPeriod(1)` while the meter runs. No PowerShell and no
-child process. macOS runs `/usr/bin/pmset -g batt`, `/usr/bin/pgrep -x <Spotify|Music>` and
+child process. macOS runs `/usr/bin/pmset -g batt`, `/usr/bin/pgrep -x <Spotify|Music|"Google Chrome">` and
 `/usr/bin/osascript -e <fixed script>` (absolute paths, fixed arguments, no shell, one at a time, 4 s
 timeout), reads CPU and memory from the Mach host, reads `kern.osrelease` with `sysctl`, and meters
 audio in-process through Core Audio (no `swiftc`, no Swift program, no child, no file); Linux reads
@@ -140,7 +165,7 @@ rate limit, bounded read), the envelope and `cleanText` parity, ISO time parsing
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
 source (rate, stop after 2 s, restart gaps, dispose), the analyzer maths, the parsers, frame and
 body formatting, the media body, `friendly_app_name`, the macOS `osascript` output parser, the
-player choice, the script table (every action for both players), `MacMedia` single flight, the
+player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), `MacMedia` single flight, the
 2 s cache and the cache reset after a command (with a fake runner), the Darwin 23.2 version gate
 and the interleaved and planar sample mixing, the router with in-memory requests and a
 real loopback socket. `cargo clippy -- -D warnings` and `cargo fmt --check` run in CI. The
@@ -158,6 +183,13 @@ Testing on a Mac (manual checks, not automated):
 - The window loads the page.
 - The music bubble shows Spotify and Music tracks and the six controls work; the Automation prompt
   is answered once.
+- With YouTube Music open in Google Chrome: the bubble shows the title and artist as "YouTube Music"
+  and the six controls work after Chrome's View, Developer, Allow JavaScript from Apple Events is
+  switched on (progress and Restart need it too). With it off, only the tab title shows and the
+  controls fail.
+- The footer shows "Screen awake: on (kept by the app)", the display stays on past the system
+  display sleep time, and it sleeps normally while the window is minimised
+  (`pmset -g assertions` lists "Project Illusion is showing the illusion" only while it shows).
 - The sound meter on macOS 14.2 or later asks for System Audio Recording once and reacts to music.
 - Closing the sound stream frees the tap within 2 s (the purple recording indicator in the menu
   bar goes away).
@@ -172,11 +204,11 @@ Testing on a Mac (manual checks, not automated):
   macOS 15 Sequoia and later no longer allow that), or run
   `xattr -dr com.apple.quarantine "/Applications/Project Illusion.app"`.
   Notarization needs an Apple Developer ID and the hardened runtime (the entitlements file is ready).
-- The first `osascript` run for Spotify or Music triggers the macOS Automation prompt ("Project
+- The first `osascript` run for Spotify, Music or Chrome triggers the macOS Automation prompt ("Project
   Illusion wants to control ..."). Each run is killed after 4 s, so if the prompt is not answered
   in time it may close and appear again on the next read. This is unverified on a Mac and is the
   first thing to check. If it happens, the fix is a longer timeout for the state script only.
-- macOS privacy grants (Automation for Spotify and Music, System Audio Recording) are tied to the
+- macOS privacy grants (Automation for Spotify, Music and Google Chrome, System Audio Recording) are tied to the
   app's code signature. An ad-hoc signature changes with every build, so macOS may ask again after
   each update. Developer ID signing would keep them.
 - If System Audio Recording is denied, the tap may still be created and deliver silence, so the

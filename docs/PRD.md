@@ -344,7 +344,7 @@ of the free area and centre positions are centred in it. It can fade after 3 s w
 - Previous restarts the song when it is more than 3 s in; pressed again within 5 s it goes to the
   previous song; within the first 3 s it goes to the previous song at once.
 - Next skips, and starts playing if the player was paused.
-- Works with Spotify and Music on macOS and with any player that uses the Windows media controls
+- Works with Spotify and Music on macOS (the desktop app also with YouTube Music in Google Chrome) and with any player that uses the Windows media controls
   (Spotify, the Windows media player, browser tabs). Elsewhere it stays hidden.
 - It reads and controls the player through the local helper only; it never sees the audio.
 
@@ -397,8 +397,8 @@ they arrive are never shown. Run without HomeBase, the app shows "Waiting for Ho
   animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
   Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
   smooth and under 1 Hz. The Ultra glow eases over about 0.6 s, so it never flashes. The glitch on the
-  word "Ultra" is a 1 to 2 px displacement with faint colour fringes in a burst of about 0.4 s every
-  4 s, with no change of brightness, and it is off with reduced motion.
+  word "Ultra" is a 1 to 2 px displacement with faint colour fringes in a burst of about 0.4 s that runs across
+  the letters one at a time (a full pass every 4 s), with no change of brightness, and it is off with reduced motion.
 
 ## 7. Risks and Open Items
 

@@ -8,6 +8,7 @@ pub const SYSTEM_PATH: &str = "/api/system";
 pub const MEDIA_PATH: &str = "/api/media";
 pub const AUDIO_PATH: &str = "/api/audio";
 pub const AUDIO_STREAM_PATH: &str = "/api/audio/stream";
+pub const WAKE_PATH: &str = "/api/wake";
 pub const NOTIFY_API_PATH: &str = "/api/notify";
 pub const NOTIFY_STREAM_PATH: &str = "/api/notify/stream";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
@@ -54,6 +55,7 @@ pub enum Route {
     Action(MediaAction),
     Audio,
     AudioStream,
+    Wake,
     Notify,
     NotifyStream,
 }
@@ -91,6 +93,10 @@ pub fn is_audio_path(target: &str) -> bool {
     under(target, AUDIO_PATH)
 }
 
+pub fn is_wake_path(target: &str) -> bool {
+    under(target, WAKE_PATH)
+}
+
 pub fn is_notify_api_path(target: &str) -> bool {
     under(target, NOTIFY_API_PATH)
 }
@@ -126,7 +132,7 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
-/// Zero-trust checks for the media, audio and notice routes, in a fixed order: path, Host,
+/// Zero-trust checks for the media, audio, wake and notice routes, in a fixed order: path, Host,
 /// method, query, client header, Origin, Sec-Fetch-Site, body.
 pub fn check_request(req: &GuardInput<'_>) -> Verdict {
     let query_at = req.target.find('?');
@@ -144,6 +150,8 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::Audio
     } else if path == AUDIO_STREAM_PATH {
         Route::AudioStream
+    } else if path == WAKE_PATH {
+        Route::Wake
     } else if path == NOTIFY_API_PATH {
         Route::Notify
     } else if path == NOTIFY_STREAM_PATH {
@@ -312,6 +320,7 @@ mod tests {
             run("GET", "/api/audio/stream", &good()),
             Ok(Route::AudioStream)
         );
+        assert_eq!(run("GET", "/api/wake", &good()), Ok(Route::Wake));
         assert_eq!(run("GET", "/api/notify", &good()), Ok(Route::Notify));
         assert_eq!(
             run("GET", "/api/notify/stream", &good()),
@@ -333,6 +342,8 @@ mod tests {
         assert_eq!(run("GET", "/api/media/", &good()), Err(deny(404)));
         assert_eq!(run("GET", "/api/audio/other", &good()), Err(deny(404)));
         assert_eq!(run("GET", "/api/notify/other", &good()), Err(deny(404)));
+        assert_eq!(run("GET", "/api/wake/other", &good()), Err(deny(404)));
+        assert_eq!(run("GET", "/api/wakex", &good()), Err(deny(404)));
         assert_eq!(run("GET", "/api/mediax", &good()), Err(deny(404)));
     }
 
@@ -508,6 +519,8 @@ mod tests {
         assert!(is_media_path("/api/media/play"));
         assert!(!is_media_path("/api/mediax"));
         assert!(is_audio_path("/api/audio/stream"));
+        assert!(is_wake_path("/api/wake?x=1"));
+        assert!(!is_wake_path("/api/wakex"));
         assert!(is_notify_api_path("/api/notify/stream"));
         assert!(!is_notify_api_path("/homebase/notify"));
     }

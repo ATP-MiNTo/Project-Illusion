@@ -406,11 +406,21 @@ button {
   text-decoration: line-through;
 }
 
-/* Ultra: the word shifts by a pixel or two in a burst of about 0.4 s every 4 s, with faint cyan and
-   magenta fringes. It is a small displacement, never a change of brightness. */
+/* Ultra: each letter shifts by a pixel or two in a short burst, one letter at a time from the first
+   to the last, then again. A letter's burst is 10% of its cycle and the cycle is the letter count
+   (--n, set on the word) times --step, so Ultra (5 letters) bursts for 0.4 s every 4 s in turn.
+   Each letter starts --i steps late. Faint cyan and magenta fringes; a small displacement, never a
+   change of brightness. */
+.glitch-word {
+  --step: 0.8s;
+}
+
 .glitch {
   position: relative;
   display: inline-block;
+  white-space: pre;
+  --cycle: calc(var(--n, 1) * var(--step, 0.8s));
+  --offset: calc(var(--i, 0) * var(--step, 0.8s));
 }
 
 .glitch::before,
@@ -424,12 +434,12 @@ button {
 
 .glitch::before {
   color: hsl(185 90% 60%);
-  animation: glitch-a 4s steps(1, end) infinite;
+  animation: glitch-a var(--cycle) steps(1, end) var(--offset) infinite;
 }
 
 .glitch::after {
   color: hsl(320 90% 65%);
-  animation: glitch-b 4s steps(1, end) infinite;
+  animation: glitch-b var(--cycle) steps(1, end) var(--offset) infinite;
 }
 
 @keyframes glitch-a {
