@@ -4,7 +4,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzMkY0QzE4MDk0MTg1QjkKUldTNWhVRUpHRXd2MDZkK2ZkL1Z4QW1ZcVdrWU01dWtPa2V3MlRHUHdjV0o5MEkxT3c3T1prdm4K",
       "endpoints": [
         "https://github.com/ATP-MiNTo/Project-Illusion/releases/latest/download/latest.json"
       ],
