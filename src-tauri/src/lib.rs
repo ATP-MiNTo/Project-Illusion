@@ -49,6 +49,11 @@ fn parse_port(args: &[String]) -> Result<u16, String> {
     Ok(port)
 }
 
+/// `HOMEBASE` is on only when it is exactly "1".
+fn homebase_from(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
 fn fail(message: &str) -> ! {
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
@@ -127,6 +132,23 @@ fn keep_display_awake(
     });
 }
 
+/// Waits for SIGTERM or SIGINT, then exits so `RunEvent::Exit` disposes the server.
+#[cfg(unix)]
+async fn exit_on_signal(app: tauri::AppHandle) {
+    use tokio::signal::unix::{signal, SignalKind};
+    let (Ok(mut term), Ok(mut int)) = (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) else {
+        return;
+    };
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = int.recv() => {}
+    }
+    app.exit(0);
+}
+
 /// What lives as long as the app: the server's runtime, its context and its stop signal.
 struct Server {
     _runtime: tokio::runtime::Runtime,
@@ -136,6 +158,10 @@ struct Server {
 }
 
 pub fn run() {
+    // The HomeBase environment is read here, before the Tauri builder or any thread or runtime
+    // exists. The token is removed from the environment at once so child processes never get it.
+    let homebase = homebase_from(std::env::var("HOMEBASE").ok().as_deref());
+    let token = server::take_token_from_env();
     let args: Vec<String> = std::env::args().collect();
     let port = parse_port(&args).unwrap_or_else(|e| fail(&e));
 
@@ -173,7 +199,6 @@ pub fn run() {
                 .enable_all()
                 .build()?;
             let clock = util::system_clock();
-            let token = server::token_from_env();
             let held = wake::new_flag();
             let wake = Arc::new(wake::WakeHold::new(Arc::clone(&held)));
             let backends = server::Backends::platform(
@@ -184,7 +209,7 @@ pub fn run() {
             let (stop, stopped) = watch::channel(false);
             let ctx = {
                 let _guard = runtime.enter();
-                server::Ctx::new(port, token.as_deref(), backends, clock)
+                server::Ctx::new(port, token.as_deref(), homebase, backends, clock)
             };
             {
                 let ctx = Arc::clone(&ctx);
@@ -194,6 +219,9 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             let handle = runtime.handle().clone();
+            // One task waits for the stop signal HomeBase sends to the process group.
+            #[cfg(unix)]
+            runtime.spawn(exit_on_signal(app.handle().clone()));
             app.manage(Server {
                 _runtime: runtime,
                 ctx,
@@ -211,6 +239,13 @@ pub fn run() {
                     u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
                 })
                 .build()?;
+            // Closing the window quits the whole app (Windows WM_CLOSE, macOS red button).
+            let quit = app.handle().clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    quit.exit(0);
+                }
+            });
             #[cfg(windows)]
             follow_page_fullscreen(&window);
             #[cfg(target_os = "macos")]
@@ -312,6 +347,21 @@ mod tests {
             .chain(list.iter().copied())
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn homebase_is_on_only_for_exactly_one() {
+        assert!(homebase_from(Some("1")));
+        for off in [
+            None,
+            Some("0"),
+            Some("true"),
+            Some(""),
+            Some("11"),
+            Some(" 1"),
+        ] {
+            assert!(!homebase_from(off), "{off:?}");
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@ what changed, and installs it and restarts on one click. The browser build (`pnp
 Settings (saved, see [settings.md](settings.md)): `updateCheck` (boolean, default true) and
 `updateSkipped` (`''` or `x.y.z`, at most 29 characters, default `''`).
 
-Runtime state in the app store (never saved): `updateSupported`, `updateState`, `updateLatest`,
+Runtime state in the app store (never saved): `updateSupported`, `updateInstallable`, `updateState`, `updateLatest`,
 `updateEntries` and `updateMessage` (a short error of the last install try, or `''`).
 
 The state the server keeps and returns (exact shape, same for all three routes that return state):
@@ -21,6 +21,7 @@ The state the server keeps and returns (exact shape, same for all three routes t
 ```json
 {
   "supported": true,
+  "installable": true,
   "state": "idle | checking | none | available | installing | error",
   "current": "0.15.0",
   "latest": "0.16.0",
@@ -33,6 +34,12 @@ The state the server keeps and returns (exact shape, same for all three routes t
   ]
 }
 ```
+
+`installable` is false when the app was started by HomeBase (`HOMEBASE` is exactly `1`) and when
+updates are unsupported. Under HomeBase the app finds and shows an update but never installs or
+restarts from inside: `UpdateService::install` refuses (so `POST /api/update/install` answers 409),
+the page hides "Update and restart" and shows "Quit HomeBase's copy and open Project Illusion on its
+own to install this update." The environment is read once at the top of `run()` in `lib.rs`.
 
 `latest` is `null` unless the state is `available` or `installing`. `entries` is newest first, only
 entries with installed < version <= `latest`, at most 30 entries, 8 groups per entry, 40 items per
@@ -125,6 +132,7 @@ reaches GitHub, and the Node helper makes no such call.
   that is not `REPLACE_WITH_UPDATER_PUBLIC_KEY`) and the app runs on Windows or macOS. Otherwise the
   plugin is not registered (it would refuse to start without its config) and the routes report
   `supported: false`. A plain `pnpm desktop:build` and `cargo test` are in this mode.
+- HomeBase gate: with `HOMEBASE=1` no install starts, whatever the page sends.
 - The page keeps one 24 h timer and at most one 2 s poll timer; no work in the frame loop.
 - The plugin uses the operating system's TLS (`native-tls`: SChannel, Secure Transport, OpenSSL on
   Linux) and proxy settings, with no bundled TLS library. Its minimum Rust version is 1.90.
@@ -135,7 +143,8 @@ reaches GitHub, and the Node helper makes no such call.
 `cargo test` in `src-tauri`: the version parser and compare, the notes parser (range, order, wrapped
 bullets, bad input, every bound), the service (idle, available, none, error, cache for 60 s, a
 failed fetch cached, single flight, a page that leaves, the 20 s limit, install only when
-available, one in flight, failure back to `available`, unsupported), the config check and the
+available, one in flight, failure back to `available`, unsupported, the HomeBase gate: install
+refused, check still works, `installable` in the body), the config check and the
 shipped overlay, the guards of the three routes (paths, methods, Origin, query, body) and the routes
 with a fake updater. The page, the Node stub and `release-manifest.mjs` have no automated tests yet
 (TypeScript tests are deferred); `release-manifest.mjs` exports its functions so they can be tested.

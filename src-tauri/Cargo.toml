@@ -1,6 +1,6 @@
 [package]
 name = "illusion-desktop"
-version = "0.16.0"
+version = "0.17.0"
 description = "Project Illusion desktop app"
 edition = "2021"
 rust-version = "1.90"
@@ -24,7 +24,7 @@ tauri-plugin-single-instance = "2"
 # library, so no C code to build for the macOS check that runs on Linux).
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"

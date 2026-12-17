@@ -6,6 +6,28 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.17.0] - 2026-12-17
+
+### Added
+
+- HomeBase desktop mode. `homebase.json` has a `desktop` block (Windows, macOS and Linux paths of the
+  installed app), so HomeBase 0.14.0 or later starts the installed desktop app and falls back to the
+  `start` command when it is not installed.
+- The Linux build installs as `/usr/bin/project-illusion` (`tauri.linux.conf.json`).
+- `GET /api/update` has an `installable` field. The desktop app reads `HOMEBASE` and the HomeBase
+  token once, before any thread starts, and removes the token from its environment.
+- The desktop workflow checks the built bundles: the `.deb` path, an AppImage, an arm64-only macOS
+  binary and the Windows setup. The Linux build is blocking.
+- README: install steps for Windows, macOS and Linux, and a HomeBase section.
+
+### Changed
+
+- Started by HomeBase, the app shows that an update exists but never installs or restarts itself;
+  the update dialog hides "Update and restart" and says to open the app on its own.
+- Closing the window quits the app on every system, and SIGTERM or SIGINT (macOS and Linux) quits it
+  cleanly.
+- The `src-tauri` crate version is 0.17.0.
+
 ## [0.16.0] - 2026-12-15
 
 ### Changed

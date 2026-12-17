@@ -75,7 +75,13 @@ impl Backends {
 
 impl Ctx {
     /// `token` is the HomeBase token read once at start. It is validated here and never logged.
-    pub fn new(port: u16, token: Option<&str>, backends: Backends, clock: Clock) -> Arc<Self> {
+    pub fn new(
+        port: u16,
+        token: Option<&str>,
+        homebase: bool,
+        backends: Backends,
+        clock: Clock,
+    ) -> Arc<Self> {
         let token = token.filter(|t| is_valid_token(t)).map(str::to_owned);
         let hub = Arc::new(NoticeHub::new(Arc::clone(&clock)));
         let notify = Arc::new(NotifyStreams::new(Arc::clone(&hub), token.is_some()));
@@ -90,6 +96,7 @@ impl Ctx {
                 backends.update,
                 Arc::clone(&clock),
                 env!("CARGO_PKG_VERSION"),
+                homebase,
             ),
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
             notify,
@@ -340,11 +347,16 @@ pub async fn serve(listener: TcpListener, ctx: Arc<Ctx>, mut shutdown: watch::Re
     ctx.dispose();
 }
 
-/// Reads `HOMEBASE_HUB_TOKEN` once. Never logged.
-pub fn token_from_env() -> Option<String> {
-    std::env::var("HOMEBASE_HUB_TOKEN")
+/// Reads `HOMEBASE_HUB_TOKEN` once, then removes it from the process environment so no child
+/// process inherits it. Call it before any thread exists. Never logged.
+pub fn take_token_from_env() -> Option<String> {
+    let token = std::env::var("HOMEBASE_HUB_TOKEN")
         .ok()
-        .filter(|t| is_valid_token(t))
+        .filter(|t| is_valid_token(t));
+    // Only sound before any thread exists (`run()` calls this first), so none reads the
+    // environment at the same time.
+    std::env::remove_var("HOMEBASE_HUB_TOKEN");
+    token
 }
 
 #[cfg(test)]
@@ -438,7 +450,7 @@ mod tests {
             wake: crate::wake::new_flag(),
             update: Arc::new(crate::update::Unsupported),
         };
-        (Ctx::new(PORT, token, backends, clock), media)
+        (Ctx::new(PORT, token, false, backends, clock), media)
     }
 
     /// An updater with a fixed answer that counts its calls.
@@ -479,7 +491,7 @@ mod tests {
             wake: crate::wake::new_flag(),
             update: fake.clone(),
         };
-        (Ctx::new(PORT, Some(TOKEN), backends, clock), fake)
+        (Ctx::new(PORT, Some(TOKEN), false, backends, clock), fake)
     }
 
     fn newer() -> Option<crate::update::Release> {
@@ -496,7 +508,7 @@ mod tests {
         let (c, fake) = ctx_with_update(newer());
         let current = env!("CARGO_PKG_VERSION");
         let idle = format!(
-            "{{\"supported\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[]}}"
+            "{{\"supported\":true,\"installable\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[]}}"
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
         assert_eq!(r.status(), 200);
@@ -514,7 +526,7 @@ mod tests {
         assert_eq!(
             text(r).await,
             format!(
-                "{{\"supported\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}]}}"
+                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}]}}"
             )
         );
         // The cached state, and a second check inside a minute, fetch nothing more.
@@ -603,7 +615,7 @@ mod tests {
     async fn without_an_updater_config_the_routes_say_unsupported() {
         let c = ctx();
         let expected = format!(
-            "{{\"supported\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[]}}",
+            "{{\"supported\":false,\"installable\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[]}}",
             env!("CARGO_PKG_VERSION")
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
@@ -1107,7 +1119,7 @@ mod tests {
             wake: crate::wake::new_flag(),
             update: Arc::new(crate::update::Unsupported),
         };
-        let c = Ctx::new(port, None, backends, clock);
+        let c = Ctx::new(port, None, false, backends, clock);
         let (stop, stopped) = watch::channel(false);
         let task = tokio::spawn(serve(listener, c, stopped));
 

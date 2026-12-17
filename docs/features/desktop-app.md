@@ -8,7 +8,10 @@ An installable app (Tauri 2) for Windows and macOS, for people who have no Node,
 On Windows one unsigned `.exe` or `.msi` installs it with a Start menu entry; on macOS (Apple
 Silicon, `aarch64-apple-darwin`) an ad-hoc signed `.dmg` holds `Project Illusion.app`. The Node
 helper is rewritten in Rust and runs inside the app, so nothing else has to be installed or started. The Vite and Node path
-(`pnpm dev`, `pnpm start`) is unchanged and stays the way HomeBase starts the app for now.
+(`pnpm dev`, `pnpm start`) is unchanged and is what HomeBase runs when the desktop app is not
+installed. HomeBase 0.14.0 or later starts the installed app from the `desktop` block of
+[homebase.json](../../homebase.json) (see "HomeBase" below). On Linux a `.deb` and an AppImage are
+built too; the binary is `project-illusion`.
 
 ## Data model
 
@@ -30,6 +33,11 @@ JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node help
   on macOS 14.2), `signingIdentity` `-` (ad hoc, no certificate), `hardenedRuntime` false (no
   Developer ID yet), `entitlements` and `infoPlist`. Linux is configured, not yet tested. No
   capability file exists, so no window has any Tauri permission.
+- [tauri.linux.conf.json](../../src-tauri/tauri.linux.conf.json): merged on Linux only; sets
+  `mainBinaryName` to `project-illusion` so the `.deb` installs `/usr/bin/project-illusion` (no space).
+  [desktop.yml](../../.github/workflows/desktop.yml) builds all three systems (Linux is blocking) and
+  checks the `.deb` lists that path, an AppImage exists, the macOS binary is arm64 only and the NSIS
+  setup exists.
 - [Info.plist](../../src-tauri/Info.plist) merged into the app's: `NSAppleEventsUsageDescription`
   (control Spotify, Music or YouTube Music in Google Chrome and read what plays) and `NSAudioCaptureUsageDescription` (loudness and
   tone as numbers only, never recorded); macOS shows them in its permission prompts.
@@ -81,8 +89,16 @@ JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node help
 
 ## Key flows
 
+HomeBase: it runs the app with `--port N` and `HOMEBASE=1`. Closing the main window quits the whole
+app (`CloseRequested` calls `exit(0)`; Windows `WM_CLOSE` and the macOS close button too); there is
+no tray and nothing hides. On macOS and Linux one task on the server's runtime waits for SIGTERM or
+SIGINT and calls `exit(0)`, so `RunEvent::Exit` disposes the server. Under HomeBase the app never
+installs an update (see [updates.md](updates.md)).
+
 1. Start: the single instance plugin hands a second launch to the first (it focuses its window).
-   Read `HOMEBASE_HUB_TOKEN` once. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
+   Before the builder or any thread exists, `run()` reads `HOMEBASE` (on only when exactly `1`) and
+   `HOMEBASE_HUB_TOKEN` once, then removes the token from the process environment so no child
+   inherits it. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
    copy may still be exiting after an update); if that fails, show a dialog and exit.
    Start the server, then open the window on the server's URL. Only same-origin navigation is allowed.
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
@@ -173,7 +189,7 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
 
 ## Tests
 
-Rust, `cargo test` in `src-tauri` (unit and router tests): the guard order for every
+Rust, `cargo test` in `src-tauri` (unit and router tests): `--port` parsing, `HOMEBASE` parsing (only `1` is on), the guard order for every
 check, the action limiter, the webhook (each check in order, signature, timestamp window, dedupe,
 rate limit, bounded read), the envelope and `cleanText` parity, ISO time parsing, the hub and the
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
@@ -250,8 +266,10 @@ Testing on a Mac (manual checks, not automated):
   fullscreen and back (`follow_page_fullscreen` in `lib.rs`); this is untested at run time.
 - The Linux build was started under Xvfb and answered `GET /` and the API routes with curl. Linux
   has the same server and system readings, but media and audio report unavailable.
-- HomeBase still starts the Node app (`homebase.json` is unchanged) until the Windows build is
-  installed and checked.
+- HomeBase (0.14.0 or later) starts the installed app through the `desktop` block, and falls back
+  to `start` (the Node app) when it is not installed. The Linux path covers the `.deb`
+  (`/usr/bin/project-illusion`, from `tauri.linux.conf.json`) only. The app sends no notices to
+  HomeBase (no sender to `$HOMEBASE_HUB_URL/messages`), and a second launch exits 0, not 75.
 - `dist/` is embedded twice (by this server and by Tauri's own asset table) because
   `frontendDist` is required by the build; the cost is under 1 MB.
 - `createdAt` is parsed as strict ISO 8601 (what `toISOString` writes); the Node helper accepted

@@ -55,6 +55,11 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
     attrs: { tabindex: '0', role: 'region', 'aria-label': 'Release notes' },
   });
   const status = el('p', { class: 'note update-status', attrs: { role: 'status' } });
+  const homebaseNote = el('p', {
+    class: 'note update-status',
+    text: "Quit HomeBase's copy and open Project Illusion on its own to install this update.",
+  });
+  homebaseNote.hidden = true;
   const later = el('button', {
     class: 'update-btn',
     text: 'Later',
@@ -81,6 +86,7 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
     sub,
     notes,
     status,
+    homebaseNote,
     el('div', { class: 'update-actions' }, later, skip, primary),
   );
 
@@ -127,6 +133,15 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
     { immediate: true },
   );
   store.subscribe(
+    (s) => s.updateInstallable,
+    (installable) => {
+      // Started by HomeBase: the app never installs or restarts itself, so there is nothing to press.
+      primary.hidden = !installable;
+      homebaseNote.hidden = installable;
+    },
+    { immediate: true },
+  );
+  store.subscribe(
     (s) => `${s.updateState}|${s.updateMessage}`,
     () => {
       const s = store.get();
@@ -149,7 +164,7 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
       trigger = from;
       fallback = back;
       root.showModal();
-      primary.focus({ preventScroll: true });
+      (primary.hidden ? later : primary).focus({ preventScroll: true });
     },
   };
 }

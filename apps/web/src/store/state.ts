@@ -56,6 +56,8 @@ export interface AppState extends Settings {
   notifyConnected: boolean;
   /** Whether this app can update itself (the desktop app only). Everything below is hidden if not. */
   updateSupported: boolean;
+  /** Whether it may install an update. False under HomeBase: the update is only shown. */
+  updateInstallable: boolean;
   updateState: UpdateStateName;
   /** The version on offer, as `x.y.z`, and its notes (newest first). Stable between changes. */
   updateLatest: string | null;
@@ -102,6 +104,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     notifyAvailable: false,
     notifyConnected: false,
     updateSupported: false,
+    updateInstallable: false,
     updateState: 'idle',
     updateLatest: null,
     updateEntries: [],
