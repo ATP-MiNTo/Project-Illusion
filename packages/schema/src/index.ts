@@ -14,6 +14,7 @@ export {
   SOUND_SENSITIVITY_STEP,
   SPEEDS,
   SPIN_IDS,
+  UPDATE_SKIPPED_MAX,
   parseSettings,
 } from './settings.ts';
 export type {

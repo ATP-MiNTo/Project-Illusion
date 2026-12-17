@@ -1,6 +1,6 @@
 # Desktop app
 
-Status: Partial. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_SPEC.md#3-repository-layout), [4](../TECH_SPEC.md#4-running-the-app), [8](../TECH_SPEC.md#8-security). Related: [system-helper.md](system-helper.md), [sound.md](sound.md), [music-bubble.md](music-bubble.md), [notifications.md](notifications.md), [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md).
+Status: Partial. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_SPEC.md#3-repository-layout), [4](../TECH_SPEC.md#4-running-the-app), [8](../TECH_SPEC.md#8-security). Related: [updates.md](updates.md), [system-helper.md](system-helper.md), [sound.md](sound.md), [music-bubble.md](music-bubble.md), [notifications.md](notifications.md), [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md).
 
 ## Purpose
 
@@ -12,12 +12,14 @@ helper is rewritten in Rust and runs inside the app, so nothing else has to be i
 
 ## Data model
 
-No new settings. The window loads `http://127.0.0.1:<port>/`, so saved settings live in the
+Settings: `updateCheck` and `updateSkipped` (see [updates.md](updates.md)). The window loads `http://127.0.0.1:<port>/`, so saved settings live in the
 WebView2 profile of the app (`localStorage` for that origin), separate from a browser's. The port is
 5173 unless `--port N` is given; a different port is a different origin with its own settings.
 
 The server answers exactly the routes and bodies of the Node helper (see
-[system-helper.md](system-helper.md)), plus `GET /` and the files of the built bundle.
+[system-helper.md](system-helper.md)), plus `GET /` and the files of the built bundle. The update
+routes (`GET /api/update`, `POST /api/update/check`, `POST /api/update/install`) answer the state
+JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node helper.
 
 ## Code map
 
@@ -67,13 +69,21 @@ The server answers exactly the routes and bodies of the Node helper (see
   (pure filters and maths, shared by both platforms), `windows.rs` (WASAPI loopback) and
   [macos.rs](../../src-tauri/src/audio/macos.rs) (`CoreAudioTap`: a Core Audio process tap through
   the `objc2-core-audio` bindings; the version gate and the sample mixing compile everywhere).
+- [update/](../../src-tauri/src/update/mod.rs): the updater (see [updates.md](updates.md)): the
+  cached state and single-flight check, the notes parser and the `tauri-plugin-updater` backend.
+  [tauri.updater.conf.json](../../src-tauri/tauri.updater.conf.json) is a build overlay passed with
+  `--config` by release builds: `bundle.createUpdaterArtifacts` and `plugins.updater` (public key,
+  endpoint, Windows `passive` install). `tauri.conf.json` has neither, so a plain
+  `pnpm desktop:build` needs no signing key. `lib.rs` registers the plugin only when the config is
+  complete (the plugin would refuse to start without it).
 - [.github/workflows/desktop.yml](../../.github/workflows/desktop.yml): the bundle build on a tag or by
   hand. The `rust` job in [ci.yml](../../.github/workflows/ci.yml): fmt, clippy and tests.
 
 ## Key flows
 
 1. Start: the single instance plugin hands a second launch to the first (it focuses its window).
-   Read `HOMEBASE_HUB_TOKEN` once. Bind `127.0.0.1:<port>`; if that fails, show a dialog and exit.
+   Read `HOMEBASE_HUB_TOKEN` once. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
+   copy may still be exiting after an update); if that fails, show a dialog and exit.
    Start the server, then open the window on the server's URL. Only same-origin navigation is allowed.
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
    bundle is served from memory with `Content-Type`, `X-Content-Type-Options: nosniff` and
@@ -124,7 +134,10 @@ The server answers exactly the routes and bodies of the Node helper (see
 
 ## Outside calls
 
-The running app makes no external calls. Windows uses system APIs in-process: `GetSystemTimes`,
+The running app makes one kind of external call, and only the Rust backend makes it: the update
+check and, when the user installs, the download of the installer, both from this project's GitHub
+releases (see [updates.md](updates.md)). Nothing about the user is sent, and the page never reaches
+the network. Windows uses system APIs in-process: `GetSystemTimes`,
 `GlobalMemoryStatusEx`, `GetSystemPowerStatus`, the Windows.Media.Control session manager, and
 WASAPI (Core Audio) loopback with `timeBeginPeriod(1)` while the meter runs. No PowerShell and no
 child process. macOS runs `/usr/bin/pmset -g batt`, `/usr/bin/pgrep -x <Spotify|Music|"Google Chrome">` and
@@ -140,7 +153,8 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
 - Loopback only; Host must be `127.0.0.1:<port>` or `localhost:<port>`. No `Access-Control-*`
   header, ever. The window page is same-origin with the API, so the guard checks work unchanged.
 - The page has no Tauri IPC permission: no capability file, `withGlobalTauri` off. It talks only
-  HTTP.
+  HTTP. The updater plugin is used from Rust only and installs only what the app's updater key
+  signed.
 - No request data reaches a command or a system call. The only actions are the six fixed media
   commands and metering. Nothing about titles, audio values, notice titles or bodies, or the token
   is logged. There is no logging at all.
@@ -165,7 +179,7 @@ rate limit, bounded read), the envelope and `cleanText` parity, ISO time parsing
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
 source (rate, stop after 2 s, restart gaps, dispose), the analyzer maths, the parsers, frame and
 body formatting, the media body, `friendly_app_name`, the macOS `osascript` output parser, the
-player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), `MacMedia` single flight, the
+player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), the updater (see [updates.md](updates.md)), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), `MacMedia` single flight, the
 2 s cache and the cache reset after a command (with a fake runner), the Darwin 23.2 version gate
 and the interleaved and planar sample mixing, the router with in-memory requests and a
 real loopback socket. `cargo clippy -- -D warnings` and `cargo fmt --check` run in CI. The
@@ -210,7 +224,10 @@ Testing on a Mac (manual checks, not automated):
   first thing to check. If it happens, the fix is a longer timeout for the state script only.
 - macOS privacy grants (Automation for Spotify, Music and Google Chrome, System Audio Recording) are tied to the
   app's code signature. An ad-hoc signature changes with every build, so macOS may ask again after
-  each update. Developer ID signing would keep them.
+  each update, including an in-app update. Developer ID signing would keep them.
+- In-app updates need the owner's one-time key setup before the first tagged release; until then
+  the app reports updates as not supported (see [updates.md](updates.md)). The first version with
+  updates must be installed by hand.
 - If System Audio Recording is denied, the tap may still be created and deliver silence, so the
   meter shows no signal instead of `needs-permission`. Check System Settings, Privacy and Security.
 - The macOS meter keeps the tap it made at the start of a stream. If the default output device

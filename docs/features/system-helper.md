@@ -1,6 +1,6 @@
 # System helper
 
-Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [quality.md](quality.md), [music-bubble.md](music-bubble.md), [sound.md](sound.md), [notifications.md](notifications.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_SPEC.md#9-system-helper-api), [8](../TECH_SPEC.md#8-security). Related: [updates.md](updates.md), [quality.md](quality.md), [music-bubble.md](music-bubble.md), [sound.md](sound.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -18,6 +18,11 @@ computer, so it is zero trust.
 
 `GET /api/wake`: `{ held: boolean }`, always `false` here (the desktop app answers `true` while it
 keeps the display awake; see [desktop-app.md](desktop-app.md)).
+
+`GET /api/update`, `POST /api/update/check`: `{"supported":false}` here, and `POST /api/update/install`:
+409 `{"ok":false}`. Only the desktop app updates itself (see [updates.md](updates.md)); the stub
+passes the same guard as the media routes (GET for the state, POST with `Origin` for the other two)
+and makes no network call.
 
 `GET /api/notify`: `{ available }` (a HomeBase token is set). `GET /api/notify/stream`: one notice per
 line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, answered 202, 200
@@ -130,7 +135,7 @@ No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
 Two kinds of request reach the helper. Page requests (`/api/system`, `/api/media`, `/api/audio`,
-`/api/wake`, `/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
+`/api/wake`, `/api/update`, `/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
 it does not use `checkRequest` and has its own checks, in order, failing closed, with short fixed
 JSON errors and no `Access-Control-*` header: path exactly (sub-path 404), single Host (403), POST
 only (405 with `Allow: POST`), no query (400), token set (503), no `Origin` or `Sec-Fetch-Site`
@@ -182,6 +187,9 @@ folder checks. Not written yet (deferred by the owner).
 - Decision: the Node helper on macOS supports Spotify and Music only, and asks neither to start.
   YouTube Music in Google Chrome (0.14.0) is in the desktop app's Rust backend only, so the
   development server stays as it was; the owner can port it later.
+- `/api/update` exists here as a stub (`services/system-helper/src/update/handler.ts`, mounted in
+  both the dev and the preview server), so the page has one contract. The page shows no update
+  control when `supported` is false.
 - `GET /api/wake` exists here too, with the same guard, and always answers `{"held":false}`: only the
   desktop app holds a power assertion. The page then uses the browser's own wake lock.
 

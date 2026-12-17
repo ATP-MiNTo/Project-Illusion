@@ -31,6 +31,7 @@ import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
+import { createUpdateDialog } from './update-dialog.ts';
 import type { SliderHandle } from './sliders.ts';
 
 export interface PanelContext {
@@ -45,6 +46,8 @@ export interface PanelContext {
   colourSettled(layer: ColourLayer): void;
   toggleFullscreen(): void;
   setPanelOpen(open: boolean): void;
+  /** "Update and restart" in the update dialog. */
+  installUpdate(): void;
 }
 
 export interface PanelHandle {
@@ -239,6 +242,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'soundHueBackground'
     | 'notifications'
     | 'notificationReactions'
+    | 'updateCheck'
     | 'cubeSpin'
     | 'floating'
     | 'whiteDwarf'
@@ -780,6 +784,26 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       mediaStatus,
     ),
   );
+  // Updates (the desktop app only): a small pill by the version, and the switch for the checks.
+  const updateCheckRow = createSwitch('update-check', 'Check for updates', 'updateCheck');
+  updateCheckRow.root.hidden = !state.updateSupported;
+  const updatePill = el('button', {
+    class: 'update-pill',
+    text: 'Update',
+    attrs: { type: 'button', 'aria-haspopup': 'dialog' },
+  });
+  updatePill.hidden = true;
+  const updateDialog = createUpdateDialog({
+    store,
+    version: ctx.version,
+    install: () => {
+      ctx.installUpdate();
+    },
+    skip: () => {
+      const latest = store.get().updateLatest;
+      if (latest !== null) ctx.commit({ updateSkipped: latest });
+    },
+  });
   const wakeText = el('span', { class: 'footer-wake', attrs: { role: 'status' } });
   const fullscreenNote = el('p', { class: 'note', attrs: { role: 'status' } });
   fullscreenNote.hidden = true;
@@ -787,7 +811,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'footer',
     { class: 'panel-footer' },
     wakeText,
-    el('span', { class: 'footer-version', text: `v${ctx.version}` }),
+    el(
+      'span',
+      { class: 'footer-right' },
+      updatePill,
+      el('span', { class: 'footer-version', text: `v${ctx.version}` }),
+    ),
   );
 
   // Page row: the page title and the button that swaps pages. Header and bottom stay fixed.
@@ -896,7 +925,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el('hr', { class: 'separator' }),
     group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
     el('hr', { class: 'separator' }),
-    group('Menu', 'menu-heading', autoHideRow.root),
+    group('Menu', 'menu-heading', autoHideRow.root, updateCheckRow.root),
   );
   motionPage.hidden = true;
 
@@ -917,7 +946,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const burger = iconButton('Open menu', 'burger', 'burger');
   burger.setAttribute('aria-expanded', 'false');
   burger.setAttribute('aria-controls', 'panel');
-  const menu = el('div', { class: 'menu', attrs: { 'data-menu': '' } }, burger, panel);
+  // The dialog lives inside the menu, so a click in it is not a click outside the panel.
+  const menu = el(
+    'div',
+    { class: 'menu', attrs: { 'data-menu': '' } },
+    burger,
+    panel,
+    updateDialog.root,
+  );
 
   closeButton.addEventListener('click', () => {
     ctx.setPanelOpen(false);
@@ -1338,6 +1374,31 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
+  store.subscribe(
+    (s) => s.updateSupported,
+    (supported) => {
+      updateCheckRow.root.hidden = !supported;
+    },
+  );
+  // The pill shows for a newer version that was not skipped. A still newer one shows again.
+  store.subscribe(
+    (s) =>
+      `${String(s.updateSupported)}|${s.updateState}|${s.updateLatest ?? ''}|${s.updateSkipped}`,
+    () => {
+      const s = store.get();
+      const offered =
+        s.updateSupported &&
+        (s.updateState === 'available' || s.updateState === 'installing') &&
+        s.updateLatest !== null &&
+        s.updateLatest !== s.updateSkipped;
+      updatePill.hidden = !offered;
+      updatePill.setAttribute('aria-label', `Update available: version ${s.updateLatest ?? ''}`);
+    },
+    { immediate: true },
+  );
+  updatePill.addEventListener('click', () => {
+    updateDialog.open(updatePill, closeButton);
+  });
   store.subscribe(
     (s) => s.fullscreen,
     (on) => {

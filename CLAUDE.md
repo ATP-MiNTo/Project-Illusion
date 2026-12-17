@@ -10,7 +10,7 @@ Built in 0.2.0 (milestones M1 to M6). TypeScript tests are deferred and not pres
 desktop app has unit tests (`cargo test` in `src-tauri`).
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
-  `objects/`, `backgrounds/`, `input/`, `quality/`, `persistence/`, `test/`.
+  `objects/`, `backgrounds/`, `input/`, `quality/`, `update/`, `persistence/`, `test/`.
 - `packages/schema` - settings types and zod validation, and the notice types.
 - `packages/geometry` - impossible shape data, pure.
 - `packages/quality` - quality decision logic, pure.
@@ -19,7 +19,7 @@ desktop app has unit tests (`cargo test` in `src-tauri`).
   media player (six fixed commands) and meters system audio as numbers only, on macOS and Windows.
   Zero trust: see Security. Also receives HomeBase's signed notices.
 - `src-tauri` - the Tauri 2 desktop app: the helper rewritten in Rust (server, guards, webhook,
-  hub, system, media, audio) serving the embedded `dist/`. On Windows it reads the system, the
+  hub, system, media, audio, update) serving the embedded `dist/`. On Windows it reads the system, the
   media player and the audio in-process, with no PowerShell. On macOS (Apple Silicon) the audio is
   a Core Audio tap in-process and the media goes through `osascript` with fixed scripts. Zero
   trust: see Security.
@@ -61,7 +61,7 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 - The helper reads the system, the media player and the system audio. Its only actions are six
   fixed media commands (play, pause, toggle, next, previous, restart) and metering audio as numbers
   only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
-  no parameters. Page requests: every `/api/media`, `/api/audio` and `/api/notify` request is
+  no parameters. Page requests: every `/api/media`, `/api/audio`, `/api/update` and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
   send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
@@ -82,7 +82,8 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   s, output validated line by line, and its stdin accepts no commands. Windows compiles the
   shipped inline C# of `audio.ps1` in memory. macOS compiles the shipped `audio-tap.swift` locally
   on first use into `.start-cache`, in a folder named after the hash of that source, and runs
-  nothing else. No prebuilt binary, no third-party code, no downloaded file.
+  nothing else. No prebuilt binary, no third-party code, no downloaded file, except the desktop
+  app's signed update (see the external call exception below).
 - The desktop app's Rust server keeps every rule above (same checks, same order, same limits),
   binds `127.0.0.1` only and gives the page no Tauri IPC permission (no capability file). On
   Windows the audio capture and media session run in-process (no PowerShell, no child). On macOS
@@ -90,7 +91,13 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   `/usr/bin/pgrep` and `/usr/bin/osascript` with compile-time constant scripts, by absolute path,
   no shell, one at a time. Nothing about them is logged.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
-- No external network calls.
+- No external network calls, with one narrow exception: only the desktop app's Rust backend may
+  make one request type, the update check and download against the GitHub releases of
+  `ATP-MiNTo/Project-Illusion`, only when the page asks (`POST /api/update/check` or
+  `/api/update/install`) and, for a check, only while the `updateCheck` setting is on. It accepts
+  only installers signed with the app's updater key, and nothing about the user is sent. The page
+  gets no Tauri IPC and never reaches GitHub; the Node helper makes no such call. Do not log the
+  notes, the address or the key.
 - Test hooks exist only in the e2e build.
 
 ## Calls and storage

@@ -72,7 +72,11 @@ In the desktop app the macOS meter is a Core Audio process tap in-process (no `s
 macOS 14.2 or later, checked from `kern.osrelease`) and macOS media runs `pgrep` and `osascript` with
 fixed scripts (Spotify, Music, YouTube Music in Google Chrome), cached for 2 s with one shared round,
 and the app holds a display-sleep power assertion while its window shows (`GET /api/wake`).
-Details: [features/desktop-app.md](features/desktop-app.md).
+Updates (0.15.0, Windows and macOS only): release builds pass `--config src-tauri/tauri.updater.conf.json`
+(`pnpm desktop:build --config ...`), which adds `bundle.createUpdaterArtifacts` and `plugins.updater`
+(public key, the GitHub releases endpoint, Windows `passive` install) and needs the signing key in
+`TAURI_SIGNING_PRIVATE_KEY`. A plain `pnpm desktop:build` needs neither. Details:
+[features/updates.md](features/updates.md), [features/desktop-app.md](features/desktop-app.md).
 
 ## 5. Settings
 
@@ -109,6 +113,8 @@ previews live without a storage write.
 | `size` | 0.5 to 1.5 | 1 |
 | `quality` | `auto`, `ultra`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
+| `updateCheck` | boolean (desktop app only) | true |
+| `updateSkipped` | `''` or `x.y.z`, at most 29 characters | `''` |
 
 A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
 `triangle`. The level Auto picks is never saved. The panel page is runtime state and is never saved. The
@@ -256,10 +262,12 @@ them while Low holds, and show a note when the saved speed is above 2.
   served port, takes no input and sends no CORS headers.
 - Every `/api/media` and `/api/audio` request passes these checks in this order and fails closed:
   1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
-     `toggle`, `next`, `previous`, `restart`), or `/api/audio`, `/api/audio/stream` or `/api/wake`; anything
-     else under `/api/media`, `/api/audio` or `/api/wake` is 404.
+     `toggle`, `next`, `previous`, `restart`), or `/api/audio`, `/api/audio/stream`, `/api/wake`,
+     `/api/update`, `/api/update/check` or `/api/update/install`; anything else under `/api/media`,
+     `/api/audio`, `/api/wake` or `/api/update` is 404.
   2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
-  3. Method: `GET` for the state and for both audio paths, `POST` for an action; else 405 with `Allow`. `OPTIONS` is 405,
+  3. Method: `GET` for the state, both audio paths and `/api/update`, `POST` for an action and for
+     `/api/update/check` and `/api/update/install`; else 405 with `Allow`. `OPTIONS` is 405,
      so a CORS preflight fails.
   4. No query string; else 400.
   5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header
@@ -287,7 +295,8 @@ them while Low holds, and show a note when the saved speed is above 2.
   `.start-cache/audio-tap/<first 16 hex of the SHA-256 of the source>/`, a folder of mode 0700 that
   holds the copy that was compiled. The binary is run only from the folder of the current source
   hash, only when the folder and binary belong to this user, are not links and are not group or
-  world writable. No prebuilt binary, third-party code or download exists.
+  world writable. No prebuilt binary, third-party code or download exists, except the signed updater download of
+  the desktop app described below.
 - Notices: two kinds of request. The page's `GET /api/notify` and `GET /api/notify/stream` pass the
   eight checks above (read-only, like the audio paths). HomeBase's `POST /homebase/notify` is not
   from the page, so it has its own ordered checks, failing closed with a short fixed JSON error:
@@ -306,6 +315,16 @@ them while Low holds, and show a note when the saved speed is above 2.
   cleaned and cut to 120 and 240 characters, `data` is dropped, nothing is logged and the token is
   never logged or echoed. The stream is one at a time, `{}` every 25 s, with at most 20 lines
   waiting for a slow socket.
+- Updates (desktop app only): `GET /api/update`, `POST /api/update/check` and
+  `POST /api/update/install` pass the eight checks above, like the media routes. `GET` never starts a
+  fetch. The check is single-flight, at most one fetch a minute, 20 s long; the install is one at a
+  time and only from the `available` state. This is the one exception to "no external calls": only
+  the desktop app's Rust backend, through `tauri-plugin-updater`, may request one kind of thing, the
+  update manifest and installer from `https://github.com/ATP-MiNTo/Project-Illusion/releases`,
+  only when the page asks and, for a check, only while the `updateCheck` setting is on. It installs
+  only an installer whose signature verifies against the public key built into the app, sends
+  nothing about the user, and logs neither the notes, the address nor the key. The page gets no
+  Tauri IPC permission and never reaches GitHub. The Node helper makes no such call.
 - The helper never sends any `Access-Control-*` header, so no other origin can read a response.
 - No shell: `execFile` (macOS) or `spawn` with `shell: false` (Windows), fixed arguments and a
   timeout. The only text written to the Windows child is one of six fixed words, and the macOS
@@ -399,6 +418,32 @@ passes the same checks as the media state `GET`. In the desktop app on macOS `he
 app holds an IOKit `PreventUserIdleDisplaySleep` assertion, which it does while its window is visible
 and not minimised; everywhere else, and in the Node helper, it is `false`. The page asks it only when
 `navigator.wakeLock` is missing or refused.
+
+### Update
+
+Desktop app only. All three routes pass the checks of section 8 and send `Cache-Control: no-store`
+and no CORS headers.
+
+- `GET /api/update`: the cached state, never starts a fetch.
+- `POST /api/update/check`: runs or joins the check (one shared fetch; a fetch finished under 60 s
+  ago is not repeated) and returns the state.
+- `POST /api/update/install`: 202 `{"ok":true}` when the state was `available` and the install has
+  started in the background, else 409 `{"ok":false}`. After the install the app restarts.
+
+State (exact shape; `latest` is `null` unless `available` or `installing`; `entries` newest first,
+only entries newer than the installed version up to `latest`):
+
+```json
+{ "supported": true, "state": "idle|checking|none|available|installing|error", "current": "0.15.0",
+  "latest": "0.16.0", "entries": [{ "version": "0.16.0", "date": "2027-01-02",
+  "groups": [{ "title": "Added", "items": ["..."] }] }] }
+```
+
+Not supported (no updater config or the placeholder key, or the Node helper): `supported` is false,
+`state` is `idle`, `latest` is `null`, `entries` is `[]` (the Node helper sends `{"supported":false}`
+only). The release source is `latest.json` on GitHub Releases: `version`, `notes` (the newest 30
+CHANGELOG entries as markdown), `pub_date` and `platforms` (`darwin-aarch64`, `windows-x86_64`) with a
+`signature` and a `url`. See [features/updates.md](features/updates.md).
 
 ### Audio
 
@@ -573,6 +618,12 @@ The `rust` job also runs `cargo clippy --target aarch64-apple-darwin --all-targe
 from Linux, so the macOS code is type-checked on every change (no linking).
 - `helper`: system helper tests on macOS and Windows runners.
 
+On a `v*` tag `desktop.yml` builds Windows and macOS with `--config src-tauri/tauri.updater.conf.json`
+and the signing key from the repository secrets (it fails at once if the key is still the
+placeholder or the secret is missing), then a `release` job writes `latest.json` with
+`scripts/release-manifest.mjs` and creates the GitHub release with the installers, the updater
+archives, the signatures and `latest.json`. A manual run stays unsigned and makes no release.
+
 In 0.2.0 only `checks` (without `test:coverage`) and `docs` (without script tests) exist; the `e2e`
 and `helper` jobs wait for the tests.
 
@@ -580,7 +631,8 @@ and `helper` jobs wait for the tests.
 
 `VERSION` is the only source. `CHANGELOG.md` has a `## [X.Y.Z] - YYYY-MM-DD` entry per merged
 change and no "Unreleased" section. `check-version.mjs` verifies the format, that the top entry
-equals `VERSION`, and with `--base` that the version moved forward. Vite reads `VERSION` at build
+equals `VERSION`, that `src-tauri/Cargo.toml` and the `illusion-desktop` entry in
+`src-tauri/Cargo.lock` both equal `VERSION` (the updater compares against the crate version), and with `--base` that the version moved forward. Vite reads `VERSION` at build
 time for the menu footer.
 
 ## 14. Conventions

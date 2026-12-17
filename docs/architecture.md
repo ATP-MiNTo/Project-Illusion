@@ -15,7 +15,7 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake<br/>GET /api/update, POST /api/update/check and /install, desktop app only<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
   end
   OS[macOS or Windows<br/>system readings, media player and system audio]
   HB[HomeBase<br/>local app, forwards app notices]
@@ -43,7 +43,9 @@ Core Audio process tap (no Swift, no child), and the media player is read and co
 Google Chrome), one short shared round at most every 2 s and no long-lived process. It also holds a
 macOS power assertion while its window shows, because a WKWebView refuses the page's wake lock;
 `GET /api/wake` tells the page. The desktop window loads the page from that server, so the
-page is same-origin with the API and has no other channel.
+page is same-origin with the API and has no other channel. The one exception is the update check:
+only the desktop app's Rust backend may ask GitHub for the next release, and only when the page
+asks (`POST /api/update/check`), see [features/updates.md](features/updates.md).
 
 ## Frame flow
 
@@ -174,12 +176,14 @@ sequenceDiagram
 
 ### Security
 
-- Loopback only. No external calls. See TECH_SPEC section 8. The desktop app's server keeps every
+- Loopback only. No external calls, with one exception: the desktop app's Rust backend may fetch
+  the update manifest and installer from this project's GitHub releases, only when the page asks and
+  `updateCheck` is on, and installs only what the app's updater key signed. See TECH_SPEC section 8. The desktop app's server keeps every
   rule below, and its page gets no Tauri IPC permission.
 - The helper is zero trust: it reads the system, the media player and the system audio (as numbers
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
   the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
-  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake`, `/api/notify`) pass the path, Host, method,
+  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake`, `/api/update`, `/api/notify`) pass the path, Host, method,
   query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are
   rate limited, and no CORS header is ever sent. HomeBase's `POST /homebase/notify` is the one other
   kind of request: it is not from the page, so it has its own ordered checks (path, Host, method,
@@ -216,5 +220,6 @@ for acceptance checks. None are written yet (deferred by the owner, see
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Wake lock and fullscreen | [features/wake-lock-and-fullscreen.md](features/wake-lock-and-fullscreen.md) | Built |
 | Versioning | [features/versioning.md](features/versioning.md) | Built |
+| Updates | [features/updates.md](features/updates.md) | Built |
 | Desktop app | [features/desktop-app.md](features/desktop-app.md) | Partial |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |

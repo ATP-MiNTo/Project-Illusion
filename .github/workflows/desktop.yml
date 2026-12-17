@@ -6,6 +6,10 @@ on:
     tags:
       - 'v*'
 
+# Least privilege by default. Only the `release` job may write, to create the GitHub release.
+permissions:
+  contents: read
+
 jobs:
   bundle:
     name: ${{ matrix.name }}
@@ -41,7 +45,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config
       - run: pnpm install --frozen-lockfile
-      - run: pnpm desktop:build
+      # A `v*` tag builds the signed updater artifacts for Windows and macOS. Linux is
+      # experimental, is not part of updates and is always built the plain way, like a manual run.
+      - name: Check the updater key
+        if: startsWith(github.ref, 'refs/tags/v') && runner.os != 'Linux'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if grep -q 'REPLACE_WITH_UPDATER_PUBLIC_KEY' src-tauri/tauri.updater.conf.json; then
+            echo "::error::src-tauri/tauri.updater.conf.json still has the placeholder public key. Run 'pnpm tauri signer generate', paste the public key into it and commit it before tagging."
+            exit 1
+          fi
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing. Add the private key from 'pnpm tauri signer generate' (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD if it has a password) before tagging."
+            exit 1
+          fi
+      - name: Build (signed updater artifacts)
+        if: startsWith(github.ref, 'refs/tags/v') && runner.os != 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm desktop:build --config src-tauri/tauri.updater.conf.json
+      - name: Build
+        if: ${{ !(startsWith(github.ref, 'refs/tags/v') && runner.os != 'Linux') }}
+        run: pnpm desktop:build
       # macos-latest is Apple Silicon, so this builds aarch64-apple-darwin. The bundle is signed
       # ad hoc, which needs no certificate; Gatekeeper still shows "unidentified developer".
       - name: Verify the macOS bundle
@@ -60,3 +89,36 @@ jobs:
           name: project-illusion-${{ matrix.name }}
           path: src-tauri/target/release/bundle
           if-no-files-found: error
+
+  # Only on a tag: the manifest the app's updater reads, and the GitHub release it points to. The
+  # tag must equal VERSION. Linux is not part of it.
+  release:
+    name: Release
+    needs: bundle
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-illusion-Windows
+          path: artifacts/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-illusion-macOS
+          path: artifacts/macos
+      - name: Write latest.json and stage the files
+        run: >
+          node scripts/release-manifest.mjs --tag "$GITHUB_REF_NAME" --windows artifacts/windows
+          --macos artifacts/macos --out release --notes release-notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" release/*
+          --title "Project Illusion $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

@@ -9,6 +9,9 @@ pub const MEDIA_PATH: &str = "/api/media";
 pub const AUDIO_PATH: &str = "/api/audio";
 pub const AUDIO_STREAM_PATH: &str = "/api/audio/stream";
 pub const WAKE_PATH: &str = "/api/wake";
+pub const UPDATE_PATH: &str = "/api/update";
+pub const UPDATE_CHECK_PATH: &str = "/api/update/check";
+pub const UPDATE_INSTALL_PATH: &str = "/api/update/install";
 pub const NOTIFY_API_PATH: &str = "/api/notify";
 pub const NOTIFY_STREAM_PATH: &str = "/api/notify/stream";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
@@ -56,6 +59,12 @@ pub enum Route {
     Audio,
     AudioStream,
     Wake,
+    /// `GET /api/update`: the cached update state.
+    Update,
+    /// `POST /api/update/check`.
+    UpdateCheck,
+    /// `POST /api/update/install`.
+    UpdateInstall,
     Notify,
     NotifyStream,
 }
@@ -97,6 +106,10 @@ pub fn is_wake_path(target: &str) -> bool {
     under(target, WAKE_PATH)
 }
 
+pub fn is_update_path(target: &str) -> bool {
+    under(target, UPDATE_PATH)
+}
+
 pub fn is_notify_api_path(target: &str) -> bool {
     under(target, NOTIFY_API_PATH)
 }
@@ -132,7 +145,7 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
-/// Zero-trust checks for the media, audio, wake and notice routes, in a fixed order: path, Host,
+/// Zero-trust checks for the media, audio, wake, update and notice routes, in a fixed order: path, Host,
 /// method, query, client header, Origin, Sec-Fetch-Site, body.
 pub fn check_request(req: &GuardInput<'_>) -> Verdict {
     let query_at = req.target.find('?');
@@ -152,6 +165,12 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::AudioStream
     } else if path == WAKE_PATH {
         Route::Wake
+    } else if path == UPDATE_PATH {
+        Route::Update
+    } else if path == UPDATE_CHECK_PATH {
+        Route::UpdateCheck
+    } else if path == UPDATE_INSTALL_PATH {
+        Route::UpdateInstall
     } else if path == NOTIFY_API_PATH {
         Route::Notify
     } else if path == NOTIFY_STREAM_PATH {
@@ -159,7 +178,10 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
     } else {
         return Err(deny(404));
     };
-    let read_only = !matches!(route, Route::Action(_));
+    let read_only = !matches!(
+        route,
+        Route::Action(_) | Route::UpdateCheck | Route::UpdateInstall
+    );
 
     // 2. Host: this machine's loopback name with the served port. One Host header only.
     if !host_ok(req.headers, req.port) {
@@ -321,6 +343,7 @@ mod tests {
             Ok(Route::AudioStream)
         );
         assert_eq!(run("GET", "/api/wake", &good()), Ok(Route::Wake));
+        assert_eq!(run("GET", "/api/update", &good()), Ok(Route::Update));
         assert_eq!(run("GET", "/api/notify", &good()), Ok(Route::Notify));
         assert_eq!(
             run("GET", "/api/notify/stream", &good()),
@@ -513,8 +536,129 @@ mod tests {
         assert!(l.try_start(1000), "window moved on");
     }
 
+    fn page_post() -> Vec<(&'static str, &'static str)> {
+        let mut p = good();
+        p.push(("origin", "http://127.0.0.1:5173"));
+        p
+    }
+
+    #[test]
+    fn update_routes_have_their_own_methods() {
+        assert_eq!(run("GET", "/api/update", &good()), Ok(Route::Update));
+        assert_eq!(
+            run("POST", "/api/update/check", &page_post()),
+            Ok(Route::UpdateCheck)
+        );
+        assert_eq!(
+            run("POST", "/api/update/install", &page_post()),
+            Ok(Route::UpdateInstall)
+        );
+        let get = Err(Deny {
+            status: 405,
+            allow: Some("GET"),
+        });
+        let post = Err(Deny {
+            status: 405,
+            allow: Some("POST"),
+        });
+        assert_eq!(run("POST", "/api/update", &page_post()), get);
+        assert_eq!(run("OPTIONS", "/api/update", &good()), get);
+        assert_eq!(run("GET", "/api/update/check", &good()), post);
+        assert_eq!(run("GET", "/api/update/install", &good()), post);
+        assert_eq!(run("OPTIONS", "/api/update/check", &good()), post);
+        assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
+    }
+
+    #[test]
+    fn update_paths_are_exact() {
+        for path in [
+            "/api/update/",
+            "/api/update/other",
+            "/api/update/check/",
+            "/api/update/install/x",
+            "/api/updatex",
+            "/api/Update",
+            "/api/update/Check",
+        ] {
+            assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");
+        }
+    }
+
+    #[test]
+    fn update_posts_need_the_page_headers() {
+        for path in ["/api/update/check", "/api/update/install"] {
+            // A POST must carry an Origin.
+            assert_eq!(run("POST", path, &good()), Err(deny(403)));
+            let mut p = good();
+            p.push(("origin", "http://evil.test"));
+            assert_eq!(run("POST", path, &p), Err(deny(403)));
+            // The client header.
+            assert_eq!(
+                run(
+                    "POST",
+                    path,
+                    &[
+                        ("host", "127.0.0.1:5173"),
+                        ("origin", "http://127.0.0.1:5173")
+                    ]
+                ),
+                Err(deny(403))
+            );
+            // Fetch metadata: same-origin only, `none` is not enough for a POST.
+            let mut p = page_post();
+            p.push(("sec-fetch-site", "none"));
+            assert_eq!(run("POST", path, &p), Err(deny(403)));
+            let mut p = page_post();
+            p.push(("sec-fetch-site", "same-origin"));
+            assert!(run("POST", path, &p).is_ok());
+            // The host.
+            assert_eq!(
+                run(
+                    "POST",
+                    path,
+                    &[
+                        ("host", "evil.test:5173"),
+                        ("x-illusion-client", "1"),
+                        ("origin", "http://127.0.0.1:5173")
+                    ]
+                ),
+                Err(deny(403))
+            );
+        }
+    }
+
+    #[test]
+    fn update_routes_take_no_query_and_no_body() {
+        assert_eq!(run("GET", "/api/update?x=1", &good()), Err(deny(400)));
+        assert_eq!(
+            run("POST", "/api/update/check?x=1", &page_post()),
+            Err(deny(400))
+        );
+        assert_eq!(
+            run("POST", "/api/update/install?", &page_post()),
+            Err(deny(400))
+        );
+        for path in ["/api/update/check", "/api/update/install"] {
+            let mut p = page_post();
+            p.push(("content-length", "2"));
+            assert_eq!(run("POST", path, &p), Err(deny(400)));
+            let mut p = page_post();
+            p.push(("transfer-encoding", "chunked"));
+            assert_eq!(run("POST", path, &p), Err(deny(400)));
+            let mut p = page_post();
+            p.push(("content-length", "0"));
+            assert!(run("POST", path, &p).is_ok());
+        }
+        let mut p = good();
+        p.push(("content-length", "1"));
+        assert_eq!(run("GET", "/api/update", &p), Err(deny(400)));
+    }
+
     #[test]
     fn path_helpers() {
+        assert!(is_update_path("/api/update?x=1"));
+        assert!(is_update_path("/api/update/check"));
+        assert!(!is_update_path("/api/updatex"));
         assert!(is_media_path("/api/media?x=1"));
         assert!(is_media_path("/api/media/play"));
         assert!(!is_media_path("/api/mediax"));

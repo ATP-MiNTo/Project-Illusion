@@ -18,7 +18,9 @@ One version, shown in the menu and recorded in the changelog.
 ## Key flows
 
 Each change: bump `VERSION`, add a dated entry, run `pnpm version-check` (with `--base origin/main`
-to compare with the base branch).
+to compare with the base branch). The check also fails unless `src-tauri/Cargo.toml` `[package]`
+and the `illusion-desktop` entry in `src-tauri/Cargo.lock` both equal `VERSION`, because the
+updater compares the release version with the crate version.
 
 ## Outside calls
 
@@ -27,7 +29,7 @@ None.
 ## Rules and invariants
 
 No "Unreleased" section. Top entry equals `VERSION`. Higher than the base branch. `0.x` until the
-owner says `1.0.0`.
+owner says `1.0.0`. The desktop crate version equals `VERSION`.
 
 ## Tests
 

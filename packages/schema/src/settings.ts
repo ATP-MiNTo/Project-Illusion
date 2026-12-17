@@ -88,7 +88,14 @@ export interface Settings {
   size: number;
   quality: QualityId;
   interval: Interval;
+  /** Desktop app only: ask for a newer release at start and every 24 hours. */
+  updateCheck: boolean;
+  /** The version the user chose to skip, as `x.y.z`, or '' for none. */
+  updateSkipped: string;
 }
+
+/** The longest `updateSkipped` kept: `x.y.z` of at most nine digits each, plus two dots. */
+export const UPDATE_SKIPPED_MAX = 29;
 
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 1.5;
@@ -142,9 +149,17 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   size: 1,
   quality: 'auto',
   interval: 15,
+  updateCheck: true,
+  updateSkipped: '',
 };
 
 const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
+
+/** '' (nothing skipped) or a plain `x.y.z`. */
+const skippedSchema = z
+  .string()
+  .max(UPDATE_SKIPPED_MAX)
+  .regex(/^(?:\d{1,9}\.\d{1,9}\.\d{1,9})?$/);
 
 const fieldSchemas = {
   object: z.enum(OBJECT_IDS),
@@ -190,6 +205,8 @@ const fieldSchemas = {
   size: z.number().min(SIZE_MIN).max(SIZE_MAX),
   quality: z.enum(QUALITY_IDS),
   interval: z.union([z.literal(5), z.literal(15), z.literal(25), z.literal(50), z.literal(100)]),
+  updateCheck: z.boolean(),
+  updateSkipped: skippedSchema,
 } as const;
 
 function field<K extends keyof Settings>(
@@ -290,5 +307,7 @@ export function parseSettings(raw: unknown): Settings {
     size: field(source, 'size', d.size),
     quality: field(source, 'quality', d.quality),
     interval: field(source, 'interval', d.interval),
+    updateCheck: field(source, 'updateCheck', d.updateCheck),
+    updateSkipped: field(source, 'updateSkipped', d.updateSkipped),
   };
 }
