@@ -54,7 +54,7 @@ and `notifyConnected` (the stream is open).
   [reactions.ts](../../apps/web/src/notify/reactions.ts).
 - [notice-toast.ts](../../apps/web/src/app/notice-toast.ts) and the `.notice` rules in
   [styles.css](../../apps/web/src/app/styles.css). The panel group is in
-  [panel.ts](../../apps/web/src/app/panel.ts).
+  [panel.ts](../../apps/web/src/app/panel.ts); it is hidden while `notifyAvailable` is false.
 
 ## Key flows
 
@@ -93,8 +93,14 @@ and `notifyConnected` (the stream is open).
    Presses play only while the background moves, like keys.
 6. The app run without HomeBase: no token, so `POST /homebase/notify` and the stream answer 503,
    `GET /api/notify` says `{"available":false}`, nothing runs on the page but the one availability
-   check, and the status line reads "Waiting for HomeBase". Status lines: "Off" (setting off),
-   "Connected" (stream open), "Waiting for HomeBase" (otherwise).
+   check, and the Notifications section of the panel (and the separator after it) is hidden, so it
+   also leaves the tab order. It is shown again when a later availability check says available (at
+   start, or when the tab becomes visible again, at most every 30 s while unavailable). The panel
+   follows the store field `notifyAvailable` only; hiding never changes the saved `notifications`
+   setting. Status lines: "Off" (setting off), "Connected" (stream open), "Waiting for HomeBase"
+   (otherwise). A HomeBase that has a token configured but is down cannot be detected, because
+   HomeBase only pushes to the app: the section stays shown and reads "Waiting for HomeBase" or
+   "Connected" as before.
 
 ## Outside calls
 
@@ -138,7 +144,8 @@ heartbeat, backpressure queue and drop of the oldest beyond 20, cleanup on close
 no `Access-Control-*` on any answer; page line parser (long line, unknown fields, heartbeat); the
 controller (availability, visibility, backoff); the toast (queue of 5, 8 s, dismissal); reaction
 plans and cancellation; settings fallback for `notifications` and `notificationReactions`;
-Playwright with a fake helper (toast text through `textContent`, status lines, collapse inert).
+Playwright with a fake helper (toast text through `textContent`, status lines, collapse inert,
+the section hidden while `GET /api/notify` says unavailable and shown when it says available).
 
 ## Known gaps and decisions
 
