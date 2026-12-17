@@ -83,15 +83,23 @@ pub struct UpdateService {
     backend: Arc<dyn UpdateBackend>,
     clock: Clock,
     current: &'static str,
+    /// True when HomeBase started the app: an update may be found and shown, never installed.
+    homebase: bool,
     state: Mutex<State>,
 }
 
 impl UpdateService {
-    pub fn new(backend: Arc<dyn UpdateBackend>, clock: Clock, current: &'static str) -> Arc<Self> {
+    pub fn new(
+        backend: Arc<dyn UpdateBackend>,
+        clock: Clock,
+        current: &'static str,
+        homebase: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             backend,
             clock,
             current,
+            homebase,
             state: Mutex::new(State {
                 phase: Phase::Idle,
                 latest: None,
@@ -112,10 +120,16 @@ impl UpdateService {
         self.backend.supported()
     }
 
+    /// Whether this copy may install an update: supported, and not started by HomeBase.
+    pub fn installable(&self) -> bool {
+        self.supported() && !self.homebase
+    }
+
     /// The cached state as JSON. Never starts a fetch.
-    /// `{"supported":bool,"state":"...","current":"x.y.z","latest":"x.y.z"|null,"entries":[...]}`
+    /// `{"supported":bool,"installable":bool,"state":"...","current":"x.y.z","latest":"x.y.z"|null,"entries":[...]}`
     pub fn body(&self) -> String {
         let supported = self.supported();
+        let installable = self.installable();
         let state = self.lock();
         let (phase, latest, entries) = if supported {
             (
@@ -150,7 +164,7 @@ impl UpdateService {
             })
             .collect::<Vec<_>>();
         format!(
-            "{{\"supported\":{supported},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}]}}",
+            "{{\"supported\":{supported},\"installable\":{installable},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}]}}",
             json_str(phase.name()),
             json_str(self.current),
             json_opt_str(latest),
@@ -243,7 +257,8 @@ impl UpdateService {
     /// Starts the install in the background when an update is available and none is installing.
     /// Returns whether it started. On failure the state goes back to "available".
     pub fn install(self: &Arc<Self>) -> bool {
-        if !self.supported() {
+        // Under HomeBase the app never installs or restarts itself; the user updates it outside.
+        if !self.installable() {
             return false;
         }
         {
@@ -343,7 +358,11 @@ mod tests {
             let now = Arc::clone(&now);
             Arc::new(move || now.load(AtomicOrdering::SeqCst))
         };
-        (UpdateService::new(fake.clone(), clock, "0.15.0"), fake, now)
+        (
+            UpdateService::new(fake.clone(), clock, "0.15.0", false),
+            fake,
+            now,
+        )
     }
 
     fn json(body: &str) -> serde_json::Value {
@@ -356,7 +375,7 @@ mod tests {
         let v = json(&s.body());
         assert_eq!(
             v,
-            serde_json::json!({"supported":true,"state":"idle","current":"0.15.0","latest":null,"entries":[]})
+            serde_json::json!({"supported":true,"installable":true,"state":"idle","current":"0.15.0","latest":null,"entries":[]})
         );
         s.body();
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
@@ -494,6 +513,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn under_homebase_an_update_is_shown_but_never_installed() {
+        let fake = Arc::new(Fake::new(release()));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let s = UpdateService::new(fake.clone(), clock, "0.15.0", true);
+        assert!(!s.installable());
+        assert_eq!(json(&s.body())["installable"], false);
+        // Checking and showing still work.
+        let v = json(&s.check().await);
+        assert_eq!(
+            (v["state"].as_str(), v["latest"].as_str()),
+            (Some("available"), Some("0.16.0"))
+        );
+        assert_eq!(v["installable"], false);
+        assert!(!s.install(), "refused under HomeBase");
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(json(&s.body())["state"], "available");
+    }
+
+    #[tokio::test]
+    async fn outside_homebase_a_supported_copy_is_installable() {
+        let (s, _, _) = service(Fake::new(release()));
+        assert!(s.installable());
+        assert_eq!(json(&s.body())["installable"], true);
+        s.check().await;
+        assert!(s.install());
+    }
+
+    #[tokio::test]
     async fn install_runs_once_and_a_failure_returns_to_available() {
         let gate = Arc::new(Notify::new());
         let mut fake = Fake::new(release());
@@ -538,7 +588,7 @@ mod tests {
         let mut fake = Fake::new(release());
         fake.supported = false;
         let (s, fake, _) = service(fake);
-        let expected = serde_json::json!({"supported":false,"state":"idle","current":"0.15.0","latest":null,"entries":[]});
+        let expected = serde_json::json!({"supported":false,"installable":false,"state":"idle","current":"0.15.0","latest":null,"entries":[]});
         assert_eq!(json(&s.body()), expected);
         assert_eq!(json(&s.check().await), expected);
         assert!(!s.install());

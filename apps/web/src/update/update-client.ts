@@ -17,6 +17,8 @@ export interface UpdateEntry {
 /** What `GET /api/update` and `POST /api/update/check` answer, after validation. */
 export interface UpdateSnapshot {
   readonly supported: boolean;
+  /** False when this copy must not install (started by HomeBase), or when unsupported. */
+  readonly installable: boolean;
   readonly state: UpdateStateName;
   readonly latest: string | null;
   readonly entries: readonly UpdateEntry[];
@@ -25,6 +27,7 @@ export interface UpdateSnapshot {
 /** The snapshot of a helper that does not update itself (the browser build). */
 export const UNSUPPORTED: UpdateSnapshot = {
   supported: false,
+  installable: false,
   state: 'idle',
   latest: null,
   entries: [],
@@ -43,7 +46,14 @@ const STATES: ReadonlySet<string> = new Set<UpdateStateName>([
   'installing',
   'error',
 ]);
-const KEYS: ReadonlySet<string> = new Set(['supported', 'state', 'current', 'latest', 'entries']);
+const KEYS: ReadonlySet<string> = new Set([
+  'supported',
+  'installable',
+  'state',
+  'current',
+  'latest',
+  'entries',
+]);
 const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const DATE = /^(?:\d{4}-\d{2}-\d{2})?$/;
 const MAX_ENTRIES = 30;
@@ -95,6 +105,7 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
   if (!isRecord(body) || typeof body.supported !== 'boolean') return null;
   if (!body.supported) return UNSUPPORTED;
   if (Object.keys(body).some((k) => !KEYS.has(k))) return null;
+  if (typeof body.installable !== 'boolean') return null;
   if (typeof body.state !== 'string' || !STATES.has(body.state)) return null;
   if (typeof body.current !== 'string' || !VERSION.test(body.current)) return null;
   const latest = body.latest;
@@ -106,7 +117,13 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
     if (!entry) return null;
     entries.push(entry);
   }
-  return { supported: true, state: body.state as UpdateStateName, latest, entries };
+  return {
+    supported: true,
+    installable: body.installable,
+    state: body.state as UpdateStateName,
+    latest,
+    entries,
+  };
 }
 
 async function request(

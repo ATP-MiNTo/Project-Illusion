@@ -135,6 +135,7 @@ export class UpdateController {
       this.pollTimer = 0;
       this.store.set({
         updateSupported: false,
+        updateInstallable: false,
         updateState: 'idle',
         updateLatest: null,
         updateEntries: [],
@@ -147,6 +148,7 @@ export class UpdateController {
     const failed = previous.updateState === 'installing' && snapshot.state === 'available';
     this.store.set({
       updateSupported: true,
+      updateInstallable: snapshot.installable,
       updateState: snapshot.state,
       updateLatest: snapshot.latest,
       updateEntries: snapshot.entries,

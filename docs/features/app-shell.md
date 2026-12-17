@@ -23,7 +23,9 @@ each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColou
 
 [homebase.json](../../homebase.json) at the repo root is the manifest HomeBase reads (protocol 1):
 id `illusion` (HomeBase opens the app at `http://illusion.localhost:4300`), name, branch `main`,
-start commands `sh scripts/start.sh` and `cmd /c scripts\start.cmd`, health path `/`, Node 22 and
+start commands `sh scripts/start.sh` and `cmd /c scripts\start.cmd`, the `desktop` block (the installed
+desktop app's path on Windows, macOS and Linux, which HomeBase 0.14.0 or later starts first, see
+[desktop-app.md](desktop-app.md)), health path `/`, Node 22 and
 pnpm 10, and the `notifications` block described in [notifications.md](notifications.md). Never
 change the id: the address, and with it the saved settings, changes with it.
 
@@ -98,7 +100,7 @@ change the id: the address, and with it the saved settings, changes with it.
    changed (kept in `.start-cache`), serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
    (Node runs `npm_execpath`); only without it on Windows is `pnpm.cmd` used, with fixed arguments.
-11. HomeBase runs the start command with `--port N --no-browser` after its own git fetch (the
+11. When the desktop app is not installed, HomeBase runs the start command with `--port N --no-browser` after its own git fetch (the
     scripts never run git) and opens the app itself. Its proxy sends `Host: 127.0.0.1:N`, which Vite
     and the helper's Host check accept.
 

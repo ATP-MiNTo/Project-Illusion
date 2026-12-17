@@ -7,6 +7,11 @@
     "unix": ["sh", "scripts/start.sh"],
     "windows": ["cmd", "/c", "scripts\\start.cmd"]
   },
+  "desktop": {
+    "windows": "%LOCALAPPDATA%\\Project Illusion\\Project Illusion.exe",
+    "macos": "/Applications/Project Illusion.app/Contents/MacOS/Project Illusion",
+    "linux": "/usr/bin/project-illusion"
+  },
   "health": "/",
   "requires": { "node": ">=22", "pnpm": ">=10" },
   "notifications": {
