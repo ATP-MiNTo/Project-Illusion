@@ -772,6 +772,26 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { class: 'collapse' },
     el('div', { class: 'collapse-inner' }, notificationReactionsRow.root, notifyStatus),
   );
+  // The Notifications section and its separator stay hidden until GET /api/notify says
+  // available.
+  const notificationsSection = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'notifications-heading' } },
+    el(
+      'div',
+      { class: 'section-head' },
+      el('h3', {
+        class: 'section-title',
+        text: 'Notifications',
+        attrs: { id: 'notifications-heading' },
+      }),
+      notificationsRow.root,
+    ),
+    notifyCollapse,
+  );
+  const notificationsSeparator = el('hr', { class: 'separator' });
+  notificationsSection.hidden = true;
+  notificationsSeparator.hidden = true;
   // The rest of the Music group collapses while the bubble is off.
   const musicCollapse = el(
     'div',
@@ -907,22 +927,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       musicCollapse,
     ),
     el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'notifications-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', {
-          class: 'section-title',
-          text: 'Notifications',
-          attrs: { id: 'notifications-heading' },
-        }),
-        notificationsRow.root,
-      ),
-      notifyCollapse,
-    ),
-    el('hr', { class: 'separator' }),
+    notificationsSection,
+    notificationsSeparator,
     group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
     el('hr', { class: 'separator' }),
     group('Menu', 'menu-heading', autoHideRow.root, updateCheckRow.root),
@@ -1075,8 +1081,17 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
+  // Hidden sections leave the tab order. The saved setting is never changed.
   store.subscribe(
-    (s) => `${String(s.notifications)}|${String(s.notifyAvailable)}|${String(s.notifyConnected)}`,
+    (s) => s.notifyAvailable,
+    (available) => {
+      notificationsSection.hidden = !available;
+      notificationsSeparator.hidden = !available;
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => `${String(s.notifications)}|${String(s.notifyConnected)}`,
     () => {
       const s = store.get();
       notifyStatus.textContent = !s.notifications

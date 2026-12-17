@@ -6,6 +6,14 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.16.0] - 2026-12-15
+
+### Changed
+
+- The Notifications section of the panel is hidden when the app cannot connect to HomeBase, and
+  shown again once a later check says it can. The saved setting is never changed.
+- The `src-tauri` crate version is 0.16.0.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added

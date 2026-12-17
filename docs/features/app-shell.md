@@ -104,7 +104,9 @@ change the id: the address, and with it the saved settings, changes with it.
 
 Notifications (0.8.0): page 2 has a Notifications group after Music, before Performance, with a
 "Show notifications" switch at the right of the heading; "Notification reactions" and a status line
-("Off", "Waiting for HomeBase" or "Connected") fold away with it (see [notifications.md](notifications.md)).
+("Off", "Waiting for HomeBase" or "Connected") fold away with it (see
+[notifications.md](notifications.md)). The whole group and its separator are hidden while the app
+cannot reach HomeBase (`notifyAvailable` false) and shown when it can (0.16.0).
 `app.ts` creates the `NotifyController`, the notice toast and the reactions.
 
 Sound (0.7.0): page 2 Reactions has "Sound level" and "Sound frequency" switches after Keyboard, and

@@ -357,8 +357,8 @@ the other (up to 5 wait). It can be dismissed by click, Enter, Escape or its clo
 CI run has a red accent and a merged pull request a green one. Each message also gives the
 background a short reaction (a few presses at fixed points). Two switches on page 2, "Show
 notifications" and "Notification reactions", turn them off. Messages more than 10 minutes old when
-they arrive are never shown. Run without HomeBase, the app shows "Waiting for HomeBase". See
-[notifications.md](features/notifications.md).
+they arrive are never shown. Run without HomeBase (no token), the Notifications section of the
+panel is hidden until the app can connect. See [notifications.md](features/notifications.md).
 
 ## 6. Non-Functional Requirements
 
