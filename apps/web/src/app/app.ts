@@ -8,6 +8,7 @@ import { MediaPoller } from '../media/media-poller.ts';
 import { NotifyController } from '../notify/notify-controller.ts';
 import { NoticeReactions } from '../notify/reactions.ts';
 import { SoundController } from '../sound/sound-controller.ts';
+import { UpdateController } from '../update/update-controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore, pickSettings } from '../store/state.ts';
 import type { AppState } from '../store/state.ts';
@@ -135,6 +136,7 @@ export function startApp(root: HTMLElement): void {
   };
 
   const fullscreen = new FullscreenController(store);
+  const updates = new UpdateController(store);
   const panel = createPanel({
     store,
     thumbs,
@@ -149,6 +151,9 @@ export function startApp(root: HTMLElement): void {
     },
     toggleFullscreen: () => {
       fullscreen.toggle();
+    },
+    installUpdate: () => {
+      void updates.install();
     },
     setPanelOpen: (open) => {
       if (store.get().panelOpen === open) return;
@@ -388,6 +393,7 @@ export function startApp(root: HTMLElement): void {
   );
   fullscreen.start();
   new WakeLockController(store).start();
+  updates.start();
   loop.start();
   poller.start(store.get().interval);
 }

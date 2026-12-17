@@ -6,6 +6,42 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.15.0] - 2026-12-15
+
+### Added
+
+- In-app updates in the desktop app (Windows and macOS Apple Silicon). When a newer release is
+  on GitHub, a small "Update" button appears beside the version in the panel footer. It opens a
+  dialog that lists every changelog entry between the installed version and the new one, with
+  "Update and restart", "Skip this version" and "Later". The app downloads the installer, checks
+  its signature against the updater key built into the app, installs it and restarts. The browser
+  build shows nothing.
+- A "Check for updates" switch (on by default, desktop app only). The page asks for a check at
+  start and every 24 hours while it is open, and not at all while the switch is off. "Skip this
+  version" is remembered; the button comes back for a newer version.
+- Three routes on the desktop server, behind the same ordered page checks as the media routes:
+  `GET /api/update` (the cached state, never a fetch), `POST /api/update/check` (one shared fetch,
+  refused again for 60 s) and `POST /api/update/install` (only when an update is available). The
+  Node helper answers `{"supported":false}`.
+- `tauri-plugin-updater` on the Rust side only; the page gets no Tauri IPC. One request type
+  leaves the machine: `latest.json` and the installer from this project's GitHub releases. Nothing
+  about the user is sent.
+- `src-tauri/tauri.updater.conf.json`, a build overlay with the updater settings, and a release
+  job in the Desktop workflow that signs the bundles, writes `latest.json` with
+  `scripts/release-manifest.mjs` and creates the GitHub release on a `v*` tag.
+- Unit tests for the notes parser, the version comparison, the single-flight check, the install
+  gate, the guards and the routes.
+
+### Changed
+
+- The `src-tauri` crate version is 0.15.0 (it had stayed at 0.14.0), and its minimum Rust version
+  is 1.90, which the updater plugin needs. `pnpm version-check` now also fails unless
+  `src-tauri/Cargo.toml` and the `illusion-desktop` entry in `src-tauri/Cargo.lock` equal `VERSION`.
+- After an update the new copy retries binding its port every 100 ms for up to 3 s, because the
+  old copy may still be exiting.
+- Local `pnpm desktop:build` is unchanged and needs no signing key. Release builds pass
+  `--config src-tauri/tauri.updater.conf.json`.
+
 ## [0.14.1] - 2026-12-14
 
 ### Fixed

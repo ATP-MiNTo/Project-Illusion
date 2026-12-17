@@ -18,6 +18,7 @@ mod notify;
 mod server;
 mod system;
 mod text;
+mod update;
 mod util;
 mod wake;
 
@@ -138,7 +139,12 @@ pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let port = parse_port(&args).unwrap_or_else(|e| fail(&e));
 
-    let app = tauri::Builder::default()
+    let context = tauri::generate_context!();
+    // The updater plugin refuses to start without a complete `plugins.updater` entry, which only
+    // the release build overlay carries. Without one (or with the placeholder key) it is not
+    // registered and the update routes report "not supported".
+    let updater = update::updater_config_enabled(context.config().plugins.0.get("updater"));
+    let mut builder = tauri::Builder::default()
         // Registered first: a second launch hands over to the running copy and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -146,10 +152,17 @@ pub fn run() {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    if updater {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let app = builder
         .setup(move |app| {
-            let listener = std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
-                .unwrap_or_else(|_| {
+            let listener = bind_with_retry(
+                || std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))),
+                std::thread::sleep,
+            )
+            .unwrap_or_else(|_| {
                     fail(&format!(
                         "Port {port} is already in use.\n\nClose the other program that uses it (another copy of Project Illusion, or the development server), or start this app with --port N."
                     ))
@@ -163,7 +176,11 @@ pub fn run() {
             let token = server::token_from_env();
             let held = wake::new_flag();
             let wake = Arc::new(wake::WakeHold::new(Arc::clone(&held)));
-            let backends = server::Backends::platform(&clock, held);
+            let backends = server::Backends::platform(
+                &clock,
+                held,
+                update::platform_backend(app.handle().clone(), updater),
+            );
             let (stop, stopped) = watch::channel(false);
             let ctx = {
                 let _guard = runtime.enter();
@@ -202,7 +219,7 @@ pub fn run() {
             let _ = window;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .unwrap_or_else(|e| fail(&format!("Project Illusion could not start.\n\n{e}")));
 
     app.run(|handle, event| {
@@ -216,9 +233,79 @@ pub fn run() {
     });
 }
 
+/// Binds, retrying only while the address is in use (after an update the old process may still be
+/// exiting): every 100 ms, at most 3 s in all. `sleep` is injected for tests.
+fn bind_with_retry<T>(
+    mut bind: impl FnMut() -> std::io::Result<T>,
+    mut sleep: impl FnMut(std::time::Duration),
+) -> std::io::Result<T> {
+    const STEP: std::time::Duration = std::time::Duration::from_millis(100);
+    const LIMIT: u32 = 30;
+    let mut retries = 0;
+    loop {
+        match bind() {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && retries < LIMIT => {
+                retries += 1;
+                sleep(STEP);
+            }
+            other => return other,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn bind_retries_address_in_use_then_succeeds() {
+        let mut left = 3;
+        let mut slept = 0;
+        let r = bind_with_retry(
+            || {
+                if left > 0 {
+                    left -= 1;
+                    Err(Error::from(ErrorKind::AddrInUse))
+                } else {
+                    Ok(7)
+                }
+            },
+            |_| slept += 1,
+        );
+        assert_eq!(r.unwrap(), 7);
+        assert_eq!(slept, 3);
+    }
+
+    #[test]
+    fn bind_gives_up_after_the_limit() {
+        let mut calls = 0;
+        let mut total = std::time::Duration::ZERO;
+        let r: std::io::Result<()> = bind_with_retry(
+            || {
+                calls += 1;
+                Err(Error::from(ErrorKind::AddrInUse))
+            },
+            |d| total += d,
+        );
+        assert_eq!(r.unwrap_err().kind(), ErrorKind::AddrInUse);
+        assert_eq!(calls, 31);
+        assert_eq!(total, std::time::Duration::from_secs(3));
+    }
+
+    #[test]
+    fn bind_does_not_retry_other_errors() {
+        let mut calls = 0;
+        let r: std::io::Result<()> = bind_with_retry(
+            || {
+                calls += 1;
+                Err(Error::from(ErrorKind::PermissionDenied))
+            },
+            |_| panic!("must not sleep"),
+        );
+        assert_eq!(r.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(calls, 1);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         std::iter::once("app")

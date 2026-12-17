@@ -145,7 +145,7 @@ None.
 
 The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header, page row and
 bottom (fullscreen note and footer) are shared by both pages. The auto-hide switch is the last item
-of page 2, in the "Menu" group after Performance. Closed panel controls are not focusable.
+of page 2, in the "Menu" group after Performance, followed in the desktop app only by the "Check for updates" switch (see [updates.md](updates.md)). The footer's version has a small "Update" pill beside it while a newer, not skipped version is on offer; it opens the update dialog, which sits inside the menu element so a click in it does not close the panel. Closed panel controls are not focusable.
 While the object is hidden its controls (picker, Size, page 2 Object group) are not focusable. The page is runtime state and is not saved. The panel header, its separator and the page row stay pinned at the top (0.10.0): `.panel` is a flex column with `overflow: hidden` and only the `div.panel-scroll` below them scrolls (both pages and the bottom block, scrollbar at the panel's edge) when the window is short. The Rotation button is disabled for
 objects that do not spin. The interval label and slider show only when quality is Auto; the saved
 interval still applies in manual modes. The background stays full window when the object moves. Icon

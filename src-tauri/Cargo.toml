@@ -1,9 +1,9 @@
 [package]
 name = "illusion-desktop"
-version = "0.14.0"
+version = "0.15.0"
 description = "Project Illusion desktop app"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.90"
 publish = false
 
 [lib]
@@ -20,6 +20,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6"] }
 tauri-plugin-single-instance = "2"
+# In-app updates, from Rust only. TLS and the proxy come from the operating system (no bundled TLS
+# library, so no C code to build for the macOS check that runs on Linux).
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
 hyper = { version = "1", features = ["http1", "server"] }

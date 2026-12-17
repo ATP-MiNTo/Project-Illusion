@@ -7,7 +7,7 @@ use crate::assets;
 use crate::audio::{AudioFrame, AudioService, AudioSink, AudioSource};
 use crate::guard::{
     check_request, deny_text, host_ok, is_audio_path, is_media_path, is_notify_api_path,
-    is_wake_path, path_of, ActionLimiter, GuardInput, Route, SYSTEM_PATH,
+    is_update_path, is_wake_path, path_of, ActionLimiter, GuardInput, Route, SYSTEM_PATH,
 };
 use crate::http::{self, full, json, json_error, no_content, stream, Body, Overflow, StreamWriter};
 use crate::media::MediaBackend;
@@ -16,6 +16,7 @@ use crate::notify::signature::is_valid_token;
 use crate::notify::stream::NotifyStreams;
 use crate::notify::webhook::{is_notify_path, Abort, Webhook};
 use crate::system::{SystemReader, SystemSource};
+use crate::update::{UpdateBackend, UpdateService};
 use crate::util::Clock;
 use crate::wake::Held;
 use bytes::Bytes;
@@ -44,6 +45,7 @@ pub struct Ctx {
     limiter: Mutex<ActionLimiter>,
     audio: Arc<AudioService>,
     wake: Held,
+    update: Arc<UpdateService>,
     notify: Arc<NotifyStreams>,
     webhook: Webhook,
 }
@@ -55,15 +57,18 @@ pub struct Backends {
     pub audio: Arc<dyn AudioSource>,
     /// Whether the app holds a display-sleep assertion; flipped by the window code.
     pub wake: Held,
+    /// The updater. Not supported unless the build carries a complete updater config.
+    pub update: Arc<dyn UpdateBackend>,
 }
 
 impl Backends {
-    pub fn platform(clock: &Clock, wake: Held) -> Self {
+    pub fn platform(clock: &Clock, wake: Held, update: Arc<dyn UpdateBackend>) -> Self {
         Self {
             system: crate::system::platform_source(),
             media: crate::media::platform_backend(Arc::clone(clock)),
             audio: crate::audio::platform_source(),
             wake,
+            update,
         }
     }
 }
@@ -81,6 +86,11 @@ impl Ctx {
             limiter: Mutex::new(ActionLimiter::default()),
             audio: AudioService::new(backends.audio, Arc::clone(&clock)),
             wake: backends.wake,
+            update: UpdateService::new(
+                backends.update,
+                Arc::clone(&clock),
+                env!("CARGO_PKG_VERSION"),
+            ),
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
             notify,
             clock,
@@ -193,6 +203,23 @@ fn wake_route(ctx: &Ctx, route: Route) -> Response<Body> {
     }
 }
 
+/// The update routes. A read answers the cached state and never fetches. A check shares one
+/// fetch. An install starts only from "available" (`202`), otherwise `409`.
+async fn update_route(ctx: &Ctx, route: Route) -> Response<Body> {
+    match route {
+        Route::Update => json(200, ctx.update.body(), None),
+        Route::UpdateCheck => json(200, ctx.update.check().await, None),
+        Route::UpdateInstall => {
+            if ctx.update.install() {
+                json(202, "{\"ok\":true}", None)
+            } else {
+                json(409, "{\"ok\":false}", None)
+            }
+        }
+        _ => json_error(404, "not found", None),
+    }
+}
+
 fn notify_route(ctx: &Ctx, route: Route) -> Response<Body> {
     match route {
         Route::Notify => json(200, ctx.notify.availability_body(), None),
@@ -254,6 +281,7 @@ where
     let guarded = is_media_path(&target)
         || is_audio_path(&target)
         || is_wake_path(&target)
+        || is_update_path(&target)
         || is_notify_api_path(&target);
     if guarded {
         let input = GuardInput {
@@ -272,6 +300,8 @@ where
             audio_route(&ctx, route)
         } else if is_wake_path(&target) {
             wake_route(&ctx, route)
+        } else if is_update_path(&target) {
+            update_route(&ctx, route).await
         } else {
             notify_route(&ctx, route)
         });
@@ -406,8 +436,182 @@ mod tests {
             media: media.clone(),
             audio,
             wake: crate::wake::new_flag(),
+            update: Arc::new(crate::update::Unsupported),
         };
         (Ctx::new(PORT, token, backends, clock), media)
+    }
+
+    /// An updater with a fixed answer that counts its calls.
+    struct FakeUpdater {
+        checks: AtomicUsize,
+        installs: AtomicUsize,
+        found: Option<crate::update::Release>,
+    }
+    impl UpdateBackend for FakeUpdater {
+        fn supported(&self) -> bool {
+            true
+        }
+        fn check(&self) -> BoxFut<'_, Result<Option<crate::update::Release>, ()>> {
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            let found = self.found.clone();
+            Box::pin(async move { Ok(found) })
+        }
+        fn install(&self) -> BoxFut<'_, bool> {
+            self.installs.fetch_add(1, Ordering::SeqCst);
+            Box::pin(std::future::pending())
+        }
+    }
+
+    fn ctx_with_update(found: Option<crate::update::Release>) -> (Arc<Ctx>, Arc<FakeUpdater>) {
+        let fake = Arc::new(FakeUpdater {
+            checks: AtomicUsize::new(0),
+            installs: AtomicUsize::new(0),
+            found,
+        });
+        let clock: Clock = Arc::new(|| NOW);
+        let backends = Backends {
+            system: Arc::new(FakeSystem),
+            media: Arc::new(FakeMedia {
+                commands: AtomicUsize::new(0),
+                ok: true,
+            }),
+            audio: Arc::new(NoAudio),
+            wake: crate::wake::new_flag(),
+            update: fake.clone(),
+        };
+        (Ctx::new(PORT, Some(TOKEN), backends, clock), fake)
+    }
+
+    fn newer() -> Option<crate::update::Release> {
+        Some(crate::update::Release {
+            version: "0.99.0".into(),
+            notes: Some("## [0.99.0] - 2027-01-02\n\n### Added\n\n- New.\n".into()),
+        })
+    }
+
+    const ORIGIN: [(&str, &str); 1] = [("origin", "http://127.0.0.1:5173")];
+
+    #[tokio::test]
+    async fn update_state_is_cached_and_reading_never_fetches() {
+        let (c, fake) = ctx_with_update(newer());
+        let current = env!("CARGO_PKG_VERSION");
+        let idle = format!(
+            "{{\"supported\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[]}}"
+        );
+        let r = send(&c, page("GET", "/api/update", &[])).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        assert_eq!(
+            r.headers()["content-type"],
+            "application/json; charset=utf-8"
+        );
+        assert_no_cors(&r);
+        assert_eq!(text(r).await, idle);
+        assert_eq!(fake.checks.load(Ordering::SeqCst), 0);
+
+        let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(
+            text(r).await,
+            format!(
+                "{{\"supported\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}]}}"
+            )
+        );
+        // The cached state, and a second check inside a minute, fetch nothing more.
+        let r = send(&c, page("GET", "/api/update", &[])).await;
+        assert!(text(r).await.contains("\"state\":\"available\""));
+        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        assert_eq!(fake.checks.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn update_install_starts_once_from_available_only() {
+        let (c, fake) = ctx_with_update(newer());
+        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
+        assert_eq!(
+            (r.status().as_u16(), text(r).await),
+            (409, "{\"ok\":false}".into())
+        );
+        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
+        assert_no_cors(&r);
+        assert_eq!(
+            (r.status().as_u16(), text(r).await),
+            (202, "{\"ok\":true}".into())
+        );
+        tokio::task::yield_now().await;
+        let r = send(&c, page("GET", "/api/update", &[])).await;
+        assert!(text(r).await.contains("\"state\":\"installing\""));
+        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        assert_eq!(fake.installs.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn update_routes_use_the_page_guards() {
+        let (c, fake) = ctx_with_update(newer());
+        // No Origin on a POST, wrong Origin, no client header, no host.
+        for path in ["/api/update/check", "/api/update/install"] {
+            assert_eq!(send(&c, page("POST", path, &[])).await.status(), 403);
+            let bad = [("origin", "http://evil.test")];
+            assert_eq!(send(&c, page("POST", path, &bad)).await.status(), 403);
+            let r = send(&c, page("GET", path, &[])).await;
+            assert_eq!(r.status(), 405);
+            assert_eq!(r.headers()["allow"], "POST");
+            let q = format!("{path}?x=1");
+            assert_eq!(send(&c, page("POST", &q, &ORIGIN)).await.status(), 400);
+            let body = [("origin", "http://127.0.0.1:5173"), ("content-length", "2")];
+            assert_eq!(send(&c, page("POST", path, &body)).await.status(), 400);
+            let no_client = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("host", "127.0.0.1:5173")
+                .header("origin", "http://127.0.0.1:5173")
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+            assert_eq!(send(&c, no_client).await.status(), 403);
+        }
+        let r = send(&c, page("POST", "/api/update", &ORIGIN)).await;
+        assert_eq!(r.status(), 405);
+        assert_eq!(r.headers()["allow"], "GET");
+        assert_eq!(
+            send(&c, page("OPTIONS", "/api/update", &[])).await.status(),
+            405
+        );
+        assert_eq!(
+            send(&c, page("GET", "/api/update?x=1", &[])).await.status(),
+            400
+        );
+        assert_eq!(
+            send(&c, page("GET", "/api/update/x", &[])).await.status(),
+            404
+        );
+        let r = send(
+            &c,
+            page("GET", "/api/update", &[("sec-fetch-site", "cross-site")]),
+        )
+        .await;
+        assert_eq!(r.status(), 403);
+        assert_eq!(
+            fake.checks.load(Ordering::SeqCst) + fake.installs.load(Ordering::SeqCst),
+            0,
+            "nothing refused reached the updater"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_an_updater_config_the_routes_say_unsupported() {
+        let c = ctx();
+        let expected = format!(
+            "{{\"supported\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[]}}",
+            env!("CARGO_PKG_VERSION")
+        );
+        let r = send(&c, page("GET", "/api/update", &[])).await;
+        assert_eq!(text(r).await, expected);
+        let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        assert_eq!((r.status().as_u16(), text(r).await), (200, expected));
+        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
     }
 
     fn ctx() -> Arc<Ctx> {
@@ -901,6 +1105,7 @@ mod tests {
             }),
             audio: Arc::new(NoAudio),
             wake: crate::wake::new_flag(),
+            update: Arc::new(crate::update::Unsupported),
         };
         let c = Ctx::new(port, None, backends, clock);
         let (stop, stopped) = watch::channel(false);

@@ -1,5 +1,6 @@
 import type { Level, Power } from '@pi/quality';
 import type { Settings } from '@pi/schema';
+import type { UpdateEntry, UpdateStateName } from '../update/update-client.ts';
 import { Store } from './store.ts';
 
 /** The two panel pages. Runtime only; the panel always starts on the first. */
@@ -53,6 +54,14 @@ export interface AppState extends Settings {
   notifyAvailable: boolean;
   /** True while the notice stream is open. */
   notifyConnected: boolean;
+  /** Whether this app can update itself (the desktop app only). Everything below is hidden if not. */
+  updateSupported: boolean;
+  updateState: UpdateStateName;
+  /** The version on offer, as `x.y.z`, and its notes (newest first). Stable between changes. */
+  updateLatest: string | null;
+  updateEntries: readonly UpdateEntry[];
+  /** A short error from the last install try, or ''. */
+  updateMessage: string;
 }
 
 export type AppStore = Store<AppState>;
@@ -92,6 +101,11 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     soundListening: false,
     notifyAvailable: false,
     notifyConnected: false,
+    updateSupported: false,
+    updateState: 'idle',
+    updateLatest: null,
+    updateEntries: [],
+    updateMessage: '',
   });
 }
 
@@ -140,6 +154,8 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     size: s.size,
     quality: s.quality,
     interval: s.interval,
+    updateCheck: s.updateCheck,
+    updateSkipped: s.updateSkipped,
   };
 }
 

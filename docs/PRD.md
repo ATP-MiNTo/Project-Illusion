@@ -369,7 +369,7 @@ they arrive are never shown. Run without HomeBase, the app shows "Waiting for Ho
 
 ### 6.2 Security and privacy
 
-- Local only. No external calls and no data collection.
+- Local only. No data collection. No external calls, except that the desktop app may look for a newer release of itself on this project's GitHub releases (when the page asks and the setting is on) and install it only if it is signed with the app's updater key.
 - The system helper is reachable only from the same computer and only from this page. It reads
   CPU, memory, power and the current player's title, artist and position, and it measures the
   loudness, bass and treble of the system audio. Its only actions are to play, pause, skip or
