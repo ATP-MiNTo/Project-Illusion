@@ -24,13 +24,14 @@ both layers and are not written again.
 - [presets.ts](../../packages/colour/src/presets.ts).
 - [theme.ts](../../apps/web/src/viewport/theme.ts): the theme as Three.js colours, changed in place.
 - [colour-fx.ts](../../apps/web/src/viewport/colour-fx.ts): `ColourFx`, the colour clock and the
-  six shared uniforms (strength, hue and rainbow per layer).
+  eight shared uniforms (strength, hue, rainbow and sound hue per layer).
   [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts): the `fxApply` GLSL helper.
   [loop.ts](../../apps/web/src/viewport/loop.ts) steps it.
 - [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (page 1) and the
   Breathe and Rainbow switches and a Colour speed per layer (page 2). While a layer's Rainbow is on
   (0.10.0) the Colour for control, the swatches and the Hue slider follow the rules in
-  [app-shell.md](app-shell.md): Both is disabled, and the swatches and Hue grey out when the selected
+  [app-shell.md](app-shell.md): the selector moves a layer with Rainbow on to the other single layer (Both is never chosen for
+  it), and the swatches and Hue grey out when the selected
   layer has Rainbow on (Strength stays free, because it still scales the rainbow's saturation).
   [styles.css](../../apps/web/src/app/styles.css): the fixed neutral panel colours.
 
@@ -56,8 +57,8 @@ both layers and are not written again.
    capped at 2x while quality is Low). `animating` is true when either layer moves. Breathe: the layer's strength multiplier is
    `0.45 + 0.55 x (0.5 + 0.5 cos(2 pi t / 8))` while its `breathe` switch is on, otherwise 1, with
    the clock capped at 4x. Rainbow: the hue turn is `t / 60 s`, with the rate capped at 60 degrees a
-   second, per layer (`hueObject`, `hueBackground`), used by the layer whose `rainbow` switch is on. Switch changes ease in about a third of
-   a second, so nothing jumps. The loop does not idle while the colour moves or eases.
+   second, per layer (`hueObject`, `hueBackground`), used by the layer whose `rainbow` switch is on. Switch changes ease with a time constant of
+   1/8 s, so nothing jumps. The loop does not idle while the colour moves or eases.
 5. The shaders get the shared uniforms and shift each role colour in HSL, keeping its lightness.
    Object shaders read `strengthObject`, `hueObject`, `rainbowObject` and `soundHueObject`, background
    shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. The Mobius ball repaints when its hue has
@@ -69,11 +70,11 @@ both layers and are not written again.
 7. Sound switches (0.7.0), per layer. The loop fills the colour settings with `listeningObject` and
    `listeningBackground` (fresh audio numbers and that layer's colour not held; a hidden object does not listen), `level`, `bass` and
    `treble`. Sound pulse: while listening, the layer's strength target is multiplied by
-   `0.175 + 0.825 x softCurve(level x g)` (`SOUND_PULSE_DEPTH`, 1.5x the old depth 0.55), where `g` is the layer's own Sound sensitivity
+   `0.175 + 0.825 x regain(level, g)` (`SOUND_PULSE_DEPTH`, 1.5x the old depth 0.55), where `g` is the layer's own Sound sensitivity
    (`soundSensitivityObject` or `soundSensitivityBackground`, 0.10.0, on top of the global one that
    already scaled `level`); with Breathe also on, the two factors multiply. Sound hue: the target of
    the layer's `soundHueObject` or `soundHueBackground` uniform (in turns) is
-   `clamp(softCurve(treble x g) - softCurve(bass x g), -1, 1) x 60 degrees`, so bass pulls warmer and treble cooler; it never
+   `clamp(regain(treble, g) - regain(bass, g), -1, 1) x 60 degrees`, so bass pulls warmer and treble cooler; it never
    moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
    ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
    layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the

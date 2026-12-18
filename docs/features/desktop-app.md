@@ -15,14 +15,19 @@ built too; the binary is `project-illusion`.
 
 ## Data model
 
-Settings: `updateCheck` and `updateSkipped` (see [updates.md](updates.md)). The window loads `http://127.0.0.1:<port>/`, so saved settings live in the
+Settings: `updateCheck` and `screenAwake` (see [updates.md](updates.md) and
+[wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)). The window loads `http://127.0.0.1:<port>/`, so saved settings live in the
 WebView2 profile of the app (`localStorage` for that origin), separate from a browser's. The port is
 5173 unless `--port N` is given; a different port is a different origin with its own settings.
 
 The server answers exactly the routes and bodies of the Node helper (see
 [system-helper.md](system-helper.md)), plus `GET /` and the files of the built bundle. The update
-routes (`GET /api/update`, `POST /api/update/check`, `POST /api/update/install`) answer the state
-JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node helper.
+routes (`GET /api/update`, `POST /api/update/check`, `/download`, `/defer`, `/install` and `/seen`)
+answer the state JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node helper.
+`POST /api/wake/on` and `/off` pass the page's "Screen awake" setting to the assertion (below).
+The app keeps three small files in its data folder, `<app data>/update/`: `pending.bin` and
+`pending.json` (an update saved for the next start) and `whatsnew.json` (see
+[updates.md](updates.md)).
 
 ## Code map
 
@@ -51,10 +56,13 @@ JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node help
   identifier `com.atpminto.illusion` and the upgrade code must never change: they tie installs,
   upgrades and app data together.
 - [lib.rs](../../src-tauri/src/lib.rs): `--port`, the single instance plugin, binding the port
-  (a native error dialog and exit when busy), the runtime, and the window with the external URL.
-  [main.rs](../../src-tauri/src/main.rs).
+  (a native error dialog and exit when busy), the runtime, the saved update applied before the
+  window (`apply_pending`), the updater plugin (only with a complete config), the window with the
+  external URL, the display hold (macOS, `keep_display_awake`) and the page fullscreen hook
+  (Windows, `follow_page_fullscreen`). [main.rs](../../src-tauri/src/main.rs).
 - [server.rs](../../src-tauri/src/server.rs): the hyper server and the router (order: `/api/system`,
-  media, audio, the webhook, the notice routes, the bundle). [guard.rs](../../src-tauri/src/guard.rs):
+  then media, audio, wake, update and notice routes, then HomeBase's webhook, then the bundle).
+  [guard.rs](../../src-tauri/src/guard.rs):
   `check_request` and the action limiter. [http.rs](../../src-tauri/src/http.rs): responses and the
   streaming body. [assets.rs](../../src-tauri/src/assets.rs): `dist/` embedded at compile time.
 - [notify/](../../src-tauri/src/notify/mod.rs): webhook, signature, envelope, hub, dedupe, the page
@@ -71,14 +79,20 @@ JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node help
   one IOKit power assertion (`PreventUserIdleDisplaySleep`, named "Project Illusion is showing the
   illusion", made through a hand-written `IOPMAssertionCreateWithName` and `IOPMAssertionRelease`
   binding with `CFString`s from `objc2-core-foundation`; no new crate) and flips the shared flag that
-  `GET /api/wake` reads. The window hook is `keep_display_awake` in [lib.rs](../../src-tauri/src/lib.rs).
+  `GET /api/wake` reads. It also keeps the page's wish (`wanted`, true by default) and the last
+  `showing` it was given: `sync(showing)` takes the assertion only when the window shows and the page
+  wants it, and `set_wanted` (behind `POST /api/wake/on` and `/off`) applies a change at once with
+  the last `showing`. The window hook is `keep_display_awake` in [lib.rs](../../src-tauri/src/lib.rs).
   Compiled everywhere and tested with a fake source; only the IOKit calls are macOS-only.
 - [audio/](../../src-tauri/src/audio/mod.rs): the capture lifecycle, [analyzer.rs](../../src-tauri/src/audio/analyzer.rs)
   (pure filters and maths, shared by both platforms), `windows.rs` (WASAPI loopback) and
   [macos.rs](../../src-tauri/src/audio/macos.rs) (`CoreAudioTap`: a Core Audio process tap through
   the `objc2-core-audio` bindings; the version gate and the sample mixing compile everywhere).
 - [update/](../../src-tauri/src/update/mod.rs): the updater (see [updates.md](updates.md)): the
-  cached state and single-flight check, the notes parser and the `tauri-plugin-updater` backend.
+  cached state and single-flight check, download, defer and install, the file store for a saved
+  update and the what's-new marker, the notes parser and the `tauri-plugin-updater` backend with
+  its `minisign-verify` signature check (`base64` and `minisign-verify` are direct dependencies).
+  `lib.rs` runs the next-start step (`apply_pending`) before it creates the window.
   [tauri.updater.conf.json](../../src-tauri/tauri.updater.conf.json) is a build overlay passed with
   `--config` by release builds: `bundle.createUpdaterArtifacts` and `plugins.updater` (public key,
   endpoint, Windows `passive` install). `tauri.conf.json` has neither, so a plain
@@ -103,7 +117,8 @@ installs an update (see [updates.md](updates.md)).
    Start the server, then open the window on the server's URL. Only same-origin navigation is allowed.
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
    bundle is served from memory with `Content-Type`, `X-Content-Type-Options: nosniff` and
-   `Cache-Control: no-store` for `index.html` (immutable for the hashed files). Unknown paths are 404.
+   `Cache-Control` `no-store` for `index.html`, immutable for the hashed files under `assets/` and
+   `no-cache` for the rest. Unknown paths are 404.
 3. Windows system reading: one reading at a time, shared by concurrent requests; CPU over 1 s,
    power cached for 15 s.
 4. Windows media: the first request starts one worker thread that reads the session manager every
@@ -113,11 +128,14 @@ installs an update (see [updates.md](updates.md)).
    playback device in loopback, analyses 16 ms frames and sends four numbers; it stops within 2 s
    after the stream closes; a failure to open is remembered for 30 s as `unsupported`.
 6. macOS media: no worker and no long-lived process. A read is one round, shared by every caller
-   that asks at the same time and cached for 2 s: `/usr/bin/pgrep -x Spotify`, `-x Music` and
-   `-x "Google Chrome"` (so no app is launched), then one `/usr/bin/osascript -e <fixed script>` per
-   open player, in that order, stopping at the first that plays (the first playing player wins, else
-   the first paused, else idle). At most 3 `pgrep` and 3 `osascript` runs per round, all on the
-   blocking pool. A command runs one fixed script chosen by (player, action) and resets the cache.
+   that asks at the same time and cached for 2 s. The round goes through Spotify, Music and then
+   Google Chrome, in that order: `/usr/bin/pgrep -x Spotify`, `-x Music` and `-x "Google Chrome"`
+   (so no app is launched), and for each app that runs, one `/usr/bin/osascript -e <fixed script>`
+   read. It stops at the first player that plays (the first playing player wins, else the first
+   paused, else idle), so Chrome is not asked when an earlier player plays. At most 3 `pgrep` and 3
+   `osascript` runs per round, all on the blocking pool. A command runs one fixed script chosen by
+   (player, action) and resets the cache; with no player open it is refused (503) without running
+   anything.
    YouTube Music in Chrome is the first tab whose address starts with `https://music.youtube.com/`
    (windows scanned in order, one filtered `tabs of w whose URL starts with ...` query per window
    rather than one Apple Event per tab, so many tabs stay well inside the 4 s timeout). A constant JavaScript runs in that tab (`execute ... javascript`): the state of its
@@ -145,14 +163,18 @@ installs an update (see [updates.md](updates.md)).
    minimised or hidden window releases it; restoring takes it again; exit releases it. The state
    is one `Arc<AtomicBool>` read by `GET /api/wake`, a guarded page route with exactly the checks of
    the media state `GET`, answering `{"held":true|false}` and nothing else (Windows and Linux
-   always `false`). The page asks once when its own lock is missing or refused (see
+   always `false`). `POST /api/wake/off` (the page's "Screen awake" switch turned off) releases
+   the assertion at once and keeps it released while the window shows; `POST /api/wake/on` takes it
+   again if the window shows. Both answer the same `{"held":...}`. The page asks once when its own
+   lock is missing or refused (see
    [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)). `GET /api/system` is unchanged.
 
 ## Outside calls
 
 The running app makes one kind of external call, and only the Rust backend makes it: the update
-check and, when the user installs, the download of the installer, both from this project's GitHub
-releases (see [updates.md](updates.md)). Nothing about the user is sent, and the page never reaches
+check and, when the user asks to update now or on next start, the download of the installer
+(`/api/update/download` or `/defer`), both from this project's GitHub releases (see
+[updates.md](updates.md)). Nothing about the user is sent, and the page never reaches
 the network. Windows uses system APIs in-process: `GetSystemTimes`,
 `GlobalMemoryStatusEx`, `GetSystemPowerStatus`, the Windows.Media.Control session manager, and
 WASAPI (Core Audio) loopback with `timeBeginPeriod(1)` while the meter runs. No PowerShell and no
@@ -173,7 +195,8 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
   signed.
 - No request data reaches a command or a system call. The only actions are the six fixed media
   commands and metering. Nothing about titles, audio values, notice titles or bodies, or the token
-  is logged. There is no logging at all.
+  is logged. The updater writes only fixed failure lines to stderr (`eprintln!` in
+  `update/mod.rs`), with no content.
 - Streams: the audio stream is one at a time, a new one ends the old one, a frame that the socket
   cannot take is dropped, never queued, and frames come at least 12 ms apart. The notice stream is
   one at a time with at most 20 lines waiting (the oldest is dropped) and a `{}` heartbeat every 25 s
@@ -189,18 +212,20 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
 
 ## Tests
 
-Rust, `cargo test` in `src-tauri` (unit and router tests): `--port` parsing, `HOMEBASE` parsing (only `1` is on), the guard order for every
-check, the action limiter, the webhook (each check in order, signature, timestamp window, dedupe,
-rate limit, bounded read), the envelope and `cleanText` parity, ISO time parsing, the hub and the
+Rust, `cargo test` in `src-tauri` (unit and router tests): `--port` parsing, the bind retry (address
+in use only, 3 s), `HOMEBASE` parsing (only `1` is on), the guard order for every check, the action
+limiter, the webhook (each check in order, signature, timestamp window, dedupe, rate limit, bounded
+read), the envelope and `cleanText`, ISO time parsing, the hub and the
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
 source (rate, stop after 2 s, restart gaps, dispose), the analyzer maths, the parsers, frame and
 body formatting, the media body, `friendly_app_name`, the macOS `osascript` output parser, the
 player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), the updater (see [updates.md](updates.md)), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), `MacMedia` single flight, the
 2 s cache and the cache reset after a command (with a fake runner), the Darwin 23.2 version gate
 and the interleaved and planar sample mixing, the router with in-memory requests and a
-real loopback socket. `cargo clippy -- -D warnings` and `cargo fmt --check` run in CI. The
-Windows-only code (WASAPI, the media session, the system calls) is type-checked from Linux with
-`cargo check --target x86_64-pc-windows-msvc` and has no runtime test yet. The macOS-only code
+real loopback socket. `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` run in CI.
+The Windows-only code (WASAPI, the media session, the system calls) is not checked from Linux (no CI
+job builds that target) and has no runtime test yet; the Windows job of `desktop.yml` compiles it
+when it builds the installer. The macOS-only code
 (the Core Audio tap, the process runner) is type-checked and linted from Linux in CI with
 `cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings` (clang compiles the one
 C file in the dependency tree; nothing is linked). The macOS job of `desktop.yml` builds the
@@ -217,7 +242,7 @@ Testing on a Mac (manual checks, not automated):
   and the six controls work after Chrome's View, Developer, Allow JavaScript from Apple Events is
   switched on (progress and Restart need it too). With it off, only the tab title shows and the
   controls fail.
-- The footer shows "Screen awake: on (kept by the app)", the display stays on past the system
+- The footer pill reads "Screen awake" (title "kept by the app"), the display stays on past the system
   display sleep time, and it sleeps normally while the window is minimised
   (`pmset -g assertions` lists "Project Illusion is showing the illusion" only while it shows).
 - The sound meter on macOS 14.2 or later asks for System Audio Recording once and reacts to music.
@@ -241,9 +266,11 @@ Testing on a Mac (manual checks, not automated):
 - macOS privacy grants (Automation for Spotify, Music and Google Chrome, System Audio Recording) are tied to the
   app's code signature. An ad-hoc signature changes with every build, so macOS may ask again after
   each update, including an in-app update. Developer ID signing would keep them.
-- In-app updates need the owner's one-time key setup before the first tagged release; until then
-  the app reports updates as not supported (see [updates.md](updates.md)). The first version with
-  updates must be installed by hand.
+- The release overlay ([tauri.updater.conf.json](../../src-tauri/tauri.updater.conf.json)) carries
+  the update public key, and a tagged build needs the `TAURI_SIGNING_PRIVATE_KEY` secret (the
+  Desktop workflow stops without it). A build without that overlay, such as `pnpm desktop:build`,
+  reports updates as not supported (see [updates.md](updates.md)). The first version with updates
+  must be installed by hand.
 - If System Audio Recording is denied, the tap may still be created and deliver silence, so the
   meter shows no signal instead of `needs-permission`. Check System Settings, Privacy and Security.
 - The macOS meter keeps the tap it made at the start of a stream. If the default output device

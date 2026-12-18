@@ -9,7 +9,11 @@ Remember the owner's choices.
 ## Data model
 
 The table in TECH_SPEC section 5, including `showBubble`, `bubbleAutoHide` and `bubblePosition`
-(0.6.0), `notifications` and `notificationReactions` (0.8.0, both default true) and `soundSensitivity` (0.9.0, a number from 0.25 to 2, default 1), `soundSensitivityObject` and `soundSensitivityBackground` (0.10.0, the same range, default 1; a save without them loads as 1). `backgroundDirection` keeps its two values; for the Zollner lines (0.10.0) `reverse` means Falling, lines that slant the other way, instead of a reversed clock. `updateCheck` (0.15.0, boolean, default true: the desktop app checks for a newer release at start and every 24 hours) and `updateSkipped` (0.15.0, `''` or a plain `x.y.z`, at most 29 characters, default `''`: the version the user chose to skip). The player state (`media*`) and the update state (`updateSupported`, `updateState`, `updateLatest`, `updateEntries`, `updateMessage`) are runtime state and are never saved. Stored as one entry, `project-illusion:settings`, holding
+(0.6.0), `notifications` and `notificationReactions` (0.8.0, both default true) and `soundSensitivity` (0.9.0, a number from 0.25 to 2, default 1), `soundSensitivityObject` and `soundSensitivityBackground` (0.10.0, the same range, default 1; a save without them loads as 1). `backgroundDirection` keeps its two values; for the Zollner lines (0.10.0) `reverse` means Falling, lines that slant the other way, instead of a reversed clock. `updateCheck` (0.15.0, boolean, default true: the desktop app checks for a newer release at start and every 24 hours) (0.19.0: it now only controls the automatic daily check; the footer pill can always check by hand), `screenAwake` (0.19.0, boolean, default true: keep the screen awake while the page shows; a save without it loads as true) and no longer `updateSkipped` (0.19.0: the setting and "Skip this version" were removed, and an old saved value is dropped when the settings are read). The player state (`media*`), the screen-awake status (`wake`, `wakeNote`), the fullscreen status
+(`fullscreen`, `fullscreenNote`) and the update state (`updateSupported`, `updateInstallable`,
+`updateState`, `updateLatest`, `updateEntries`, `updateMessage`, `updateMode`, `updateProgress`,
+`updateSpeed`, `updateFlash`, `updateCountdown`, `updateWhatsNew`, `updateDialogOpen`) are runtime
+state and are never saved. Stored as one entry, `project-illusion:settings`, holding
 `{ "version": 1, "settings": { ... } }`.
 
 ## Code map
@@ -24,9 +28,10 @@ The table in TECH_SPEC section 5, including `showBubble`, `bubbleAutoHide` and `
 
 Load at start and validate on every read. Sliders save on release (the `change` event at drag end),
 not on every `input` event. Buttons and other controls save on click. A drag still updates the
-picture live without writing storage. With reduce motion on, the session starts with both layers
-stopped without changing the saved `objectSpeed`, `backgroundSpeed`, `objectColourSpeed` and `backgroundColourSpeed`: the layer holds are runtime
-state and the loop uses the effective speed.
+picture live without writing storage. With reduce motion on, the session starts with all four layer
+holds set (the motion and the colour of each layer) without changing the saved `objectSpeed`,
+`backgroundSpeed`, `objectColourSpeed` and `backgroundColourSpeed`: the holds are runtime state and
+the loop uses the effective speed.
 
 ## Outside calls
 
@@ -40,7 +45,7 @@ non-boolean `whiteDwarf`, `gravity`, `breatheObject`, `breatheBackground`, `soun
 `rainbowObject` or `rainbowBackground` becomes false, a non-boolean `notifications` or `notificationReactions` becomes true, a non-boolean `floating` becomes true, a
 `objectColourSpeed` or `backgroundColourSpeed` that is not one of `SPEEDS` becomes 1 (a valid legacy `colourSpeed` from before the split is used for both instead, and is not written again), an invalid `spin` becomes `cw`, an invalid
 `backgroundDirection` becomes `forward`, and a non-boolean `cursorReactions` or `keyboardReactions`
-becomes true. A non-boolean `updateCheck` becomes true, and an `updateSkipped` that is not `''` or `x.y.z` becomes `''`. A `soundSensitivity`, `soundSensitivityObject` or `soundSensitivityBackground` that is not a number from 0.25 to 2 becomes 1. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
+becomes true. A non-boolean `updateCheck` or `screenAwake` becomes true. A stored `updateSkipped` is ignored (unknown keys are dropped). A `soundSensitivity`, `soundSensitivityObject` or `soundSensitivityBackground` that is not a number from 0.25 to 2 becomes 1. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
 steps of 0.25, 4, 8) falls back to 1. The storage version stays 1, so an entry saved before 0.4.0
 loads with the new fields at their defaults, and so does an entry saved before 0.5.0. Each layer
 colour (`objectPreset`, `objectHue`, `objectStrength` and the three `background` ones) is checked
@@ -54,7 +59,8 @@ slice they select changed. An ESLint rule bans `localStorage` outside `persisten
 
 ## Tests
 
-Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed` and the legacy `colourSpeed`), the speed
+Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed`, the legacy `colourSpeed`, `updateCheck` and `screenAwake`, a non-boolean
+becoming true), the speed
 set (4 and 8 valid, 3 invalid), speed 0 kept, an entry from 0.3.0 loading with new defaults, the Low
 hold leaving the saved speed alone, reduced motion
 not overwriting speeds, throwing storage. Tests are not written yet (deferred by the owner).

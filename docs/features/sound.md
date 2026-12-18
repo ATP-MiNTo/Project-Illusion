@@ -101,7 +101,8 @@ constant, and held at the base with no fresh sound or with reduced motion.
    so frames are not rounded to the 15.6 ms tick; the loop sleeps until the next frame, about 60 wakeups a second) analyses with biquad filters: bass is a 20
    Hz high-pass then a 4th-order 250 Hz low-pass, mid a 20 Hz high-pass, a 4th-order 250 Hz
    high-pass, then a 4th-order 4 kHz low-pass, treble a 4th-order 4 kHz high-pass then a 12 kHz
-   low-pass. Filters are cheaper than an FFT and robust. If the default device changes it reopens.
+   low-pass. Filters are cheaper than an FFT and robust. If the capture fails (for example the device is
+   removed), it waits 1 s and opens the new default device.
 7. macOS 14.2 or later: the helper checks `os.release()` and `xcode-select -p` (so that
    `/usr/bin/swiftc` never opens the installer dialog). On the first stream it hashes
    `audio-tap.swift` (SHA-256, first 16 hex), writes that copy and compiles it with
@@ -131,7 +132,8 @@ In the desktop app the capture is in-process: on Windows a thread on WASAPI shar
 rest of this section describes the Node helper.
 
 The page calls only `GET /api/audio` and `GET /api/audio/stream`, with `X-Illusion-Client: 1`,
-`credentials: 'omit'` and `cache: 'no-store'`. The helper runs `powershell.exe` (Windows) or
+`credentials: 'omit'` and `cache: 'no-store'`. The helper runs Windows PowerShell 5.1 by absolute
+path (Windows) or
 `/usr/bin/xcode-select -p`, `/usr/bin/swiftc` and the compiled program (macOS), all by absolute path,
 without a shell, with fixed arguments. No network.
 
@@ -182,8 +184,8 @@ and Playwright with a fake audio helper for the reactions and the per-layer soun
 
 - The desktop app's macOS tap (`audio/macos.rs`) has been run on a Mac: the capture was confirmed
   silent because the IO proc id was passed to Core Audio with the wrong layout (a doubled
-  `Option`), so the audio callback was never attached; 0.14.1 fixes that. If the default output changes during a stream, it keeps the old tap (the Windows meter
-  re-opens): a known gap.
+  `Option`), so the audio callback was never attached; 0.14.1 fixes that. If the default output changes during a stream, it keeps the old tap; the Windows meter re-opens
+  only when its capture fails, such as when the device is removed: a known gap.
 - Not run on Windows yet (the build session had Linux only). The PowerShell C# and the
   Swift are reviewed against the Core Audio APIs but not compiled; the owner must try them.
 - macOS 14.2 is the first version with process taps. If the permission is denied the tap may deliver

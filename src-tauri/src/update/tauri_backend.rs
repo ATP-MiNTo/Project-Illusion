@@ -6,8 +6,10 @@
 //! [`updater_config_enabled`] says the entry is complete and its key is not the placeholder.
 //! Otherwise updates are "not supported" and nothing here ever runs.
 
-use super::{Release, UpdateBackend};
+use super::{Progress, Release, UpdateBackend};
 use crate::media::BoxFut;
+use base64::Engine;
+use minisign_verify::{PublicKey, Signature};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
@@ -50,13 +52,40 @@ impl UpdateBackend for Unsupported {
     fn check(&self) -> BoxFut<'_, Result<Option<Release>, ()>> {
         Box::pin(async { Err(()) })
     }
-    fn install(&self) -> BoxFut<'_, bool> {
+    fn download<'a>(&'a self, _progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
+        Box::pin(async { Err(()) })
+    }
+    fn verify(&self, _bytes: &[u8]) -> bool {
+        false
+    }
+    fn install(&self, _bytes: Arc<Vec<u8>>) -> BoxFut<'_, bool> {
         Box::pin(async { false })
     }
 }
 
+/// Whether `bytes` carry a valid minisign signature made with the key `pubkey`. Both strings are
+/// as the updater config and `latest.json` hold them: the base64 of the minisign text. Anything
+/// that does not decode, or does not match, is `false`.
+pub fn verify_signature(bytes: &[u8], signature: &str, pubkey: &str) -> bool {
+    fn text(b64: &str) -> Option<String> {
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .ok()?;
+        String::from_utf8(raw).ok()
+    }
+    let (Some(key), Some(sig)) = (text(pubkey), text(signature)) else {
+        return false;
+    };
+    let (Ok(key), Ok(sig)) = (PublicKey::decode(&key), Signature::decode(&sig)) else {
+        return false;
+    };
+    key.verify(bytes, &sig, true).is_ok()
+}
+
 struct Plugin {
     app: AppHandle,
+    /// `plugins.updater.pubkey` of the app's config.
+    pubkey: String,
     /// The update the last check found; installed as is, so nothing is fetched twice.
     found: Mutex<Option<Arc<Update>>>,
 }
@@ -82,18 +111,38 @@ impl UpdateBackend for Plugin {
         })
     }
 
-    fn install(&self) -> BoxFut<'_, bool> {
+    fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
         Box::pin(async move {
-            let update = self
-                .found
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            let Some(update) = update else {
+            let update = self.found().ok_or(())?;
+            let mut done = 0u64;
+            // The plugin verifies the signature against the configured key before it returns.
+            update
+                .download(
+                    |chunk, total| {
+                        done = done.saturating_add(chunk as u64);
+                        progress(done, total);
+                    },
+                    || {},
+                )
+                .await
+                .map_err(|_| ())
+        })
+    }
+
+    fn verify(&self, bytes: &[u8]) -> bool {
+        let Some(update) = self.found() else {
+            return false;
+        };
+        verify_signature(bytes, &update.signature, &self.pubkey) && update.verify(bytes).is_ok()
+    }
+
+    fn install(&self, bytes: Arc<Vec<u8>>) -> BoxFut<'_, bool> {
+        Box::pin(async move {
+            let Some(update) = self.found() else {
                 return false;
             };
-            // The plugin verifies the signature against the configured key before it installs.
-            if update.download_and_install(|_, _| {}, || {}).await.is_err() {
+            // The plugin verifies the signature again before it installs.
+            if update.install(&bytes[..]).is_err() {
                 return false;
             }
             // Windows hands over to the installer inside the call above; macOS restarts here.
@@ -102,12 +151,32 @@ impl UpdateBackend for Plugin {
     }
 }
 
+impl Plugin {
+    /// The update the last check found.
+    fn found(&self) -> Option<Arc<Update>> {
+        self.found
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
 /// The updater for this app. `enabled` is [`updater_config_enabled`] of the app's config, which
 /// is also what decided whether the plugin was registered.
 pub fn platform_backend(app: AppHandle, enabled: bool) -> Arc<dyn UpdateBackend> {
     if enabled {
+        let pubkey = app
+            .config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|e| e.get("pubkey"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         Arc::new(Plugin {
             app,
+            pubkey,
             found: Mutex::new(None),
         })
     } else {
@@ -158,7 +227,61 @@ mod tests {
         let b = Unsupported;
         assert!(!b.supported());
         assert!(b.check().await.is_err());
-        assert!(!b.install().await);
+        let progress = |_: u64, _: Option<u64>| {};
+        assert!(b.download(&progress).await.is_err());
+        assert!(!b.verify(b"x"));
+        assert!(!b.install(Arc::new(b"x".to_vec())).await);
+    }
+
+    // The sample key, signature and data of the `minisign-verify` documentation, wrapped the way
+    // the updater config and `latest.json` carry them (base64 of the minisign text).
+    const KEY_LINE: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    const SIG_TEXT: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1633700835\tfile:test\tprehashed\nwLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==";
+
+    fn b64(text: &str) -> String {
+        base64::engine::general_purpose::STANDARD.encode(text)
+    }
+
+    fn good_key() -> String {
+        b64(&format!(
+            "untrusted comment: minisign public key\n{KEY_LINE}\n"
+        ))
+    }
+
+    #[test]
+    fn a_valid_signature_verifies() {
+        assert!(verify_signature(b"test", &b64(SIG_TEXT), &good_key()));
+    }
+
+    #[test]
+    fn changed_bytes_are_rejected() {
+        assert!(!verify_signature(b"tesT", &b64(SIG_TEXT), &good_key()));
+        assert!(!verify_signature(b"", &b64(SIG_TEXT), &good_key()));
+    }
+
+    #[test]
+    fn bad_input_is_rejected_without_a_panic() {
+        let sig = b64(SIG_TEXT);
+        let key = good_key();
+        // Not base64, empty, not UTF-8, not minisign text.
+        assert!(!verify_signature(b"test", "!!!", &key));
+        assert!(!verify_signature(b"test", &sig, "!!!"));
+        assert!(!verify_signature(b"test", "", &key));
+        assert!(!verify_signature(b"test", &sig, ""));
+        let not_utf8 = base64::engine::general_purpose::STANDARD.encode([0xff, 0xfe, 0xfd]);
+        assert!(!verify_signature(b"test", &not_utf8, &key));
+        assert!(!verify_signature(b"test", &sig, &not_utf8));
+        assert!(!verify_signature(b"test", &b64("hello"), &key));
+        assert!(!verify_signature(b"test", &sig, &b64("hello")));
+        // The key and the signature swapped, and a signature from another key.
+        assert!(!verify_signature(b"test", &key, &sig));
+        let other = b64(
+            "untrusted comment: minisign public key\nRWQ0000000000000000000000000000000000000000000000000000000000000\n",
+        );
+        assert!(!verify_signature(b"test", &sig, &other));
+        // A damaged signature body.
+        let damaged = SIG_TEXT.replace("RUQf6LRC", "RUQf6LRD");
+        assert!(!verify_signature(b"test", &b64(&damaged), &key));
     }
 }
 

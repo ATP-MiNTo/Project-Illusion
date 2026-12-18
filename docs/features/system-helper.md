@@ -5,8 +5,8 @@ Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [9](../TECH_
 ## Purpose
 
 Gives the page CPU, memory and power readings, and the current media player's state and six
-commands, and meters the system audio as three numbers, which a browser cannot do itself. It is the only part of the app that acts on the
-computer, so it is zero trust.
+commands, and meters the system audio as four numbers (loudness, bass, mid, treble), which a browser
+cannot do itself. It is the only part of the app that acts on the computer, so it is zero trust.
 
 ## Data model
 
@@ -14,15 +14,17 @@ computer, so it is zero trust.
 
 `GET /api/media`: `{ available, active, playing, title, artist, app, position, duration, canSeek }`
 (see [TECH_SPEC 9](../TECH_SPEC.md#9-system-helper-api)). `POST /api/media/<action>` with action
-`play`, `pause`, `toggle`, `next`, `previous` or `restart`: 204 or `{"ok":false}`.
+`play`, `pause`, `toggle`, `next`, `previous` or `restart`: 204, or `{"ok":false}` with 429 (one
+command in flight, or 5 started in a second) or 503 (the command failed).
 
 `GET /api/wake`: `{ held: boolean }`, always `false` here (the desktop app answers `true` while it
-keeps the display awake; see [desktop-app.md](desktop-app.md)).
+keeps the display awake; see [desktop-app.md](desktop-app.md)). `POST /api/wake/on` and
+`POST /api/wake/off` (the page's "Screen awake" switch) answer `{"held":false}` here and do nothing.
 
-`GET /api/update`, `POST /api/update/check`: `{"supported":false}` here, and `POST /api/update/install`:
-409 `{"ok":false}`. Only the desktop app updates itself (see [updates.md](updates.md)); the stub
-passes the same guard as the media routes (GET for the state, POST with `Origin` for the other two)
-and makes no network call.
+`GET /api/update`, `POST /api/update/check`: `{"supported":false}` here; `POST /api/update/download`,
+`/defer` and `/install`: 409 `{"ok":false}`; `POST /api/update/seen`: 204. Only the desktop app
+updates itself (see [updates.md](updates.md)); the stub passes the same guard as the media routes
+(GET for the state, POST with `Origin` for the others) and makes no network call.
 
 `GET /api/notify`: `{ available }` (a HomeBase token is set). `GET /api/notify/stream`: one notice per
 line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, answered 202, 200
@@ -48,6 +50,12 @@ line, `{}` as heartbeat. `POST /homebase/notify`: HomeBase's signed message, ans
   the script that wraps the Windows media session API.
 - [media/macos.ts](../../services/system-helper/src/media/macos.ts): the fixed `osascript` scripts.
 - [media/service.ts](../../services/system-helper/src/media/service.ts): picks the backend by system.
+- [wake/handler.ts](../../services/system-helper/src/wake/handler.ts) and
+  [update/handler.ts](../../services/system-helper/src/update/handler.ts): the stubs for the routes
+  that only the desktop app answers for real (see Known gaps). Both are mounted by
+  [index.ts](../../services/system-helper/src/index.ts).
+- [bin-paths.ts](../../services/system-helper/src/bin-paths.ts): the absolute paths of the Windows
+  PowerShell, `osascript`, `pgrep`, `swiftc` and `xcode-select`.
 
 - The notice routes, the webhook and the hub are in the `src/notify/` folder, listed in
   [notifications.md](notifications.md). `checkRequest` also guards the two `/api/notify` paths.
@@ -92,7 +100,8 @@ No network. In the desktop app on Windows nothing is run: system readings, media
 system APIs in-process (no PowerShell, no child). In the desktop app on macOS the audio meter is
 in-process too (no `swiftc`, no child); only `pmset`, `pgrep` and `osascript` run, by absolute path
 with fixed arguments and no shell, one at a time, from a blocking thread, with a 4 s timeout, and at
-most three `pgrep` and three `osascript` runs per 2 s round (Spotify, Music, Google Chrome). Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. macOS: `pmset -g batt` and `vm_stat`; for media, `/usr/bin/pgrep -x Spotify` and
+most three `pgrep` and three `osascript` runs per 2 s round (Spotify, Music, Google Chrome). Notices: `HOMEBASE_HUB_TOKEN` from the environment, nothing else. The Node helper on macOS reads power with `pmset -g batt` and memory with `vm_stat`,
+both by name through `PATH`; for media, `/usr/bin/pgrep -x Spotify` and
 `-x Music` (exit 0 means running, so no app is launched and no "where is" prompt appears), then
 `/usr/bin/osascript` with fixed scripts for the running apps (macOS asks once per app to allow
 Automation). The script joins its fields with the ASCII unit separator (31), so a title with a
@@ -129,13 +138,15 @@ is in flight and at most 5 start per second (429). The action names, the Windows
 the macOS scripts are constants; request data never reaches a command line, an argument or stdin.
 The child's script path is resolved from the module location. Child output lines over 8 KiB are
 ignored and fields are validated. Text fields are trimmed, stripped of control characters and cut
-to 200 characters. Nothing about the media is logged. Media executables are started by absolute path (`src/bin-paths.ts`), never through PATH;
+to 200 characters. Nothing about the media is logged. Media executables are started by absolute path (`src/bin-paths.ts`), never through PATH (the
+readings' `vm_stat`, `pmset` and battery `powershell.exe` are the exception, see Known gaps);
 `SystemRoot` is used only when it is an absolute Windows path without `"<>|?*`, else `C:\\Windows`.
 No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
 Two kinds of request reach the helper. Page requests (`/api/system`, `/api/media`, `/api/audio`,
-`/api/wake`, `/api/update`, `/api/notify`) keep every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
+`/api/wake` and its `/on` and `/off`, `/api/update` and its five POST routes, `/api/notify`) keep
+every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
 it does not use `checkRequest` and has its own checks, in order, failing closed, with short fixed
 JSON errors and no `Access-Control-*` header: path exactly (sub-path 404), single Host (403), POST
 only (405 with `Allow: POST`), no query (400), token set (503), no `Origin` or `Sec-Fetch-Site`
@@ -146,7 +157,7 @@ is the only route that takes a body. The token is read once from `HOMEBASE_HUB_T
 logged. Details: [notifications.md](notifications.md).
 
 Audio is zero trust like media: `/api/audio`, `/api/audio/stream` and `/api/wake` get exactly the checks of a
-media state `GET`, never an `Access-Control-*` header, and a failed check starts nothing. At most one
+media state `GET` (the wake and update POST routes the checks of a media action `POST`), never an `Access-Control-*` header, and a failed check starts nothing. At most one
 stream and one audio child; the child stops within 2 s after the last stream closes and when the
 server closes or the process exits; it restarts at most once every 30 s; its stdin accepts no
 commands; each line is capped at 256 characters and validated; audio values are never logged. The
@@ -190,8 +201,9 @@ folder checks. Not written yet (deferred by the owner).
 - `/api/update` exists here as a stub (`services/system-helper/src/update/handler.ts`, mounted in
   both the dev and the preview server), so the page has one contract. The page shows no update
   control when `supported` is false.
-- `GET /api/wake` exists here too, with the same guard, and always answers `{"held":false}`: only the
-  desktop app holds a power assertion. The page then uses the browser's own wake lock.
+- `GET /api/wake` and `POST /api/wake/on` and `/off` exist here too, with the same guard, and always
+  answer `{"held":false}`: only the desktop app holds a power assertion. The page then uses the
+  browser's own wake lock, and the switch only changes the page's own request.
 
 - `audio.ps1` and `audio-tap.swift` are reviewed against the Windows Core Audio and macOS 14.2
   process tap APIs but were not compiled or run (Linux build session). The owner must try them

@@ -4,15 +4,17 @@ Companion documents: [PRD.md](PRD.md), [architecture.md](architecture.md).
 
 ## 1. Summary
 
-A static Vite app served on `127.0.0.1`, rendering with Three.js, plus a small Vite plugin that
-reports system CPU, memory and power. The same server is also built in Rust inside a Tauri 2
-desktop app (`src-tauri`) that Windows users install from one file.
+A static Vite app served on `127.0.0.1`, rendering with Three.js, plus a small Vite plugin (the
+system helper) that reports system CPU, memory and power, reads and controls the media player,
+meters the system audio, relays HomeBase notices, and answers the update and wake routes (as
+unsupported there). The same server is also built in Rust inside a Tauri 2 desktop app
+(`src-tauri`) that Windows, macOS and Linux users install from one file.
 
 ## 2. Stack
 
 | Tool | Version |
 |---|---|
-| Node | 22 (`.nvmrc`) |
+| Node | 22 (`.nvmrc`; `engines` says 22.12 or later) |
 | pnpm | 10.28.0 (`packageManager`), workspaces |
 | TypeScript | 5.9.3 |
 | Vite | 8.3.8 |
@@ -23,10 +25,10 @@ desktop app (`src-tauri`) that Windows users install from one file.
 | Prettier | 3.10.1 |
 | Zod | pin the current 4.x at M1 |
 | Tauri | 2.x (`@tauri-apps/cli` 2.13.1, crate versions in `src-tauri/Cargo.lock`) |
-| Rust | stable, edition 2021 (the desktop app only) |
+| Rust | stable, edition 2021, `rust-version` 1.90 (the desktop app only) |
 
 Pin exact versions. If two do not work together, stop and tell the owner. Vitest and Playwright are
-not installed in 0.2.0, because tests are deferred (see section 11). Also pinned: `@types/three`
+not installed yet, because tests are deferred (see section 11). Also pinned: `@types/three`
 0.186.0 (the 0.186.1 types are not published), `typescript-eslint` 8.74.0, `@eslint/js` 10.0.1,
 `globals` 17.15.0, `@types/node` 22.20.7 and Zod 4.6.7.
 
@@ -37,11 +39,11 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 ## 3. Repository layout
 
 ```
-apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,notify,persistence,test}
+apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,notify,persistence,update}
 packages/{schema,geometry,quality,colour}     scope @pi/*
-services/system-helper/{src,src/media,src/audio,src/notify,scripts}
-src-tauri/{src,src/system,src/media,src/audio,src/notify,icons}   the desktop app
-e2e/
+services/system-helper/{src,src/media,src/audio,src/notify,src/update,src/wake,scripts}
+src-tauri/{src,src/system,src/media,src/audio,src/notify,src/update,icons}   the desktop app
+e2e/                                          planned, not in the repo yet
 scripts/
 docs/
 .github/workflows/{ci.yml,desktop.yml}
@@ -49,9 +51,11 @@ docs/
 
 ## 4. Running the app
 
-`scripts/start.sh` (with `start.command` and `start.cmd`) checks Node and pnpm, installs and builds
-only when a hash of the sources changed, serves the build on `127.0.0.1:5173` with a strict port,
-and opens the browser. Options: `--port N`, `--no-browser`. `pnpm start` runs it. Every text file is
+`scripts/start.mjs` checks Node 22 and pnpm, installs (`pnpm install --frozen-lockfile`) and builds
+only when a hash of the sources changed (kept in `.start-cache/source-hash`), serves the build with
+`vite preview` on `127.0.0.1:5173` with a strict port, and opens the browser. Options: `--port N`,
+`--no-browser`. `pnpm start` runs it directly. `scripts/start.sh`, `start.command` and `start.cmd`
+check that Node is installed and then run it. Every text file is
 checked out with LF line endings on every OS, so Prettier's check passes on Windows. The one exception is
 `.cmd`, which uses CRLF (set in `.gitattributes`).
 
@@ -59,8 +63,9 @@ checked out with LF line endings on every OS, so Prettier's check passes on Wind
 
 `pnpm desktop:build` runs `pnpm build` and `tauri build` and writes an NSIS `.exe` and an `.msi`
 (Windows), a dmg and app (macOS) or a deb and AppImage (Linux) under `src-tauri/target/release/bundle`.
-The app binds `127.0.0.1:5173` (`--port N` overrides; a busy port is a native error dialog) and
-serves the embedded bundle and every helper route. The window loads that URL, so Host, Origin and
+The app binds `127.0.0.1:5173` (`--port N` overrides; an address still in use is retried for 3 s,
+then a busy port is a native error dialog), serves the embedded bundle and every helper route, and a
+second launch only brings the first window forward. The window loads that URL, so Host, Origin and
 `Sec-Fetch-Site` checks are unchanged. `pnpm desktop:dev` runs `tauri dev`. The Windows
 installers are unsigned. The macOS app targets Apple Silicon (`aarch64-apple-darwin`, macOS 11 or
 later; `x86_64-apple-darwin` still compiles) and is signed ad hoc (`signingIdentity` `-`, no hardened
@@ -71,11 +76,13 @@ from `src-tauri/Info.plist` and an entitlements file for the day the hardened ru
 In the desktop app the macOS meter is a Core Audio process tap in-process (no `swiftc`, no child,
 macOS 14.2 or later, checked from `kern.osrelease`) and macOS media runs `pgrep` and `osascript` with
 fixed scripts (Spotify, Music, YouTube Music in Google Chrome), cached for 2 s with one shared round,
-and the app holds a display-sleep power assertion while its window shows (`GET /api/wake`).
+and the app holds a display-sleep power assertion while its window shows and the page's Screen awake
+setting is on (`GET /api/wake`; the page sends `POST /api/wake/on` or `/off`).
 Updates (0.15.0, Windows and macOS only): release builds pass `--config src-tauri/tauri.updater.conf.json`
 (`pnpm desktop:build --config ...`), which adds `bundle.createUpdaterArtifacts` and `plugins.updater`
 (public key, the GitHub releases endpoint, Windows `passive` install) and needs the signing key in
-`TAURI_SIGNING_PRIVATE_KEY`. A plain `pnpm desktop:build` needs neither. Details:
+`TAURI_SIGNING_PRIVATE_KEY`. A plain `pnpm desktop:build` needs neither. Under HomeBase (`HOMEBASE=1`) the app never downloads,
+defers or installs an update. Details:
 [features/updates.md](features/updates.md), [features/desktop-app.md](features/desktop-app.md).
 
 ## 5. Settings
@@ -99,7 +106,6 @@ previews live without a storage write.
 | `breatheObject`, `breatheBackground` | boolean | false |
 | `rainbowObject`, `rainbowBackground` | boolean | false |
 | `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
-| `colourSpeed` | one of `SPEEDS` | 1 |
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
 | `soundLevel`, `soundFrequency` | boolean | false |
@@ -114,11 +120,13 @@ previews live without a storage write.
 | `quality` | `auto`, `ultra`, `max`, `high`, `medium`, `low` | `auto` |
 | `interval` | 5, 15, 25, 50, 100 | 15 |
 | `updateCheck` | boolean (desktop app only) | true |
-| `updateSkipped` | `''` or `x.y.z`, at most 29 characters | `''` |
+| `screenAwake` | boolean | true |
 
 A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
 `triangle`. The level Auto picks is never saved. The panel page is runtime state and is never saved. The
-storage version stays 1: a field missing from an older entry falls back to its default alone.
+storage version stays 1: a field missing from an older entry falls back to its default alone. A saved
+`colourSpeed` from before the colour speed split is not a field: it is only the fallback of
+`objectColourSpeed` and `backgroundColourSpeed`.
 
 ## 6. Quality logic
 
@@ -146,7 +154,7 @@ Auto from system CPU:
   least 5 points below the limit.
 - Frame timing: about 3 s of sustained overload lowers one level, whatever the interval. It never
   raises above what readings allow. After a calm period of 60 s the frame limit lifts one step; if
-  that fails, double the wait.
+  that fails, double the wait, up to 16 minutes.
 - Compute Pressure `cpu` (Chromium): `serious` caps at Medium, `critical` forces Low.
 - The level in use is the lowest any signal allows.
 - Ignore frame samples while hidden or while both speeds are 0, and just after a resize, tab return
@@ -217,8 +225,9 @@ them while Low holds, and show a note when the saved speed is above 2.
   the bend follows `gravity` at detail 2 or more while the object shows. The face lightness is the
   same `fxApply` helper (top .97, left .9, right .8, dark .66). The halo is a quad behind the body
   drawn additively. Both it and Gravity read the object's wide-blurred silhouette: baked once, on
-  first need, by `ShadowBaker.bakeWide` (the silhouette is first drawn into one antialiased 512 px
-  target, up to 4 samples, so its edge moves by sub-texels; the blur starts from that) into a 256 px render target (half floats where the card can
+  first need, by `ShadowBaker.bakeWide` (the silhouette is first drawn into one antialiased target of twice
+  the texture size, 512 px by default, up to 4 samples, so its edge moves by sub-texels; the blur
+  starts from that) into a render target of the texture size, 256 px by default (half floats where the card can
   draw to them, so the slope has no 8-bit steps), and baked again on context restore. The blur
   spread is about 0.2 object units, so the field reaches about half a radius past the outline. The
   Mobius strip tumbles in 3D, so it bakes a disc of radius 0.9 instead (halo and gravity alike).
@@ -260,15 +269,19 @@ them while Low holds, and show a note when the saved speed is above 2.
   reaches a command line.
 - `GET /api/system` accepts `GET` only, requires a Host of `127.0.0.1` or `localhost` with the
   served port, takes no input and sends no CORS headers.
-- Every `/api/media` and `/api/audio` request passes these checks in this order and fails closed:
+- Every page request to `/api/media`, `/api/audio`, `/api/wake`, `/api/update` and `/api/notify`
+  passes these checks in this order and fails closed:
   1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
-     `toggle`, `next`, `previous`, `restart`), or `/api/audio`, `/api/audio/stream`, `/api/wake`,
-     `/api/update`, `/api/update/check` or `/api/update/install`; anything else under `/api/media`,
-     `/api/audio`, `/api/wake` or `/api/update` is 404.
+     `toggle`, `next`, `previous`, `restart`), `/api/audio`, `/api/audio/stream`, `/api/wake`,
+     `/api/wake/on`, `/api/wake/off`, `/api/update`, `/api/update/check`, `/api/update/download`,
+     `/api/update/defer`, `/api/update/install`, `/api/update/seen`, `/api/notify` or
+     `/api/notify/stream`; anything else under `/api/media`, `/api/audio`, `/api/wake`, `/api/update`
+     or `/api/notify` is 404.
   2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
-  3. Method: `GET` for the state, both audio paths and `/api/update`, `POST` for an action and for
-     `/api/update/check` and `/api/update/install`; else 405 with `Allow`. `OPTIONS` is 405,
-     so a CORS preflight fails.
+  3. Method: `GET` for the state, both audio paths, `/api/wake`, `/api/update`, `/api/notify` and
+     `/api/notify/stream`; `POST` for an action, `/api/wake/on`, `/api/wake/off` and the update
+     actions (`/check`, `/download`, `/defer`, `/install`, `/seen`); else 405 with `Allow`. `OPTIONS`
+     is 405, so a CORS preflight fails.
   4. No query string; else 400.
   5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header
      without a preflight, and the preflight fails.
@@ -287,8 +300,9 @@ them while Low holds, and show a note when the saved speed is above 2.
   ends the previous one), and is stopped (stdin closed, then killed) within 2 s after the last
   stream closes, when the server closes and when the process exits. It restarts at most once every
   30 s after a crash. Its stdin accepts no commands. Each output line is capped at 256 characters
-  and validated (finite numbers, clamped to 0 to 1) before it is forwarded; at most about 50 lines
-  a second are forwarded; a full socket drops frames and never queues them. The stream ends when
+  and validated (finite numbers, clamped to 0 to 1) before it is forwarded; a frame less than 12 ms
+  after the last forwarded one is dropped (the children send about 60 a second); a full socket drops
+  frames and never queues them. The stream ends when
   the request closes. Audio values are never logged. Windows compiles the shipped inline C# of
   `audio.ps1` in memory with the .NET compiler of Windows. macOS compiles the shipped
   `audio-tap.swift` with `/usr/bin/swiftc -O` (fixed arguments, 120 s timeout) into
@@ -315,13 +329,14 @@ them while Low holds, and show a note when the saved speed is above 2.
   cleaned and cut to 120 and 240 characters, `data` is dropped, nothing is logged and the token is
   never logged or echoed. The stream is one at a time, `{}` every 25 s, with at most 20 lines
   waiting for a slow socket.
-- Updates (desktop app only): `GET /api/update`, `POST /api/update/check` and
-  `POST /api/update/install` pass the eight checks above, like the media routes. `GET` never starts a
-  fetch. The check is single-flight, at most one fetch a minute, 20 s long; the install is one at a
-  time and only from the `available` state. This is the one exception to "no external calls": only
+- Updates (desktop app only): `GET /api/update` and the `POST` routes `/api/update/check`,
+  `/download`, `/defer`, `/install` and `/seen` pass the eight checks above, like the media routes.
+  `GET` never starts a fetch. The check is single-flight, at most one fetch a minute, 20 s long. A
+  download starts only from `available`, a defer from `available` or `ready`, and an install only
+  from `ready` or `deferred`, one at a time. This is the one exception to "no external calls": only
   the desktop app's Rust backend, through `tauri-plugin-updater`, may request one kind of thing, the
   update manifest and installer from `https://github.com/ATP-MiNTo/Project-Illusion/releases`,
-  only when the page asks and, for a check, only while the `updateCheck` setting is on. It installs
+  only when the page asks and a check runs only while the `updateCheck` setting is on (the daily check) or when the person clicks the footer pill. It installs
   only an installer whose signature verifies against the public key built into the app, sends
   nothing about the user, and logs neither the notes, the address nor the key. The page gets no
   Tauri IPC permission and never reaches GitHub. The Node helper makes no such call.
@@ -348,7 +363,7 @@ them while Low holds, and show a note when the saved speed is above 2.
 | Value | macOS | Windows |
 |---|---|---|
 | CPU | Two `os.cpus()` snapshots about 1 s apart | Same |
-| Memory | `vm_stat` or `memory_pressure` (`os.freemem()` reads too low) | `os.freemem()` and `os.totalmem()` |
+| Memory | `vm_stat` (`os.freemem()` reads too low, so it is the fallback only) | `os.freemem()` and `os.totalmem()` |
 | Power | `pmset -g batt` | `Win32_Battery` |
 
 Linux has no extra reading but power: it comes from `/sys/class/power_supply` (fixed path, no
@@ -414,35 +429,57 @@ use its events too, so unplugging applies at once.
 ### Wake
 
 `GET /api/wake` returns exactly `{ "held": boolean }` (`Cache-Control: no-store`, no CORS headers) and
-passes the same checks as the media state `GET`. In the desktop app on macOS `held` is true while the
-app holds an IOKit `PreventUserIdleDisplaySleep` assertion, which it does while its window is visible
-and not minimised; everywhere else, and in the Node helper, it is `false`. The page asks it only when
-`navigator.wakeLock` is missing or refused.
+passes the same checks as the media state `GET`. `POST /api/wake/on` and `POST /api/wake/off` (no
+body) set the page's Screen awake setting in the app and answer the same way; the app starts with it
+on. In the desktop app on macOS `held` is true while the app holds an IOKit
+`PreventUserIdleDisplaySleep` assertion, which it does while its window is visible and not minimised
+and the setting is on; everywhere else, and in the Node helper (which does nothing on `on` or `off`),
+it is `false`. The page asks it only when `navigator.wakeLock` is missing or refused.
 
 ### Update
 
-Desktop app only. All three routes pass the checks of section 8 and send `Cache-Control: no-store`
-and no CORS headers.
+Desktop app only. The routes pass the checks of section 8 and send `Cache-Control: no-store` and no
+CORS headers.
 
 - `GET /api/update`: the cached state, never starts a fetch.
 - `POST /api/update/check`: runs or joins the check (one shared fetch; a fetch finished under 60 s
-  ago is not repeated) and returns the state.
-- `POST /api/update/install`: 202 `{"ok":true}` when the state was `available` and the install has
-  started in the background, else 409 `{"ok":false}`. After the install the app restarts.
+  ago is not repeated) and returns the state. It starts only from `idle`, `none`, `available` or
+  `error`; while a download or an install owns the state it answers from the cache.
+- `POST /api/update/download`: 202 `{"ok":true}` when the state was `available`. The download runs in
+  the background and ends `ready`, with the verified installer held in memory; else 409
+  `{"ok":false}`.
+- `POST /api/update/defer`: 202 when the state was `available` (the download is saved for the next
+  start) or `ready` (the installer it holds is saved); the state ends `deferred`. Else 409.
+- `POST /api/update/install`: 202 `{"ok":true}` when the state was `ready` or `deferred` and the install
+  has started in the background, else 409 `{"ok":false}`. After the install the app restarts.
+- `POST /api/update/seen`: 204. Clears the what's-new notes shown after an install.
+- Under HomeBase (`HOMEBASE=1`) download, defer and install always answer 409.
+- At start, before the window exists, a saved update (`pending.bin` and `pending.json` in the app
+  data `update` folder) is looked up again, for 15 s at most. When the release check finds the same
+  version and the saved file verifies against the updater key, it is installed and the app restarts.
+  A different version or a file that does not verify deletes the saved files; an offline start keeps
+  them.
 
-State (exact shape; `latest` is `null` unless `available` or `installing`; `entries` newest first,
-only entries newer than the installed version up to `latest`):
+State (exact shape; `latest` is `null` unless an update was found, and it stays set through
+`downloading`, `ready`, `deferred` and `installing`; `entries` newest first, only entries newer than
+the installed version up to `latest`; `installable` is `false` under HomeBase; `mode` (`now` or `next`)
+is set while a download or an install owns the state; `progress` (`{"done","total"}`, `total` `null`
+when unknown) is set while downloading; `whatsNew` holds the notes of the update just installed until
+it is seen):
 
 ```json
-{ "supported": true, "state": "idle|checking|none|available|installing|error", "current": "0.15.0",
-  "latest": "0.16.0", "entries": [{ "version": "0.16.0", "date": "2027-01-02",
-  "groups": [{ "title": "Added", "items": ["..."] }] }] }
+{ "supported": true, "installable": true,
+  "state": "idle|checking|none|available|downloading|ready|deferred|installing|error",
+  "current": "0.19.0", "latest": "0.20.0", "entries": [{ "version": "0.20.0", "date": "2027-01-02",
+  "groups": [{ "title": "Added", "items": ["..."] }] }], "mode": null, "progress": null,
+  "whatsNew": null }
 ```
 
 Not supported (no updater config or the placeholder key, or the Node helper): `supported` is false,
-`state` is `idle`, `latest` is `null`, `entries` is `[]` (the Node helper sends `{"supported":false}`
-only). The release source is `latest.json` on GitHub Releases: `version`, `notes` (the newest 30
-CHANGELOG entries as markdown), `pub_date` and `platforms` (`darwin-aarch64`, `windows-x86_64`) with a
+`state` is `idle`, `latest` is `null`, `entries` is `[]`, `installable` is `false` and `mode`,
+`progress` and `whatsNew` are `null` (the Node helper sends `{"supported":false}` only). The
+release source is `latest.json` on GitHub Releases: `version`, `notes` (the newest 30 CHANGELOG
+entries as markdown), `pub_date` and `platforms` (`darwin-aarch64`, `windows-x86_64`) with a
 `signature` and a `url`. See [features/updates.md](features/updates.md).
 
 ### Audio
@@ -495,8 +532,9 @@ and may press the background's key reaction (see [notifications.md](features/not
 ## 10. Front end
 
 - Plain DOM and CSS. A small store with subscribe and selectors.
-- Registries list objects and backgrounds. Each implements `create`, `update(frame, input)` and
-  `dispose`; an entry may carry direction labels. Adding one changes no core or UI code.
+- Registries list objects and backgrounds. Each background implements `create`, `update(frame, input)`
+  and `dispose`, and each object `create`, `update(dt, frame)` and `dispose`; a background entry may
+  carry direction labels. Adding one changes no core or UI code.
 - `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
@@ -519,10 +557,16 @@ and may press the background's key reaction (see [notifications.md](features/not
   `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
   reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,
   `soundHueObject` and `soundHueBackground` (turns), added in `fxApply` for layers without a
-  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.175 + 0.825 x level` and
-  Sound hue slews `soundHue` towards `clamp(treble - bass) x 60` degrees (at most 60 degrees a
-  second), both only while sound is fresh and that layer's colour is not held; otherwise they ease
-  back to the base, and the loop sleeps once settled.
+  Rainbow. Per layer, Sound pulse multiplies the `strength` target by `0.175 + 0.825 x level`, where
+  the level is the loudness after that layer's sensitivity, and Sound hue slews `soundHue` towards
+  `clamp(treble - bass, -1, 1) x 60` degrees, each band re-gained by the same sensitivity first (at
+  most 60 degrees a second). Both apply only while sound is fresh and that layer's colour is not
+  held; otherwise they ease back to the base, and the loop sleeps once settled.
+- Updates (`apps/web/src/update`): the footer pill and the update dialogs read `GET /api/update` and
+  post `check`, `download`, `defer`, `install` and `seen`. A daily check (every 24 hours, while the
+  `updateCheck` setting is on) runs while the page is open. While a download or an install runs, the
+  state is read once a second, paused while the tab is hidden. Where the helper reports
+  `supported: false`, nothing is shown and nothing more is asked.
 - Reduced motion: the object, the background and the colour run at an effective speed of 0 for the
   session, and their sliders show 0; the colour starts at the base colour. Moving a slider releases
   that layer, and its new value saves on release. Until then the saved speed is kept.
@@ -547,7 +591,11 @@ and may press the background's key reaction (see [notifications.md](features/not
   edge animates over 320 ms only on a panel toggle. The Windows helper cleans the app id
   (`friendlyAppName`). Page 2 has a "Music" group after Reactions, before the Performance and Menu groups. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
-  status. It stays on while both speeds are 0. It needs a secure context, which localhost is.
+  status. It stays on while both speeds are 0. It needs a secure context, which localhost is. With
+  the Screen awake setting (`screenAwake`) off, the page releases its lock, requests none and sends
+  `POST /api/wake/off` (`/on` first, when the setting is back on). Where the browser has no lock, or
+  refuses it, the page asks the desktop app (`GET /api/wake`) and shows "kept by the app" when it
+  holds the display awake.
 - Fullscreen needs a click.
 
 ## 11. Testing
@@ -595,7 +643,9 @@ and may press the background's key reaction (see [notifications.md](features/not
   needed and aborts at Low, beats start the reaction, the per-layer Sound pulse and Sound hue
   colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
-- Deferred by the owner: no tests are written in 0.2.0. This section is the plan.
+- Deferred by the owner: no TypeScript tests are in the repo yet (`package.json` has no `test`,
+  `test:coverage`, `test:scripts` or `e2e` script). The Rust desktop app has unit tests (`cargo test`
+  in `src-tauri`). This section is the plan.
 - Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, the media bubble with Spotify and Music on macOS and with Spotify, the Windows media
   player and a browser tab on Windows (including the macOS Automation prompt), sound on both
@@ -606,17 +656,17 @@ and may press the background's key reaction (see [notifications.md](features/not
 
 On pull requests:
 
-- `checks`: paths-check, typecheck, lint, format:check, test:coverage, build, bundle-check.
-- `e2e`: Playwright Chromium, with failure output uploaded.
-- `docs`: script tests, docs-check, `version-check --base origin/<base>`.
-- `rust`: in `src-tauri`, `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
+- `checks`: paths-check, typecheck, lint, format:check, build, bundle-check.
+- `docs`: docs-check, `version-check --base origin/<base>`.
+- `rust`: in `src-tauri`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, a macOS
+  type check from Linux (`cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings`,
+  no linking) and `cargo test`.
 
-`desktop.yml` builds the bundles on a `v*` tag or by hand (Windows and macOS required, Linux allowed to
-fail for now). The macOS job runs on Apple Silicon and verifies the bundle: a `.dmg` exists,
-`codesign --verify --deep --strict` passes and both usage descriptions are in the built `Info.plist`.
-The `rust` job also runs `cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings`
-from Linux, so the macOS code is type-checked on every change (no linking).
-- `helper`: system helper tests on macOS and Windows runners.
+`desktop.yml` builds the bundles on a `v*` tag or by hand (Windows, macOS and Linux, all required;
+Linux is not part of the updates). The macOS job runs on Apple Silicon and verifies the bundle: a
+`.dmg` exists, `codesign --verify --deep --strict` passes, the binary is arm64 and both usage
+descriptions are in the built `Info.plist`. The Linux job checks that the `.deb` installs
+`/usr/bin/project-illusion`, which HomeBase starts.
 
 On a `v*` tag `desktop.yml` builds Windows and macOS with `--config src-tauri/tauri.updater.conf.json`
 and the signing key from the repository secrets (it fails at once if the key is still the
@@ -624,8 +674,8 @@ placeholder or the secret is missing), then a `release` job writes `latest.json`
 `scripts/release-manifest.mjs` and creates the GitHub release with the installers, the updater
 archives, the signatures and `latest.json`. A manual run stays unsigned and makes no release.
 
-In 0.2.0 only `checks` (without `test:coverage`) and `docs` (without script tests) exist; the `e2e`
-and `helper` jobs wait for the tests.
+Today CI has `checks`, `docs`, `rust` and `desktop.yml`. The `e2e` and `helper` jobs, and the
+`test:coverage` and script test steps, wait for the tests.
 
 ## 13. Versioning and changelog
 
@@ -637,9 +687,10 @@ time for the menu footer.
 
 ## 14. Conventions
 
-See [CLAUDE.md](../CLAUDE.md). Check scripts are `.mjs` with `*.test.mjs` run by `node --test`.
+See [CLAUDE.md](../CLAUDE.md). Check scripts are `.mjs`; their `*.test.mjs` tests, run by `node --test`,
+are planned and not in the repo yet.
 `check-paths.mjs` fails on paths that differ only by letter case. `check-bundle.mjs` fails if the
-production build contains test hooks or the start-up script exceeds 800 kB gzipped.
+production build contains test hooks or the entry script exceeds 800 KiB gzipped.
 
 ## 15. Milestones
 

@@ -1,6 +1,12 @@
 import type { Level, Power } from '@pi/quality';
 import type { Settings } from '@pi/schema';
-import type { UpdateEntry, UpdateStateName } from '../update/update-client.ts';
+import type {
+  UpdateEntry,
+  UpdateMode,
+  UpdateProgress,
+  UpdateStateName,
+  UpdateWhatsNew,
+} from '../update/update-client.ts';
 import { Store } from './store.ts';
 
 /** The two panel pages. Runtime only; the panel always starts on the first. */
@@ -62,8 +68,22 @@ export interface AppState extends Settings {
   /** The version on offer, as `x.y.z`, and its notes (newest first). Stable between changes. */
   updateLatest: string | null;
   updateEntries: readonly UpdateEntry[];
-  /** A short error from the last install try, or ''. */
+  /** A short error from the last download or install try, or ''. */
   updateMessage: string;
+  /** Whether the download is for now or for the next start; null when none is under way. */
+  updateMode: UpdateMode | null;
+  /** Bytes so far while downloading, else null. */
+  updateProgress: UpdateProgress | null;
+  /** Download speed in bytes per second, smoothed over the polls; 0 until known. */
+  updateSpeed: number;
+  /** What the footer pill shows for 3 s after a manual check. */
+  updateFlash: 'none' | 'uptodate' | 'failed';
+  /** Seconds left before the downloaded update installs; null when no countdown runs. */
+  updateCountdown: number | null;
+  /** The notes of the update just installed, until the person has seen them. */
+  updateWhatsNew: UpdateWhatsNew | null;
+  /** Whether the update dialog is open (the pill, a check or a finished download open it). */
+  updateDialogOpen: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -109,6 +129,13 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     updateLatest: null,
     updateEntries: [],
     updateMessage: '',
+    updateMode: null,
+    updateProgress: null,
+    updateSpeed: 0,
+    updateFlash: 'none',
+    updateCountdown: null,
+    updateWhatsNew: null,
+    updateDialogOpen: false,
   });
 }
 
@@ -158,7 +185,7 @@ export function pickSettings(s: Readonly<AppState>): Settings {
     quality: s.quality,
     interval: s.interval,
     updateCheck: s.updateCheck,
-    updateSkipped: s.updateSkipped,
+    screenAwake: s.screenAwake,
   };
 }
 

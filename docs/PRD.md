@@ -63,24 +63,31 @@ Page 1, "Shapes & colour":
    then 4 presets, a hue slider and a strength slider that edit the selected layer or both and
    show their values (section 5.5)
 
-Page 2, "Motion & effects", in five groups:
+Page 2, "Motion & effects", in these groups, in order:
 
 1. "Object": motion slider, the Rotation button, which switches between clockwise and
    counter-clockwise on each click, the "Spin" switch (only while the cube is selected), the
-   "Floating", "White dwarf" and "Gravity" switches (section 5.2), and the "Breathe" and "Rainbow"
+   "Floating", "White dwarf" and "Gravity" switches (section 5.2), the "Breathe" and "Rainbow"
    switches for the object colour, then its "Colour speed" slider, shown only while the object's
-   Breathe or Rainbow is on (section 5.5)
+   Breathe or Rainbow is on, and the "Sound pulse" and "Sound hue" switches with the object's
+   "Sound sensitivity" slider, shown only while one of them is on (section 5.5)
 2. "Background": motion slider, the Direction button (section 5.3), and the "Breathe" and
    "Rainbow" switches for the background colour, then its own "Colour speed" slider, shown only
-   while the background's Breathe or Rainbow is on
-3. "Reactions": switches for Cursor and Keyboard, both on by default
+   while the background's Breathe or Rainbow is on, and the background's "Sound pulse", "Sound hue"
+   and "Sound sensitivity" controls, shown the same way (section 5.5)
+3. "Reactions": switches for Cursor and Keyboard, both on by default, then the "Sound level" and
+   "Sound frequency" switches (both off by default), the "Sound sensitivity" slider and a status
+   line (section 5.3)
 4. "Music": a "Show music bubble" switch at the right end of the heading (default on, no visible
    label, named for screen readers). While it is off the rest of the group folds away. Below it: the
    "Auto-hide music bubble" switch (default off), the "Position" control (a 3 by 2 grid: Top left, Top centre, Top right, Bottom
    left, Bottom centre, Bottom right; default Bottom right) and a status line: "Not available on this system", "Nothing
-   playing" or "Playing from <app>". These rows collapse, and leave the tab order, while
+   playing", "Playing from <app>" or "Playing". These rows collapse, and leave the tab order, while
    "Show music bubble" is off (section 5.8)
-5. "Performance": "Quality" label with the current quality beside it, then the quality slider;
+5. "Notifications": a "Show notifications" switch at the right end of the heading and the
+   "Notification reactions" switch with a status line. The section is hidden until the app can
+   connect to HomeBase (section 5.9)
+6. "Performance": "Quality" label with the current quality beside it, then the quality slider;
    "Update interval" label with the current interval beside it, then the interval slider (both
    interval lines only when quality is Auto; the saved interval still applies in manual modes);
    CPU and memory figures
@@ -94,8 +101,12 @@ and the separator after it are hidden, and with it the object's Colour speed sli
 the object restores every control as it was.
 
 Last on page 2, after Performance and a separator, a "Menu" group holds the auto-hide menu button
-toggle (default off); page 1 does not show it. Shared bottom of the panel on both pages: the
-fullscreen note when shown, and a footer with wake lock status and app version.
+toggle (default off) and, in the desktop app only, the "Check for updates daily" switch (default
+on); page 1 does not show it. Shared bottom of the panel on both pages: the fullscreen note when
+shown, and a footer. The footer holds the "Screen awake" pill (a switch that shows whether the
+screen is being kept awake, default on, section 5.7) and the app version. In the desktop app it also
+holds an update pill, which shows the update state, checks for updates when clicked and opens the
+update dialog when there is an update (section 6.2).
 
 The current page is not saved. It survives closing and reopening the panel and returns to page 1 on
 reload.
@@ -156,7 +167,7 @@ Gravity (default off), an independent switch that works on every object. The bac
 round the object's own shape, not a circle: a triangle bends the pattern differently from a square,
 and a spinning shape drags the bend round with it. The light is pulled toward the shape along the
 outline and the pull fades to nothing about half an object radius out. It follows the floating
-bob. Gravity runs only at High and Max, and is off at Medium and Low (the switch keeps its value).
+bob. Gravity runs only at High, Max and Ultra, and is off at Medium and Low (the switch keeps its value).
 The Mobius strip tumbles in 3D, so its outline changes all the time; it bends the background round
 a soft disc instead.
 
@@ -280,7 +291,8 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
   are disabled with the reason without it). Sound pulse makes the layer's strength follow the
   loudness of the sound the computer plays (17.5% at silence, 100% at full loudness); with Breathe
   also on, the two multiply. Sound hue shifts the layer's hue by up to 60 degrees either way,
-  warmer with more bass and cooler with more treble, never faster than 60 degrees a second. A
+  turning up with more treble than bass and down with more bass, never faster than 60 degrees a
+  second. A
   Rainbow layer keeps its own hue and ignores Sound hue. Neither is affected by the Colour speed,
   and neither shows the Colour speed slider. With no sound (not available, Low quality, tab hidden,
   reduced motion) the layer eases back to its base colour.
@@ -313,7 +325,10 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 
 ### 5.7 Behaviour
 
-- The screen stays awake while the page is visible.
+- The screen stays awake while the page is visible and the "Screen awake" setting is on (default
+  on). Where the desktop app's web view cannot hold a wake lock (macOS), the app keeps the display
+  awake itself, the pill still reads "Screen awake" and its tooltip says "kept by the app". With the
+  setting off the page holds no lock and the pill reads "Screen can sleep".
 - Fullscreen from the icon button in the panel header.
 - Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
   be switched off in the panel (page 2, Reactions). Input must be designed so more sources can be
@@ -323,9 +338,8 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - The music bubble is described in section 5.8.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
-- The colour layer chosen on page 1 is not remembered; the panel starts on Object. A save from
+- The colour layer chosen on page 1 is not remembered; the panel starts on Both. A save from
   before 0.5.0 that holds one colour fills both the object and the background colour.
-- The screen also stays awake while both motion sliders are at 0.
 - With the system "reduce motion" setting on, the object, the background and the colour start
   stopped for that session, and the colour starts at the base colour. Saved speeds are not
   overwritten until the user moves a slider and releases it. The object moves for the panel without
@@ -370,7 +384,7 @@ panel is hidden until the app can connect. See [notifications.md](features/notif
 
 ### 6.2 Security and privacy
 
-- Local only. No data collection. No external calls, except that the desktop app may look for a newer release of itself on this project's GitHub releases (when the page asks and the setting is on) and install it only if it is signed with the app's updater key.
+- Local only. No data collection. No external calls, except that the desktop app may look for a newer release of itself on this project's GitHub releases: at start and every 24 hours while "Check for updates daily" is on, and when the person clicks the update pill. A release is downloaded only when the person asks for it, and is installed only when the person asks or at the next start, and only if it is signed with the app's updater key.
 - The system helper is reachable only from the same computer and only from this page. It reads
   CPU, memory, power and the current player's title, artist and position, and it measures the
   loudness, bass and treble of the system audio. Its only actions are to play, pause, skip or
@@ -441,7 +455,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Backgrounds | All eight animated |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
 | Rotation | One button, clockwise or counter-clockwise, for the shapes that turn (three, and the cube with Spin on) |
-| Panel order | Object (with colour), Background, Performance |
+| Panel order | Page 1: Object, then Background with its Colour group. Page 2: Object, Background, Reactions, Music, Notifications, Performance, Menu |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
 | Cafe wall motion | Neighbouring rows slide opposite ways |

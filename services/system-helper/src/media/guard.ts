@@ -6,9 +6,14 @@ export const MEDIA_PATH = '/api/media';
 export const AUDIO_PATH = '/api/audio';
 export const AUDIO_STREAM_PATH = '/api/audio/stream';
 export const WAKE_PATH = '/api/wake';
+export const WAKE_ON_PATH = '/api/wake/on';
+export const WAKE_OFF_PATH = '/api/wake/off';
 export const UPDATE_PATH = '/api/update';
 export const UPDATE_CHECK_PATH = '/api/update/check';
 export const UPDATE_INSTALL_PATH = '/api/update/install';
+export const UPDATE_DOWNLOAD_PATH = '/api/update/download';
+export const UPDATE_DEFER_PATH = '/api/update/defer';
+export const UPDATE_SEEN_PATH = '/api/update/seen';
 export const NOTIFY_API_PATH = '/api/notify';
 export const NOTIFY_STREAM_PATH = '/api/notify/stream';
 export const CLIENT_HEADER = 'x-illusion-client';
@@ -28,9 +33,14 @@ export type Route =
   | { readonly kind: 'audio' }
   | { readonly kind: 'audio-stream' }
   | { readonly kind: 'wake' }
+  | { readonly kind: 'wake-on' }
+  | { readonly kind: 'wake-off' }
   | { readonly kind: 'update' }
   | { readonly kind: 'update-check' }
   | { readonly kind: 'update-install' }
+  | { readonly kind: 'update-download' }
+  | { readonly kind: 'update-defer' }
+  | { readonly kind: 'update-seen' }
   | { readonly kind: 'notify' }
   | { readonly kind: 'notify-stream' };
 
@@ -71,6 +81,18 @@ export function isUpdatePath(url: string | undefined): boolean {
   return path === UPDATE_PATH || path.startsWith(`${UPDATE_PATH}/`);
 }
 
+/** The routes that are POSTs; every other route is a read-only GET. */
+const POST_KINDS: ReadonlySet<Route['kind']> = new Set([
+  'action',
+  'wake-on',
+  'wake-off',
+  'update-check',
+  'update-install',
+  'update-download',
+  'update-defer',
+  'update-seen',
+]);
+
 function single(value: string | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
@@ -79,7 +101,7 @@ function single(value: string | string[] | undefined): string | undefined {
  * Zero-trust checks for every page request to the helper's media, audio and notice routes, in a
  * fixed order, failing closed: path, Host, method, query, client header, Origin, Sec-Fetch-Site,
  * body. The audio, wake, update-state and notice paths are read-only GETs and get exactly the
- * checks of the media state GET; the two update actions are POSTs like the media actions. (HomeBase's `POST /homebase/notify` is not a page request and has its own checks in
+ * checks of the media state GET; the wake switch and the update actions are POSTs like the media actions. (HomeBase's `POST /homebase/notify` is not a page request and has its own checks in
  * `notify/webhook-guard.ts`.)
  */
 export function checkRequest(req: GuardInput): Verdict {
@@ -101,12 +123,22 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'audio-stream' };
   } else if (path === WAKE_PATH) {
     route = { kind: 'wake' };
+  } else if (path === WAKE_ON_PATH) {
+    route = { kind: 'wake-on' };
+  } else if (path === WAKE_OFF_PATH) {
+    route = { kind: 'wake-off' };
   } else if (path === UPDATE_PATH) {
     route = { kind: 'update' };
   } else if (path === UPDATE_CHECK_PATH) {
     route = { kind: 'update-check' };
   } else if (path === UPDATE_INSTALL_PATH) {
     route = { kind: 'update-install' };
+  } else if (path === UPDATE_DOWNLOAD_PATH) {
+    route = { kind: 'update-download' };
+  } else if (path === UPDATE_DEFER_PATH) {
+    route = { kind: 'update-defer' };
+  } else if (path === UPDATE_SEEN_PATH) {
+    route = { kind: 'update-seen' };
   } else if (path === NOTIFY_API_PATH) {
     route = { kind: 'notify' };
   } else if (path === NOTIFY_STREAM_PATH) {
@@ -114,8 +146,7 @@ export function checkRequest(req: GuardInput): Verdict {
   } else {
     return deny(404);
   }
-  const readOnly =
-    route.kind !== 'action' && route.kind !== 'update-check' && route.kind !== 'update-install';
+  const readOnly = !POST_KINDS.has(route.kind);
 
   // 2. Host: this machine's loopback name with the served port. One Host header only.
   const hostCount = req.rawHeaders

@@ -43,7 +43,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
 5. Play or pause: `toggle`. After every command the page asks for a fresh state at once. Clicks
    during a command are ignored.
 6. Auto-hide: with it on, the bubble fades after 3 s without pointer movement or a key press and
-   returns on movement, a key press or focus inside it, or when a song starts.
+   returns on movement, a key press or focus inside it, or when a song starts. It does not fade while
+   it has keyboard focus.
 7. Position: the picker is a 3 by 2 grid (Top left, Top centre, Top right; Bottom left, Bottom
    centre, Bottom right). The bubble follows the panel like the object: while the panel is open,
    left positions sit at the left edge of the free area (panel right edge plus 24 px) and centre
@@ -65,9 +66,9 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".
 10. The Music group on page 2 has the Show switch at the right end of its heading (no visible label;
-   the accessible name is "Show music bubble"). Below it, in a collapsing block, are the Auto-hide
-   switch, the Position control (two rows) and the status line: "Not available on this system",
-   "Nothing playing" or "Playing from <app>". While Show is off the block folds away (the same
+   the accessible name is "Show music bubble"). Below it, in a collapsing block, are the "Auto-hide music
+   bubble" switch, the Position control (two rows) and the status line: "Not available on this system",
+   "Nothing playing", "Playing from <app>" or "Playing" when no app name is known. While Show is off the block folds away (the same
    `collapse` as the Object picker) and is `inert`, so its controls leave the tab order.
 
 ## Outside calls
@@ -112,5 +113,5 @@ tests of the helper side are in [system-helper.md](system-helper.md). Tests are 
   second line, so no measuring code runs.
 - Decision: clicking the bubble while the panel is open closes the panel (the bubble is outside the
   menu).
-- No seek bar, no volume, no album art, no choice of player: the helper controls the system's
-  current player only.
+- No seek bar, no volume, no album art, no choice of player: the helper controls one player at a
+  time: the first that is playing, otherwise the first one open.

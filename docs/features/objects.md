@@ -53,15 +53,17 @@ travelling light's position in 3D.
    meshes.
 2. Selecting an object disposes the old one (geometry, materials, render targets), creates the new
    one and saves the choice.
-3. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen. The
-   stage passes the direction, `canSpin` and `floating` in one reused `ObjectFrame`.
+3. Each frame the object updates from elapsed time and `objectSpeed`; at 0 it is frozen, and so is
+   a hidden object. Reduced motion holds the speed at 0. The stage passes the direction, `canSpin`
+   and `floating` in one reused `ObjectFrame`.
 4. Spinning shapes accumulate their angle from `dt x speed x direction`, so a change of direction
    or speed continues from the current angle. The cube turns about the vertical axis (a turntable,
    not a wheel in the picture plane) while `cubeSpin` is on: `cw` is left to right (the near side
    moves towards the right), `ccw` right to left, at the object's motion speed. Its angle is
    integrated, so it never jumps, and it keeps its angle when it is switched off.
-   The bob (9 s, 0.035 of the radius, vertical only) is scaled by an amount that eases to 0 in about
-   half a second when `floating` goes off and back to 1 when it goes on; its phase carries on.
+   The bob (9 s, 0.035 of the radius, vertical only) is scaled by an amount that eases to 0 when
+   `floating` goes off (a time constant of 1/8 s, so 98 percent of the way in half a second) and back
+   to 1 when it goes on; its phase carries on.
 5. Opening the panel moves the object to the centre of the uncovered area; closing moves it back.
 
 How the impossible joins are built:
@@ -97,7 +99,8 @@ How the impossible joins are built:
   using the shortest angular difference so the wrap at a full turn is no jump: about 5 small bakes a
   second at 1x, at most one per frame at the fastest speed. The Gravity field (the bar-outline wide
   target) is baked at every change of angle, once per update, so the bend turns as smoothly as the
-  cube; that is one antialiased 512 px silhouette render and five 256 px blur passes per frame, but only while Gravity
+  cube; that is one antialiased silhouette render at twice the field size (512 px at High, 1024 px at
+  Max and Ultra) and five blur passes at the field size per frame, but only while Gravity
   is on (`star.bend` above 0) and the cube turns. While the bend is 0 the field is not baked; its
   baked angle then differs from the cube's, and `gravityTexture()` bakes it once before it is read
   again. Each field keeps its own last-baked angle. When the turn stops, one last bake at the stopped
@@ -156,10 +159,11 @@ Tests are not written yet (deferred by the owner).
   generalising the triangle's beam chain in 2D (`ring.ts`). Replace them when the drawing is
   attached.
 - The cube is a 3D construction from the owner's reference and needs the owner's approval by eye.
-  Differences: it is shaded in theme tones rather than line art, its thickness (half the border) is
-  measured from the drawing's floor band (about 0.54 of the border), and the drawing's vertical
-  edges are about 12 percent shorter than a true orthographic cube allows at those slopes, so the
-  silhouette is slightly taller than the drawing.
+  Differences: it is shaded in theme tones rather than line art. Its bars are one seventh of the edge
+  square in section, with depth equal to width, as the owner's reference shows. The drawing's
+  vertical edges are shorter than a true orthographic cube's at those slopes, so the model is
+  squashed vertically to 0.835 (`FRAME_BOX_SQUASH`), and its outline is fitted to the drawing's
+  corners (about 4 px rms at its scale).
 - The Impossible trident was removed in 0.5.0 and the cube was renamed "Cube". The cube may now
   spin (owner decision, 0.5.0), which overrides the earlier rule that it never turns. A cube that
   stops turning keeps its angle.

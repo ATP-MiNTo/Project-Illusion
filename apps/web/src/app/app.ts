@@ -154,9 +154,7 @@ export function startApp(root: HTMLElement): void {
     toggleFullscreen: () => {
       fullscreen.toggle();
     },
-    installUpdate: () => {
-      void updates.install();
-    },
+    updates,
     setPanelOpen: (open) => {
       if (store.get().panelOpen === open) return;
       store.set({ panelOpen: open });

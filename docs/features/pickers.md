@@ -40,7 +40,7 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
 5. Each tile has one object or background instance, made on first use and kept for the session, so
    its shader program is built once. Drawing and the live preview both use it. Before each draw and
    each preview it is put back to the state of a new instance (a background at 0.17 of its loop,
-   an object at rest: `ObjectInstance.restPose`, then the current theme), so a tile looks the same
+   an object at rest: `ObjectInstance.restPose`, then its effects re-synced with `syncEffects`), so a tile looks the same
    whether or not a preview ran.
 6. Warm-up (0.18.0): `Thumbnails.warmUp()` runs once after the loop starts. In idle time
    (`requestIdleCallback` with a 2 s timeout, or a 150 ms timer where it is missing) it makes one
@@ -59,11 +59,11 @@ None.
 
 No extra WebGL context. One live preview at most, redrawn at 30 per second at most from
 accumulated real time (the pixel readback stalls the GPU), and it reuses one buffer, so a preview
-frame allocates nothing. A drag past 4 px does not select. Arrows show only where objects are hidden. The
+frame allocates nothing. A drag past 4 px does not select. An object-row arrow shows only while tiles are scrolled out of view on its side. The
 hover effect is subtle and not clipped (the row has padding for it). The preview time is real time,
 not the layer's speed. Tile instances are disposed with the app, and when the graphics context is
 restored (canvases already drawn stay; the instances are made again when next needed). The trade is
-a little memory held for the 14 instances against a shader rebuild on every draw and hover.
+a little memory held for the 14 instances (6 objects, 8 backgrounds) against a shader rebuild on every draw and hover.
 
 ## Tests
 

@@ -15,7 +15,7 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake<br/>GET /api/update, POST /api/update/check and /install, desktop app only<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake, POST /api/wake/on and /off<br/>GET /api/update, POST /api/update/check, /download, /defer, /install and /seen, desktop app only<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
   end
   OS[macOS or Windows<br/>system readings, media player and system audio]
   HB[HomeBase<br/>local app, forwards app notices]
@@ -41,11 +41,16 @@ in-process (no PowerShell, no child). On macOS the system audio is metered in-pr
 Core Audio process tap (no Swift, no child), and the media player is read and controlled through
 `/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts (Spotify, Music and YouTube Music in
 Google Chrome), one short shared round at most every 2 s and no long-lived process. It also holds a
-macOS power assertion while its window shows, because a WKWebView refuses the page's wake lock;
-`GET /api/wake` tells the page. The desktop window loads the page from that server, so the
+macOS power assertion while its window shows and the page's "Screen awake" setting is on, because a
+WKWebView refuses the page's wake lock; `GET /api/wake` tells the page and `POST /api/wake/on` and
+`/off` carry the setting. The desktop window loads the page from that server, so the
 page is same-origin with the API and has no other channel. The one exception is the update check:
-only the desktop app's Rust backend may ask GitHub for the next release, and only when the page
-asks (`POST /api/update/check`), see [features/updates.md](features/updates.md).
+only the desktop app's Rust backend may ask GitHub for the next release and download it, and only
+when the page asks (`POST /api/update/check`, `/download` or `/defer`; a saved update is also
+looked up once at the next start), see [features/updates.md](features/updates.md). The app keeps
+three small files in `update/` under its data folder for that (a saved update, its record and the
+what's-new marker); the saved installer is verified again against the updater key before it is
+installed.
 
 ## Frame flow
 
@@ -60,7 +65,7 @@ sequenceDiagram
   R->>L: timestamp
   L->>L: apply frame cap, clamp delta
   L->>I: read state
-  L->>S: update object (dt x objectSpeed), skipped at 0
+  L->>S: update object (dt x objectSpeed), skipped at 0 or while hidden
   L->>S: update background (dt x backgroundSpeed), skipped at 0
   L->>S: place object for panel state and render once (see the render flow below)
   L->>Q: frame sample
@@ -79,11 +84,12 @@ flowchart LR
   BR --> CO --> C
 ```
 
-The glow (Ultra only; Max skips the bright and blur passes) is made from the object layer only, never from the background. The targets exist
-only while Max or Ultra is the level in use, and they cover only the object's box (the stage computes it
-each frame in drawing pixels, a multiple of 64 px of allocation, reused), so memory scales with the
-object and not the screen (about 64 MB for a 1000 x 1000 px box at 8 samples, half that at Max). Ultra also asks for a Display P3 canvas where the screen and
-the browser allow it. See [features/star-look.md](features/star-look.md) and
+The glow (Ultra only; Max skips the bright and blur passes) is made from the object layer only,
+never from the background. The targets exist only while Max or Ultra is the level in use, and they
+cover only the object's box (the stage computes it each frame in drawing pixels, a multiple of 64 px
+of allocation, reused), so memory scales with the object and not the screen (about 64 MB for a
+1000 x 1000 px box at 8 samples, half that at Max). Ultra also asks for a Display P3 canvas where the
+screen and the browser allow it. See [features/star-look.md](features/star-look.md) and
 [features/quality.md](features/quality.md).
 
 ## Reading flow
@@ -111,7 +117,7 @@ sequenceDiagram
 
   P->>H: GET /api/media (every 2 s, only while visible and the bubble is on)
   H->>H: zero-trust checks (path, Host, method, query, header, Origin, Sec-Fetch-Site)
-  H->>M: read state (Windows child process or macOS osascript; the desktop app reads Windows in-process)
+  H->>M: read state (Node helper: Windows child process or macOS osascript; desktop app: in-process on Windows, pgrep and osascript on macOS)
   H-->>P: nine fields
   P-->>B: store change, DOM update only if a value changed
   B->>H: POST /api/media/action (one at a time)
@@ -120,6 +126,9 @@ sequenceDiagram
 ```
 
 ## Sound flow
+
+The diagram shows the Node helper. The desktop app meters the system audio in-process on Windows and
+macOS, with no child process.
 
 ```mermaid
 sequenceDiagram
@@ -177,14 +186,18 @@ sequenceDiagram
 ### Security
 
 - Loopback only. No external calls, with one exception: the desktop app's Rust backend may fetch
-  the update manifest and installer from this project's GitHub releases, only when the page asks and
-  `updateCheck` is on, and installs only what the app's updater key signed. See TECH_SPEC section 8. The desktop app's server keeps every
-  rule below, and its page gets no Tauri IPC permission.
+  the update manifest and installer from this project's GitHub releases, only when the page asks
+  (a check runs while `updateCheck` is on, as the daily check, or when the person clicks the footer
+  pill), and installs only what the app's updater key signed. Under HomeBase the app may check and
+  show an update, but never downloads, saves or installs one. See TECH_SPEC section 8. The desktop
+  app's server keeps every rule below, and its page gets no Tauri IPC permission.
 - The helper is zero trust: it reads the system, the media player and the system audio (as numbers
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
   the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
-  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake`, `/api/update`, `/api/notify`) pass the path, Host, method,
-  query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is allowed, commands are
+  requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake` with `/on` and `/off`,
+  `/api/update` with `/check`, `/download`, `/defer`, `/install` and `/seen`, `/api/notify`) pass the
+  path, Host, method, query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is
+  allowed, commands are
   rate limited, and no CORS header is ever sent. HomeBase's `POST /homebase/notify` is the one other
   kind of request: it is not from the page, so it has its own ordered checks (path, Host, method,
   query, token, no `Origin` or `Sec-Fetch-Site`, JSON type, bounded length, rate limit, bounded read,
@@ -197,8 +210,9 @@ sequenceDiagram
 
 ## Testing layers
 
-Planned: unit tests for pure packages and parsers, component-level tests for the menu, Playwright
-for acceptance checks. None are written yet (deferred by the owner, see
+Rust unit tests in `src-tauri` run in CI (`cargo test`). The TypeScript layers are planned: unit
+tests for pure packages and parsers, component-level tests for the menu, and Playwright for
+acceptance checks. None are written yet (deferred by the owner, see
 [features/testing.md](features/testing.md)).
 
 ## Feature index
