@@ -36,6 +36,8 @@ a dated entry for that version. There is no "Unreleased" section.
   drops Auto a level.
 - A return to the tab during a slow system reading no longer starts a second reading right behind it.
 - The quality doc now says what the frame sampler really ignores, and its numbering is fixed.
+- The updater overlay test now expects the owner's public key, which main has carried since the key
+  was added (it still asserted the placeholder and failed `cargo test`).
 
 ## [0.17.0] - 2026-12-17
 
