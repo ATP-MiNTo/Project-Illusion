@@ -298,13 +298,14 @@ background is not dimmed. Exact shape and motion: [backgrounds](features/backgro
   for example `Auto (High)`.
 - Update interval slider with a dot thumb and stops `5`, `15`, `25`, `50`, `100` seconds, default
   15. Hidden unless quality is Auto. The saved interval still sets the helper poll in manual modes.
-- Max is sharper and has no frame cap. It is allowed only on mains power: on battery or unknown
+- Max is sharper and has no frame cap: it supersamples backgrounds (4 samples per pixel), draws the
+  object through a 4 sample layer, uses finer shadows and Mobius strip, and dithers, but has no
+  motion blur, glow or Display P3. It is allowed only on mains power: on battery or unknown
   power it is greyed out and the slider passes over it. A machine with no battery counts as mains.
   If Max is chosen and power is battery or unknown, it runs High, shows why, and returns to Max when
   mains is confirmed. Unplugging while on Max does the same.
-- Ultra is a manual level above Max: 4 samples per pixel, motion blur on fast backgrounds, a
-  multisampled object with a soft glow, finer shadows and Mobius strip, dither and Display P3 where
-  available. It is never picked by Auto and, like Max, is allowed only on mains power (greyed out
+- Ultra is a manual level above Max: all of Max, plus motion blur on fast backgrounds, an 8 sample
+  object with a soft glow, a finer Mobius strip and Display P3 where available. It is never picked by Auto and, like Max, is allowed only on mains power (greyed out
   and passed over together with Max; on battery or unknown power it runs High and shows why).
 - Auto follows system CPU use, memory use and the app's own frame timing.
 

@@ -4,7 +4,7 @@ Status: Built. PRD: [5.6](../PRD.md#56-quality). Spec: [6](../TECH_SPEC.md#6-qua
 
 ## Purpose
 
-Manual levels (from 0.11.0 including Ultra) or Auto, which lowers resource use when the computer is busy.
+Manual levels (from 0.11.0 including Ultra; from 0.18.0 Max is a real step between High and Ultra) or Auto, which lowers resource use when the computer is busy.
 
 ## Data model
 
@@ -47,9 +47,10 @@ label.
 6. The page polls `/api/system` once per saved interval in every mode. One reading is chained after
    the last one finishes (`setTimeout`, never overlapping), it pauses while the tab is hidden, and a
    return to the tab reads at once only when a full interval has passed since the last reading
-   finished, otherwise it waits the rest. A Battery Status API event asks for a reading through the same chain.
-
-6. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
+   finished, otherwise it waits the rest, and never while a reading is still running (a return to
+   the tab during a slow read adds no second read behind it). A Battery Status API event asks for a
+   reading through the same chain.
+7. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
    is aborted and the helper stops capturing; the status line says "Paused at Low quality" and, from 0.10.0, every sound control is greyed out
    (display only, saved values untouched). It
    resumes when the level leaves Low. See [sound.md](sound.md).
@@ -60,8 +61,14 @@ label.
 
 ## Rules and invariants
 
-See TECH_SPEC section 6. Frame samples are ignored while both motion speeds are 0 (reduced motion
-counts as speed 0), while hidden, and for 2 s after a resize, tab return or level change. The
+See TECH_SPEC section 6. A frame sample is sent only for a frame the loop actually drew while
+something animated: a motion speed above 0 (reduced motion counts as speed 0), a colour or effect
+animation (breathe, rainbow, sound colour), the star look or a background slant still settling, or
+the glow easing. A redraw with nothing animating, a frame during a live thumbnail preview or a
+thumbnail draw, and a frame that took longer than `MAX_SAMPLE_MS` (1000 ms in `loop.ts`) are not
+sent: such a frame is a stall (a shader compile, a long idle gap, a paused window), not load, and
+one of them would add its whole length to the overload time and drop Auto a step. The governor
+also ignores samples while hidden and for 2 s after a resize, tab return or level change. The
 interval slider shows only in Auto, but the page polls at the saved `interval` in every mode, manual
 included. A frame sample is the time between rendered frames; overload is a frame over 1.5 times the
 level's budget (55 fps for Max). Frame-driven lowering never goes below Low (the offset is capped and re-clamped when readings lower
@@ -77,14 +84,19 @@ by the owner).
 ## Known gaps and decisions
 
 - CPU and memory limits are proposed values. The frame-timing recovery times are also proposed.
-- Level parameters: Max has no cap, native pixel ratio, detail 3. High 60 fps, ratio up to 2. Medium
-  30 fps, ratio up to 1.5, scale 0.85. Low 20 fps, ratio 1, scale 0.7.
-- Ultra (0.11.0): as Max plus background samples 4, motion blur, field size 512, object samples 8
-  (clamped to the card's `maxSamples`), bloom, dither, wide gamut and Mobius segments 288 by 20.
-  The other levels have samples 1, no blur, field size 256, object samples 0 (the object is drawn
-  straight to the canvas), no bloom, no dither, sRGB and segments 144 by 10. Frame samples are
-  ignored in every manual mode. Crossing into or out of Ultra rebuilds the live object (new
-  shadow baker and Mobius mesh) and resets its turn and bob; a change between other levels does not.
+- Level parameters: Max has no cap, native pixel ratio, detail 3, and (0.18.0) background samples 4,
+  object samples 4 (clamped to the card's `maxSamples`), field size 512, dither and Mobius segments
+  216 by 14. High 60 fps, ratio up to 2. Medium 30 fps, ratio up to 1.5, scale 0.85. Low 20 fps,
+  ratio 1, scale 0.7. High, Medium and Low have samples 1, field size 256, object samples 0 (the
+  object is drawn straight to the canvas), no dither and segments 144 by 10.
+- Ultra (0.11.0): as Max plus motion blur, bloom, wide gamut, object samples 8 and Mobius segments
+  288 by 20. Motion blur, bloom and wide gamut are Ultra only. Frame samples are ignored in every
+  manual mode. Any change of the field size or the Mobius segments (High to Max, Max to Ultra, and
+  back) rebuilds the live object and resets its turn and bob; a change between other levels does
+  not. Max and Ultra share the 512 texel shadow baker (kept across Max and Ultra, made when
+  leaving 256 and disposed when returning to it). The object layer has a fixed sample count, so
+  Max (4) and Ultra (8) each get their own layer, swapped at the change; where the card offers
+  fewer samples both count the same and the layer is kept. Bloom off skips the glow passes.
   It needs WebGL2 features that every supported browser has; Display P3 is used only where the
   screen reports `(color-gamut: p3)` and the context accepts `drawingBufferColorSpace`, otherwise
   (Firefox, Linux WebKitGTK, sRGB screens) it stays sRGB with no error. Apple GPUs often offer 4
@@ -93,9 +105,9 @@ by the owner).
 - Linux power (0.11.0): the helper reads it from `/sys/class/power_supply`, so Max and Ultra can run
   on Linux (before, Linux power was always unknown and both ran High). A machine with no battery
   counts as mains.
-- Ultra memory: the object target is RGBA8 and box sized (the object plus its shadow and a 48 px
-  glow pad), made in multiples of 64 px and reused. A 1000 x 1000 px box at 8 samples (RGBA8 plus
-  depth) is about 64 MB. Details in [star-look.md](star-look.md). `LevelParams.bloom` false skips
+- Ultra and Max memory: the object target is RGBA8 and box sized (the object plus its shadow and a
+  48 px glow pad), made in multiples of 64 px and reused. A 1000 x 1000 px box at 8 samples (RGBA8
+  plus depth) is about 64 MB, and about 32 MB at Max's 4 samples. Details in [star-look.md](star-look.md). `LevelParams.bloom` false skips
   the glow passes.
 - High performance GPU: the renderer is made once. If the saved level at start is Ultra it asks for
   `powerPreference: 'high-performance'`, otherwise `'default'`, so laptops do not wake the discrete
@@ -103,5 +115,9 @@ by the owner).
   uses the high performance card. Browsers on macOS with two GPUs honour the hint. Chrome and
   WebView2 on Windows generally pick the GPU per app from the Windows Graphics settings, so the
   owner may need to set the browser to "High performance" there.
+- Max is heavier than before 0.18.0 (it was High without the frame cap): it supersamples the
+  background four times and draws the object through a 4 sample layer, and Auto starts there on
+  mains power. Auto steps down from it as before. A new Max on a slow GPU shows as Auto dropping
+  to High after sustained slow frames.
 - A lift of the frame limit counts as failed when overload returns within 15 s; the wait then
   doubles, up to 16 minutes.

@@ -71,18 +71,18 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  BG[Background pass<br/>1 sample, or 4 at Ultra] --> C[Canvas]
-  OBJ[Object scene] -- below Ultra: drawn straight on --> C
-  OBJ -- Ultra --> T[Multisampled RGBA8 object target<br/>box sized, transparent, premultiplied]
+  BG[Background pass<br/>1 sample, or 4 at Max and Ultra] --> C[Canvas]
+  OBJ[Object scene] -- below Max: drawn straight on --> C
+  OBJ -- Max and Ultra --> T[Multisampled RGBA8 object target<br/>4 samples at Max, 8 at Ultra<br/>box sized, transparent, premultiplied]
   T --> BR[Bright pass, blur at 1/2, 1/4, 1/8]
   T --> CO[Composite quad over the box<br/>obj + glow over the canvas]
   BR --> CO --> C
 ```
 
-The glow is made from the object layer only, never from the background. The Ultra targets exist
-only while Ultra is the level in use, and they cover only the object's box (the stage computes it
+The glow (Ultra only; Max skips the bright and blur passes) is made from the object layer only, never from the background. The targets exist
+only while Max or Ultra is the level in use, and they cover only the object's box (the stage computes it
 each frame in drawing pixels, a multiple of 64 px of allocation, reused), so memory scales with the
-object and not the screen (about 64 MB for a 1000 x 1000 px box at 8 samples). Ultra also asks for a Display P3 canvas where the screen and
+object and not the screen (about 64 MB for a 1000 x 1000 px box at 8 samples, half that at Max). Ultra also asks for a Display P3 canvas where the screen and
 the browser allow it. See [features/star-look.md](features/star-look.md) and
 [features/quality.md](features/quality.md).
 

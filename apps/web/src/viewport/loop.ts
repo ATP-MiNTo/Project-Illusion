@@ -15,6 +15,13 @@ import type { Viewport } from './viewport.ts';
 /** Largest time step one frame may take, so a stall does not make a jump. */
 export const MAX_DT_MS = 100;
 
+/**
+ * A frame that took longer than this is not a quality sample. It is a stall (a shader compile, a
+ * tab or window pause, a long idle gap, a debugger), not sustained load, and one such frame would
+ * otherwise add its whole length to the governor's overload time and drop Auto a step.
+ */
+export const MAX_SAMPLE_MS = 1000;
+
 /** Key effects run no faster than this multiple of real time, whatever the speed. */
 export const REACTION_SPEED_CAP = 2;
 
@@ -209,6 +216,7 @@ export class FrameLoop {
     this.input.clearKeys();
     this.stage.place(this.placement);
     this.viewport.render(!s.hidden, this.stage.box);
-    if (animating && !previewing) this.hooks.onFrameSample(elapsed, now);
+    if (animating && !previewing && elapsed <= MAX_SAMPLE_MS)
+      this.hooks.onFrameSample(elapsed, now);
   };
 }

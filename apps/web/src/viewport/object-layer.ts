@@ -133,7 +133,7 @@ function makeTarget(w: number, h: number, half: boolean): WebGLRenderTarget {
 }
 
 /**
- * The Ultra path for the object: only the box round the object is drawn into a multisampled
+ * The multisampled path for the object (Max with 4 samples, Ultra with 8 and the glow): only the box round the object is drawn into a multisampled
  * RGBA8 target cleared to transparent, a soft glow is made from its bright parts, and one quad
  * over the box lays both on the canvas, where the background is already drawn. The glow never
  * touches the background. The targets are sized to the box (in steps of 64 px, with the box
@@ -171,7 +171,18 @@ export class ObjectLayer {
   private strength = BLOOM_BASE;
   private target = BLOOM_BASE;
 
-  /** `samples` is clamped to what the graphics card offers. */
+  /** The sample count the layer really uses: the request clamped to the card's `maxSamples`. */
+  readonly samples: number;
+
+  /** The sample count a layer made for `samples` would use on this renderer. */
+  static samplesFor(renderer: WebGLRenderer, samples: number): number {
+    return Math.max(0, Math.min(samples, renderer.capabilities.maxSamples));
+  }
+
+  /**
+   * `samples` is clamped to what the graphics card offers and is fixed for the life of the layer:
+   * a level with another count makes a new layer. `bloom` can change at any time (`setBloom`).
+   */
   constructor(
     private readonly renderer: WebGLRenderer,
     samples: number,
@@ -183,9 +194,10 @@ export class ObjectLayer {
     const ext = renderer.extensions;
     this.half = ext.has('EXT_color_buffer_float');
     // The object's colours are 0 to 1, so 8 bit is enough; only the glow targets may be half float.
+    this.samples = ObjectLayer.samplesFor(renderer, samples);
     this.object = new WebGLRenderTarget(1, 1, {
       depthBuffer: true,
-      samples: Math.max(0, Math.min(samples, renderer.capabilities.maxSamples)),
+      samples: this.samples,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
       type: UnsignedByteType,

@@ -58,7 +58,21 @@ export const LEVELS: Readonly<Record<Level, LevelParams>> = {
     wideGamut: true,
     mobiusSegments: [288, 20],
   },
-  max: { frameCap: 0, pixelRatioCap: 0, renderScale: 1, detail: 3, ...BASE },
+  // Max sits between High and Ultra: no cap, native ratio and detail 3 like Ultra, with
+  // supersampled backgrounds, a 4 sample object, 512 texel fields, dither and a finer Mobius strip.
+  // The motion blur, glow and wide colour stay with Ultra.
+  max: {
+    frameCap: 0,
+    pixelRatioCap: 0,
+    renderScale: 1,
+    detail: 3,
+    ...BASE,
+    samples: 4,
+    fieldSize: 512,
+    objectSamples: 4,
+    dither: true,
+    mobiusSegments: [216, 14],
+  },
   high: { frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2, ...BASE },
   medium: { frameCap: 30, pixelRatioCap: 1.5, renderScale: 0.85, detail: 1, ...BASE },
   low: { frameCap: 20, pixelRatioCap: 1, renderScale: 0.7, detail: 0, ...BASE },

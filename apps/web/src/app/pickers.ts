@@ -10,17 +10,16 @@ export const DRAG_THRESHOLD = 4;
 interface Tile {
   readonly id: string;
   readonly button: HTMLButtonElement;
-  readonly image: HTMLImageElement;
+  /** The tile's own canvas, owned and drawn by `Thumbnails`; the page only shows it. */
+  readonly image: HTMLCanvasElement;
   readonly live: HTMLCanvasElement;
-  /** The image the tile shows now, so an unchanged image is never set again. */
-  url: string;
 }
 
 export interface PickerHandle {
   readonly root: HTMLElement;
   /** Marks the selected tile. */
   select(id: string): void;
-  /** Shows the latest thumbnail of every tile. Tiles not yet drawn join the queue. */
+  /** Asks for every tile's thumbnail. Tiles not yet drawn join the queue; drawn ones stay as they are. */
   refreshImages(): void;
   /** Re-checks which scroll arrows show, after the panel has been laid out. */
   layout(): void;
@@ -66,10 +65,11 @@ function createPicker(o: PickerOptions): PickerHandle {
   };
 
   for (const item of o.items) {
-    const image = el('img', {
-      class: 'tile-image',
-      attrs: { alt: '', width: '144', height: '108', draggable: 'false' },
-    });
+    // Drawn by Thumbnails, pixels bottom row first: the CSS flips it, like the live preview. The
+    // button's own label names the tile, so the canvas is hidden from assistive technology.
+    const image = o.thumbs.canvasFor(o.kind, item.id);
+    image.classList.add('tile-image');
+    image.setAttribute('aria-hidden', 'true');
     const live = el('canvas', { class: 'tile-live' });
     live.hidden = true;
     const button = el(
@@ -88,7 +88,7 @@ function createPicker(o: PickerOptions): PickerHandle {
       image,
       live,
     );
-    const tile: Tile = { id: item.id, button, image, live, url: '' };
+    const tile: Tile = { id: item.id, button, image, live };
     tiles.push(tile);
     row.append(button);
     button.addEventListener('click', () => {
@@ -109,17 +109,6 @@ function createPicker(o: PickerOptions): PickerHandle {
     });
     button.addEventListener('blur', stopPreview);
   }
-
-  // A tile that was drawn again swaps its own image only.
-  const show = (tile: Tile, url: string): void => {
-    if (url === '' || url === tile.url) return;
-    tile.url = url;
-    tile.image.src = url;
-  };
-  o.thumbs.onImage(o.kind, (id, url) => {
-    const tile = tiles.find((t) => t.id === id);
-    if (tile) show(tile, url);
-  });
 
   const root = el('div', { class: 'picker' });
   let left: HTMLButtonElement | null = null;
@@ -218,7 +207,7 @@ function createPicker(o: PickerOptions): PickerHandle {
       }
     },
     refreshImages() {
-      for (const t of tiles) show(t, o.thumbs.urlFor(o.kind, t.id));
+      for (const t of tiles) o.thumbs.request(o.kind, t.id);
     },
     layout: updateArrows,
   };

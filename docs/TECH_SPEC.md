@@ -126,8 +126,8 @@ Pure, in `packages/quality`.
 
 | Level | Frame cap | Rendering |
 |---|---|---|
-| Ultra | None (display rate) | As Max, plus 4 samples per pixel, motion blur, 8 sample RGBA8 object layer sized to the object's box, with glow, 512 px fields, Mobius 288 by 20, dither, Display P3 where available. Manual only, mains only |
-| Max | None (display rate) | Native pixel ratio, extra detail |
+| Ultra | None (display rate) | As Max, plus motion blur, 8 sample object layer (sizes to the object's box) with glow, Mobius 288 by 20, Display P3 where available. Manual only, mains only |
+| Max | None (display rate) | Native pixel ratio, extra detail, 4 samples per pixel, 4 sample RGBA8 object layer without glow, 512 px fields, Mobius 216 by 14, dither |
 | High | 60 | Full detail, pixel ratio up to 2 |
 | Medium | 30 | Reduced |
 | Low | 20 | Lowest |

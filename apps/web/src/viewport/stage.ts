@@ -32,9 +32,9 @@ const GLOW_PAD = 48;
 
 /** The live object and background, and how they are placed in the scenes. */
 export class Stage {
-  /** The baker of the live object: 256 texels, or 512 at Ultra. */
+  /** The baker of the live object: 256 texels, or 512 at Max and Ultra. */
   shadow: ShadowBaker;
-  /** The 256 texel baker: thumbnails always use it, and the live object does outside Ultra. */
+  /** The 256 texel baker: thumbnails always use it, and the live object does below Max. */
   private readonly plainShadow: ShadowBaker;
   /** The live object: it follows the colour animation and the object effects. */
   objectEnv: ObjectEnv;
@@ -103,8 +103,11 @@ export class Stage {
   /**
    * Applies what a level asks of the content: background samples, blur and dither, and the
    * size of the baked fields and the Mobius strip. Only a change of the field size or the strip
-   * segments (in or out of Ultra) rebuilds the live object. The new object starts at rest: its
-   * turn and bob are not carried over, which is rare and only on a manual change of level.
+   * segments rebuilds the live object: High to Max, Max to Ultra and back, but not Medium to High.
+   * The 512 texel baker is shared by Max and Ultra and kept when both ask for it; it is made on
+   * the way up from 256 and disposed on the way down, after the object that used it. The new
+   * object starts at rest: its turn and bob are not carried over, which is rare and only on a
+   * manual change of level (or an Auto step across High and Max).
    */
   setQuality(params: LevelParams): void {
     const previous = this.params;
@@ -120,9 +123,11 @@ export class Stage {
     }
     const oldShadow = this.shadow;
     this.shadow =
-      params.fieldSize === this.plainShadow.size
-        ? this.plainShadow
-        : new ShadowBaker(this.viewport.renderer, params.fieldSize);
+      params.fieldSize === this.shadow.size
+        ? this.shadow
+        : params.fieldSize === this.plainShadow.size
+          ? this.plainShadow
+          : new ShadowBaker(this.viewport.renderer, params.fieldSize);
     this.objectEnv = this.makeEnv(this.shadow, params.mobiusSegments);
     const id = this.objectId;
     if (id) {
@@ -194,10 +199,13 @@ export class Stage {
   }
 
   setDetail(detail: number): void {
+    if (detail === this.detail) return;
+    const wanted = this.star.gravityWanted;
     this.detail = detail;
     this.background?.setDetail(detail);
     this.star.setDetail(detail);
-    this.syncGravityTexture();
+    // The silhouette is handed over (and baked) only when Gravity starts to be needed.
+    if (this.star.gravityWanted && !wanted) this.syncGravityTexture();
   }
 
   setWhiteDwarf(on: boolean): void {
@@ -205,8 +213,9 @@ export class Stage {
   }
 
   setGravity(on: boolean): void {
+    const wanted = this.star.gravityWanted;
     this.star.setGravity(on);
-    this.syncGravityTexture();
+    if (this.star.gravityWanted && !wanted) this.syncGravityTexture();
   }
 
   /** Hands the object's silhouette to the backgrounds while Gravity can run. Bakes it once. */
