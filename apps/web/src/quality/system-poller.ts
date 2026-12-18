@@ -44,7 +44,8 @@ export class SystemPoller {
     this.intervalMs = intervalSeconds * 1000;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        // Read at once only when a full interval has passed since the last reading.
+        // Read at once only when a full interval has passed since the last reading, and never
+        // while one is still running (`schedule` checks).
         this.schedule();
       } else {
         window.clearTimeout(this.timer);
@@ -104,7 +105,9 @@ export class SystemPoller {
 
   private schedule(): void {
     window.clearTimeout(this.timer);
-    if (!this.running || document.visibilityState !== 'visible') return;
+    // A read in flight schedules the next one itself when it ends, so a return to the tab during
+    // a slow read cannot queue a second read right behind it.
+    if (!this.running || this.inFlight || document.visibilityState !== 'visible') return;
     // The wait counts from the end of the last reading, so a quick tab switch adds none.
     const wait = Math.max(0, this.lastDone + this.intervalMs - performance.now());
     this.timer = window.setTimeout(() => {

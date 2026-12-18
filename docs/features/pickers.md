@@ -9,7 +9,7 @@ thumbnails.
 
 ## Data model
 
-Reads both registries. Cached thumbnail images (data URLs) in memory.
+Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds the latest image (pixels bottom row first, shown with a CSS flip). No data URLs and no image encoding.
 
 ## Code map
 
@@ -24,7 +24,9 @@ Reads both registries. Cached thumbnail images (data URLs) in memory.
    release or a preset click). A colour change only marks tiles due: each joins a queue once, keeps
    its old image, and is drawn one per animation frame while the panel is open (the frame loop's
    preview hook runs the queue; nothing else runs a timer or a frame). Each finished tile updates its
-   own image only, and only when the image changed. An object colour change marks the object tiles;
+   own canvas only. The queue is not drained while the panel's opening transition runs: it starts at
+   the panel's `transitionend` (the clip-path, 320 ms) or after a 400 ms timer where that never fires
+   (reduced motion, a hidden tab), so a draw that compiles a shader cannot stall the slide. An object colour change marks the object tiles;
    a background colour change marks the background tiles and the object tiles too, because object
    tiles stand on the darkest background colour; Both marks each tile once. If the panel is closed
    the queue waits for the next open. No tile is drawn while a live preview runs or the graphics
@@ -32,12 +34,22 @@ Reads both registries. Cached thumbnail images (data URLs) in memory.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
 4. A thumbnail is drawn into one 144 by 108 render target on the main renderer, read into one
-   reused buffer, and either cached as a PNG data URL or put into the tile's canvas.
+   reused buffer and put straight into the tile's canvas with `putImageData` (no PNG, no `<img>`,
+   no flatten canvas). The canvas keeps the pixels bottom row first and `.tile-image` flips it with
+   CSS, like the live preview. The canvas is `aria-hidden`; the button's `aria-label` names the tile.
 5. Each tile has one object or background instance, made on first use and kept for the session, so
    its shader program is built once. Drawing and the live preview both use it. Before each draw and
    each preview it is put back to the state of a new instance (a background at 0.17 of its loop,
    an object at rest: `ObjectInstance.restPose`, then the current theme), so a tile looks the same
    whether or not a preview ran.
+6. Warm-up (0.18.0): `Thumbnails.warmUp()` runs once after the loop starts. In idle time
+   (`requestIdleCallback` with a 2 s timeout, or a 150 ms timer where it is missing) it makes one
+   tile's instance, puts it in the thumbnail scene and calls `renderer.compileAsync`, which starts
+   the shader programs (in parallel with `KHR_parallel_shader_compile` where it exists), then
+   takes it out. The next step is scheduled only when that compile is ready, so there is one step at
+   a time. It waits while the tab is hidden, skips tiles that already have an instance, does no
+   drawing and no readback, stops when every instance exists or the context is lost, and starts
+   again from the first tile after a context restore. The first panel open then only draws.
 
 ## Outside calls
 
@@ -50,7 +62,7 @@ accumulated real time (the pixel readback stalls the GPU), and it reuses one buf
 frame allocates nothing. A drag past 4 px does not select. Arrows show only where objects are hidden. The
 hover effect is subtle and not clipped (the row has padding for it). The preview time is real time,
 not the layer's speed. Tile instances are disposed with the app, and when the graphics context is
-restored (images already drawn stay; the instances are made again when next needed). The trade is
+restored (canvases already drawn stay; the instances are made again when next needed). The trade is
 a little memory held for the 14 instances against a shader rebuild on every draw and hover.
 
 ## Tests

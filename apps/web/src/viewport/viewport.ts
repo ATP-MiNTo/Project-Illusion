@@ -40,7 +40,7 @@ export class Viewport {
   drawHeight = 1;
 
   private levelParams: LevelParams = LEVELS.high;
-  /** The Ultra object path: set only while the level asks for it. */
+  /** The multisampled object path (Max and Ultra): set only while the level asks for it. */
   private layer: ObjectLayer | null = null;
   private readonly bufferSize = new Vector2();
 
@@ -90,6 +90,15 @@ export class Viewport {
     this.levelParams = params;
     this.applyGamut();
     if (params.objectSamples > 0) {
+      // The sample count is fixed in a layer, so Max (4) and Ultra (8) swap it for a new one. A
+      // card that offers fewer samples gives both the same count, and then it is kept.
+      if (
+        this.layer &&
+        this.layer.samples !== ObjectLayer.samplesFor(this.renderer, params.objectSamples)
+      ) {
+        this.layer.dispose();
+        this.layer = null;
+      }
       if (!this.layer) {
         this.renderer.getDrawingBufferSize(this.bufferSize);
         this.layer = new ObjectLayer(
@@ -134,7 +143,7 @@ export class Viewport {
     }
   }
 
-  /** Ultra: moves the glow strength towards the base plus the mid band (0 when there is no sound). */
+  /** Ultra (the only level with the glow): moves the glow strength towards the base plus the mid band (0 when there is no sound). */
   stepBloom(dt: number, mid: number): void {
     if (!this.layer) return;
     this.layer.setMid(mid);

@@ -166,17 +166,20 @@ mod tests {
 mod overlay_tests {
     use super::*;
 
-    /// The shipped overlay is a complete entry, but its key is still the placeholder.
+    /// The shipped overlay carries the owner's real public key (not the placeholder) and is a
+    /// complete entry, so the plugin is registered in a release build.
     #[test]
-    fn the_shipped_overlay_waits_for_the_owners_key() {
+    fn the_shipped_overlay_carries_the_owners_key() {
         let overlay: Value =
             serde_json::from_str(include_str!("../../tauri.updater.conf.json")).unwrap();
         let entry = &overlay["plugins"]["updater"];
-        assert_eq!(entry["pubkey"], PUBKEY_PLACEHOLDER);
-        assert!(!config_complete(Some(entry)));
-        let mut with_key = entry.clone();
-        with_key["pubkey"] = Value::from("dW50cnVzdGVkIGNvbW1lbnQ=");
-        assert!(config_complete(Some(&with_key)));
+        let key = entry["pubkey"].as_str().unwrap();
+        assert!(!key.trim().is_empty());
+        assert!(!key.contains(PUBKEY_PLACEHOLDER));
+        assert!(config_complete(Some(entry)));
+        let mut with_placeholder = entry.clone();
+        with_placeholder["pubkey"] = Value::from(PUBKEY_PLACEHOLDER);
+        assert!(!config_complete(Some(&with_placeholder)));
         assert_eq!(overlay["bundle"]["createUpdaterArtifacts"], true);
         assert_eq!(entry["windows"]["installMode"], "passive");
     }

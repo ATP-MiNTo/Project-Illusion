@@ -671,7 +671,9 @@ button {
   pointer-events: none;
 }
 
+.tile-image,
 .tile-live {
+  /* Both canvases hold the pixels bottom row first. */
   transform: scaleY(-1);
 }
 

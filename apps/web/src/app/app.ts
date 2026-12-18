@@ -100,6 +100,8 @@ export function startApp(root: HTMLElement): void {
   fx.reset(settings);
   const stage = new Stage(viewport, theme, fx);
   const thumbs = new Thumbnails(viewport, stage, theme);
+  /** True once the open panel has finished its opening transition: queued thumbnails may draw. */
+  let panelSettled = false;
 
   // Theme: colours for the scenes only. The object roles come from the object colour and the
   // background roles from the background colour. The scenes shift the base colour in the shaders;
@@ -189,11 +191,28 @@ export function startApp(root: HTMLElement): void {
       closePanel();
     }
   });
+  // Queued tiles are drawn only after the panel's opening transition (a draw can compile a shader
+  // and stall a frame). `transitionend` on the clip-path ends the wait, and a timer does it where
+  // that never fires (reduced motion, a hidden tab). The wait is a little over the 320 ms slide.
+  const SETTLE_FALLBACK_MS = 400;
+  let settleTimer = 0;
+  const settlePanel = (): void => {
+    window.clearTimeout(settleTimer);
+    panelSettled = true;
+  };
+  panel.panel.addEventListener('transitionend', (e) => {
+    if (e.target === panel.panel && e.propertyName === 'clip-path' && store.get().panelOpen) {
+      settlePanel();
+    }
+  });
   store.subscribe(
     (s) => s.panelOpen,
     (open) => {
       panel.burger.toggleAttribute('inert', open);
       updatePlacement(true);
+      window.clearTimeout(settleTimer);
+      panelSettled = false;
+      if (open) settleTimer = window.setTimeout(settlePanel, SETTLE_FALLBACK_MS);
     },
   );
   store.subscribe(
@@ -306,7 +325,7 @@ export function startApp(root: HTMLElement): void {
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
-    stepPreview: (dt) => thumbs.step(dt, store.get().panelOpen),
+    stepPreview: (dt) => thumbs.step(dt, store.get().panelOpen && panelSettled),
   });
   late.quality = quality;
   late.loop = loop;
@@ -396,4 +415,6 @@ export function startApp(root: HTMLElement): void {
   updates.start();
   loop.start();
   poller.start(store.get().interval);
+  // Prepare the thumbnail tiles in idle time, so the first menu open has little left to do.
+  thumbs.warmUp();
 }

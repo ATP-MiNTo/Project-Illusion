@@ -21,7 +21,7 @@ comes from the quality level (3 Ultra and Max, 2 High, 1 Medium, 0 Low).
 | Level | Detail | Gravity | Extras for the object |
 |---|---|---|---|
 | Ultra | 3 | yes | 8 sample layer, glow (bloom), 512 px fields, dither |
-| Max | 3 | yes | none |
+| Max | 3 | yes | 4 sample layer, no glow, 512 px fields, dither |
 | High | 2 | yes | none |
 | Medium | 1 | no | none |
 | Low | 0 | no | none | `GravityField`
@@ -101,14 +101,14 @@ against depth but never writes it, so the Mobius strip stands in front of it. Th
 `StarFx` and a `GravityField` that never move, so they show neither effect. Gravity pulls the
 background only inside the field's box and has no effect beyond it.
 
-Ultra glow (0.11.0): the object is drawn into a multisampled RGBA8 target (8 bit: object colours are 0 to 1) cleared to transparent
+Ultra glow (0.11.0; Max uses the same layer at 4 samples without the glow): the object is drawn into a multisampled RGBA8 target (8 bit: object colours are 0 to 1) cleared to transparent
 (`ObjectLayer`, [object-layer.ts](../../apps/web/src/viewport/object-layer.ts)). Normal blending
 leaves premultiplied colour and coverage there, and the halo's custom blending (source alpha, one)
 leaves the alpha alone, so `obj.rgb + bg * (1 - obj.a)` is today's picture. A bright pass (soft
 knee at luma 0.6) goes to half size, is blurred at 1/2, 1/4 and 1/8, and one quad adds
 `obj + glow * strength` over the canvas with blending ONE, ONE_MINUS_SRC_ALPHA. The glow never
 touches the background. Strength is 0.6 plus up to 0.5 from the mid band, eased with a 0.6 s time
-constant, so nothing flashes (PRD 6.4). Targets exist only while Ultra is on.
+constant, so nothing flashes (PRD 6.4). Targets exist only while Max or Ultra is on (4 samples at Max, which has no glow: the bright and blur passes are skipped and the glow strength is 0).
 
 The layer is box sized, not screen sized. `Stage.place` writes the object's box in drawing pixels
 (`Stage.box`): the centre plus or minus 1.6 radii (the shadow and halo quads reach 1.4, the shadow

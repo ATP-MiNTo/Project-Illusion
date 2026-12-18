@@ -1,9 +1,9 @@
 import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
 import type { BackgroundId, ObjectId } from '@pi/schema';
-import { findBackground } from '../backgrounds/registry.ts';
+import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
-import { findObject } from '../objects/registry.ts';
+import { findObject, OBJECTS } from '../objects/registry.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
 import type { Stage } from './stage.ts';
 import type { RenderTheme } from './theme.ts';
@@ -17,15 +17,24 @@ const PREVIEW_INTERVAL = 1 / 30;
 
 export type ThumbKind = 'object' | 'background';
 
-/** Called when one tile's image is ready or has changed. */
-export type ThumbListener = (id: string, url: string) => void;
+/** Warm-up falls back to a timer this long (ms) where `requestIdleCallback` is missing. */
+const WARM_DELAY_MS = 150;
+/** The longest an idle callback may wait (ms) before it runs anyway. */
+const WARM_IDLE_TIMEOUT_MS = 2000;
 
-/** One tile: its latest image and whether it waits in the queue to be drawn again. */
+/**
+ * One tile: its own small canvas, which holds the latest image (stored as read, bottom row first,
+ * so the page shows it with a CSS flip) and is kept as it is while a new image is due.
+ */
 interface Entry {
   readonly kind: ThumbKind;
   readonly id: string;
-  /** The latest image as a data URL. Empty until the first draw. Kept while a new one is due. */
-  url: string;
+  readonly canvas: HTMLCanvasElement;
+  readonly context: CanvasRenderingContext2D | null;
+  /** Whether the canvas holds an image yet. */
+  drawn: boolean;
+  /** Whether the page asked for the tile (the panel has been opened), so it is drawn and redrawn. */
+  requested: boolean;
   queued: boolean;
 }
 
@@ -43,12 +52,14 @@ interface Slot {
 }
 
 /**
- * Thumbnails through the one renderer. Each is drawn into a small render target, read into a
- * cached image and drawn again after a colour change, at most one tile per frame while the panel
- * is open, with the old image shown until the new one is ready. Each tile keeps one object or
- * background instance for the session, used for every draw and for the live preview, so no
- * shader program is rebuilt. One live preview at most, redrawn at 30 per second at most, which
- * reuses one pixel buffer, so a preview frame allocates nothing.
+ * Thumbnails through the one renderer. Each is drawn into a small render target, read back and
+ * put straight into the tile's own canvas (no image encoding), and drawn again after a colour
+ * change, at most one tile per frame while the panel is open and settled, with the old image
+ * shown until the new one is ready. Each tile keeps one object or background instance for the
+ * session, used for every draw and for the live preview, so no shader program is rebuilt. After
+ * start, `warmUp` makes those instances and compiles their programs in idle time, one at a time,
+ * so the first menu open has little left to do. One live preview at most, redrawn at 30 per second
+ * at most, which reuses one pixel buffer, so a preview frame allocates nothing.
  */
 export class Thumbnails {
   private readonly scene = new Scene();
@@ -76,11 +87,19 @@ export class Thumbnails {
   };
   private readonly entries = new Map<string, Entry>();
   private readonly slots = new Map<string, Slot>();
-  private readonly listeners: ThumbListener[][] = [[], []];
   /** Tiles waiting to be drawn, oldest first. `head` is the next. Emptied when it is reached. */
   private readonly queue: Entry[] = [];
   private head = 0;
-  private flatten: { source: HTMLCanvasElement; target: HTMLCanvasElement } | null = null;
+  /** Warm-up: the tiles still to prepare, the next one, and whether a step is running or due. */
+  private readonly warmList: { kind: ThumbKind; id: string }[] = [];
+  private warmNext = 0;
+  private warmActive = false;
+  private warmHandle = 0;
+  /** True from the start of a step until its programs are compiled: no second step meanwhile. */
+  private warmBusy = false;
+  private warmIdle = false;
+  /** Bumped when the context is restored or the thumbnails are disposed, so a late step stops. */
+  private warmEpoch = 0;
   private preview: Preview | null = null;
   private previewTime = 0;
 
@@ -90,15 +109,15 @@ export class Thumbnails {
     private readonly theme: RenderTheme,
   ) {
     this.camera.position.z = 5;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.warmActive && this.warmHandle === 0) {
+        this.scheduleWarm();
+      }
+    });
   }
 
   get previewing(): boolean {
     return this.preview !== null;
-  }
-
-  /** Calls `listener` whenever a tile of `kind` gets a new image. */
-  onImage(kind: ThumbKind, listener: ThumbListener): void {
-    this.listeners[kind === 'object' ? 0 : 1]?.push(listener);
   }
 
   /**
@@ -107,7 +126,7 @@ export class Thumbnails {
    */
   invalidate(kind: ThumbKind): void {
     for (const entry of this.entries.values()) {
-      if (entry.kind === kind) this.enqueue(entry);
+      if (entry.kind === kind && entry.requested) this.enqueue(entry);
     }
   }
 
@@ -118,21 +137,50 @@ export class Thumbnails {
   contextRestored(): void {
     this.stopPreview();
     this.releaseSlots();
+    // The programs are gone too: prepare them again in idle time, if the warm-up had started.
+    this.warmEpoch += 1;
+    this.warmBusy = false;
+    this.cancelWarm();
+    if (this.warmActive) {
+      this.warmNext = 0;
+      this.scheduleWarm();
+    }
+  }
+
+  /** The canvas of one tile, made on first use. It is empty until the tile is drawn. */
+  canvasFor(kind: ThumbKind, id: string): HTMLCanvasElement {
+    return this.entryFor(kind, id).canvas;
   }
 
   /**
-   * The latest image of one thumbnail as a data URL, or '' before its first draw. A tile that
-   * has none yet joins the queue; the listener gets the image when it is drawn.
+   * The page wants this tile: it is drawn when the panel is open and settled, and again after
+   * each colour change. A tile that is drawn already is left alone.
    */
-  urlFor(kind: ThumbKind, id: string): string {
+  request(kind: ThumbKind, id: string): void {
+    const entry = this.entryFor(kind, id);
+    entry.requested = true;
+    if (!entry.drawn) this.enqueue(entry);
+  }
+
+  private entryFor(kind: ThumbKind, id: string): Entry {
     const key = `${kind}:${id}`;
     let entry = this.entries.get(key);
     if (!entry) {
-      entry = { kind, id, url: '', queued: false };
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_WIDTH;
+      canvas.height = THUMB_HEIGHT;
+      entry = {
+        kind,
+        id,
+        canvas,
+        context: canvas.getContext('2d'),
+        drawn: false,
+        requested: false,
+        queued: false,
+      };
       this.entries.set(key, entry);
     }
-    if (entry.url === '') this.enqueue(entry);
-    return entry.url;
+    return entry;
   }
 
   private enqueue(entry: Entry): void {
@@ -157,13 +205,10 @@ export class Thumbnails {
     this.restPose(slot);
     this.attach(slot);
     this.draw();
-    const url = this.toDataUrl();
     this.detach(slot);
-    if (url === '' || url === entry.url) return true;
-    entry.url = url;
-    for (const listener of this.listeners[entry.kind === 'object' ? 0 : 1] ?? []) {
-      listener(entry.id, url);
-    }
+    // The pixels are bottom row first, and the page flips the canvas with CSS.
+    entry.context?.putImageData(this.image, 0, 0);
+    entry.drawn = true;
     return true;
   }
 
@@ -236,27 +281,6 @@ export class Thumbnails {
     r.setClearColor(0x000000, 1);
   }
 
-  private toDataUrl(): string {
-    if (!this.flatten) {
-      const make = (): HTMLCanvasElement => {
-        const c = document.createElement('canvas');
-        c.width = THUMB_WIDTH;
-        c.height = THUMB_HEIGHT;
-        return c;
-      };
-      this.flatten = { source: make(), target: make() };
-    }
-    const { source, target } = this.flatten;
-    source.getContext('2d')?.putImageData(this.image, 0, 0);
-    const ctx = target.getContext('2d');
-    if (!ctx) return '';
-    // Pixels are read bottom row first: flip them.
-    ctx.setTransform(1, 0, 0, -1, 0, THUMB_HEIGHT);
-    ctx.drawImage(source, 0, 0);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    return target.toDataURL('image/png');
-  }
-
   /** Starts the live preview in `canvas`, which must show its pixels upside down (CSS flip). */
   startPreview(kind: ThumbKind, id: string, canvas: HTMLCanvasElement): void {
     this.stopPreview();
@@ -281,12 +305,13 @@ export class Thumbnails {
 
   /**
    * One frame of work, in real time: the live preview if one runs, otherwise at most one queued
-   * tile, and only while the panel is open. Returns true when it did something that makes the
-   * frame slow, so the quality sampler leaves it out. Allocation free.
+   * tile, and only while `drainAllowed` (the panel is open and its opening transition is over).
+   * Returns true when it did something that makes the frame slow, so the quality sampler leaves
+   * it out. Allocation free.
    */
-  step(dt: number, panelOpen: boolean): boolean {
+  step(dt: number, drainAllowed: boolean): boolean {
     const p = this.preview;
-    if (!p) return panelOpen && this.drain();
+    if (!p) return drainAllowed && this.drain();
     if (this.viewport.contextLost) return true;
     // Real time is collected until a redraw is due, so the preview runs at its true speed.
     this.previewTime += dt;
@@ -303,7 +328,87 @@ export class Thumbnails {
     return true;
   }
 
+  /**
+   * Starts preparing every tile in idle time, one step at a time and never two at once: a step
+   * makes the tile's instance and starts compiling its shader programs (`compileAsync`, which
+   * uses `KHR_parallel_shader_compile` where there is one), and the next step is scheduled when
+   * that is done. It waits while the tab is hidden and stops when every instance exists or the
+   * context is lost. There is no readback and no drawing here: the first menu open then only has
+   * the draws left. Calling it again does nothing.
+   */
+  warmUp(): void {
+    if (this.warmActive) return;
+    this.warmActive = true;
+    for (const o of OBJECTS) this.warmList.push({ kind: 'object', id: o.id });
+    for (const b of BACKGROUNDS) this.warmList.push({ kind: 'background', id: b.id });
+    this.scheduleWarm();
+  }
+
+  private scheduleWarm(): void {
+    if (
+      !this.warmActive ||
+      this.warmBusy ||
+      this.warmHandle !== 0 ||
+      this.warmNext >= this.warmList.length
+    )
+      return;
+    if (document.visibilityState !== 'visible') return;
+    const epoch = this.warmEpoch;
+    const run = (): void => {
+      this.warmHandle = 0;
+      if (epoch === this.warmEpoch) this.warmStep(epoch);
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      this.warmIdle = true;
+      this.warmHandle = window.requestIdleCallback(run, { timeout: WARM_IDLE_TIMEOUT_MS });
+    } else {
+      this.warmIdle = false;
+      this.warmHandle = window.setTimeout(run, WARM_DELAY_MS);
+    }
+  }
+
+  private cancelWarm(): void {
+    if (this.warmHandle === 0) return;
+    if (this.warmIdle) window.cancelIdleCallback(this.warmHandle);
+    else window.clearTimeout(this.warmHandle);
+    this.warmHandle = 0;
+  }
+
+  private warmStep(epoch: number): void {
+    if (this.viewport.contextLost) return;
+    if (document.visibilityState !== 'visible') return;
+    // Skip tiles that already have an instance (a draw or a preview made it first).
+    while (this.warmNext < this.warmList.length) {
+      const item = this.warmList[this.warmNext];
+      if (!item || !this.slots.has(`${item.kind}:${item.id}`)) break;
+      this.warmNext += 1;
+    }
+    const item = this.warmList[this.warmNext];
+    if (!item) return;
+    this.warmNext += 1;
+    this.warmBusy = true;
+    const slot = this.slotFor(item.kind, item.id);
+    const r = this.viewport.renderer;
+    // Compile as a thumbnail draw would: into the small target, with only this tile in the scene.
+    // The programs are requested during this call, so the tile can leave the scene at once.
+    this.attach(slot);
+    r.setRenderTarget(this.target);
+    const done = r.compileAsync(this.scene, this.camera);
+    r.setRenderTarget(null);
+    this.detach(slot);
+    const next = (): void => {
+      if (epoch !== this.warmEpoch) return;
+      this.warmBusy = false;
+      this.scheduleWarm();
+    };
+    void done.then(next, next);
+  }
+
   dispose(): void {
+    this.warmEpoch += 1;
+    this.warmBusy = false;
+    this.warmActive = false;
+    this.cancelWarm();
     this.stopPreview();
     this.releaseSlots();
     this.target.dispose();

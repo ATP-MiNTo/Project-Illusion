@@ -6,6 +6,39 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.18.0] - 2026-12-18
+
+### Added
+
+- Max is now a real step between High and Ultra. It keeps no frame cap, the native pixel ratio and
+  detail 3, and adds 4 samples per pixel for backgrounds, a 4 sample object layer (clamped to the
+  card's limit), 512 px shadow and gravity fields, dither and a Mobius strip of 216 by 14 segments.
+  Motion blur, the glow and Display P3 stay with Ultra. Auto still starts at Max on mains power.
+- The thumbnail tiles are prepared in idle time after start (one tile at a time, programs compiled
+  with `compileAsync`, nothing while the tab is hidden), so the first menu open has little to do.
+
+### Changed
+
+- A level change rebuilds the live object whenever the field size or the Mobius segments change
+  (High to Max, Max to Ultra), keeps the 512 px baker across Max and Ultra, and swaps the object
+  layer when the sample count changes (Max 4, Ultra 8).
+- Thumbnails are drawn straight into each tile's own canvas instead of a PNG data URL and an image,
+  and queued tiles are drawn only after the panel's opening transition ends.
+- Gravity's silhouette is handed to the backgrounds only when Gravity starts to be needed, not on
+  every level change.
+- The media poller backs off after failed readings (2 s, 4 s, 8 s, up to 30 s) and returns to 2 s on
+  the first good one.
+- The `src-tauri` crate version is 0.18.0.
+
+### Fixed
+
+- One stalled frame (over 1 s: a shader compile, a long idle gap) no longer counts as overload and
+  drops Auto a level.
+- A return to the tab during a slow system reading no longer starts a second reading right behind it.
+- The quality doc now says what the frame sampler really ignores, and its numbering is fixed.
+- The updater overlay test now expects the owner's public key, which main has carried since the key
+  was added (it still asserted the placeholder and failed `cargo test`).
+
 ## [0.17.0] - 2026-12-17
 
 ### Added

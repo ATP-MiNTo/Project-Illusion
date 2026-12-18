@@ -33,12 +33,12 @@ travelling light's position in 3D.
 - [shape-object.ts](../../apps/web/src/objects/shape-object.ts): spin, bob, travelling light, white dwarf halo, Gravity silhouette.
 - [shadow.ts](../../apps/web/src/objects/shadow.ts): soft drop shadow baked from a blurred silhouette,
   drawn first into one antialiased target (twice the field size, up to 4 samples) so the edge moves
-  smoothly. The field size is 256 px, or 512 px at Ultra (0.11.0, a new baker when the level crosses
-  into or out of Ultra); the blur steps are in UV, so the spread in object units is the same.
+  smoothly. The field size is 256 px, or 512 px at Max and Ultra (a new baker when the level crosses
+  between 256 and 512; Max and Ultra share one); the blur steps are in UV, so the spread in object units is the same.
 - [cube-object.ts](../../apps/web/src/objects/cube-object.ts): the cube as a depth-tested 3D mesh
   at the rest pose of the owner's reference (tilt 24.2 degrees, turned 36 degrees, vertical squash 0.835), turntable spin about
   the vertical axis, bob, travelling light, shadow, halo and Gravity fields.
-- [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
+- [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 216 by 14 at Max, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
   theme tones, with a contrasting ball and its depth-free ghost.
 - [star-fx.ts](../../apps/web/src/objects/star-fx.ts) and [star-pieces.ts](../../apps/web/src/objects/star-pieces.ts):
   White dwarf and Gravity, see [star-look.md](star-look.md). Every object also gives Gravity its

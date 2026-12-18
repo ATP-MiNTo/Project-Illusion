@@ -19,7 +19,7 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
 
 - [media-state.ts](../../apps/web/src/media/media-state.ts): the snapshot type and field-by-field
   validation of the response.
-- [media-poller.ts](../../apps/web/src/media/media-poller.ts): `GET /api/media` every 2 s while the
+- [media-poller.ts](../../apps/web/src/media/media-poller.ts): `GET /api/media` every 2 s (backing off after failures, see below) while the
   tab is visible and the bubble is on; never overlapping.
 - [media-controller.ts](../../apps/web/src/media/media-controller.ts): the commands and the Previous
   and Next logic; one command at a time.
@@ -79,7 +79,10 @@ Only the local helper: `GET /api/media` and `POST /api/media/<action>`, both wit
 
 No per-frame work and no allocation in the frame loop: the bubble changes only on store changes and
 only when a value changed. Title, artist and app are set with `textContent` only. The poller never
-runs while the tab is hidden or Show is off, and never overlaps itself. The bubble carries
+runs while the tab is hidden or Show is off, and never overlaps itself. A failed reading (a network
+error, a status that is not ok, or the 4 s timeout) backs the next wait off: 2 s, 4 s, 8 s, 16 s and
+then 30 s at most; the first good reading puts it back to 2 s. A reading asked for after a command
+still waits only for the one in flight. The bubble carries
 `data-menu`, so key presses on its buttons are not keyboard reactions. Buttons are real buttons with
 accessible names ("Previous", "Play" or "Pause", "Next"). Reduced motion removes the fade
 and the slide transitions. Colours come from the existing CSS variables. The bubble is a group of four elements at
@@ -88,7 +91,7 @@ most; the text is one line with an ellipsis and never scrolls.
 ## Tests
 
 Planned: unit tests for response validation, the Previous and Next logic and the poller's chaining
-and visibility rules. Playwright with a fake media helper for the states, the labels, the three
+and visibility rules, and the backoff and its reset. Playwright with a fake media helper for the states, the labels, the three
 buttons and their calls, positions, auto-hide, the collapsed controls and the status line. Security
 tests of the helper side are in [system-helper.md](system-helper.md). Tests are not written yet
 (deferred by the owner).
