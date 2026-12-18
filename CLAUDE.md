@@ -92,11 +92,15 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   the audio tap runs in-process (no Swift, no `swiftc`, no child) and the media runs
   `/usr/bin/pgrep` and `/usr/bin/osascript` with compile-time constant scripts, by absolute path,
   no shell, one at a time. Nothing about them is logged.
-- The desktop app writes only three small files, in `<app data>/update/`: a downloaded update saved
+- The desktop app writes only four small files, in `<app data>/update/`: a downloaded update saved
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
-  renamed) and the what's-new marker (`whatsnew.json`, written just before an install). The saved
-  installer is verified again against the updater key before it is installed, at the next start
-  (before the window exists) or on "Restart and update now". Never log their contents.
+  renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
+  in install mode only, `install.exe` (the verified installer, removed by the next start).
+  Install mode (`--install-update`, run by HomeBase) has no window, server, network or hub call and
+  starts one short-lived child, the installer (Windows), or swaps the `.app` bundle in process
+  (macOS). The saved installer is verified again against the updater key before it is installed,
+  at the next start (before the window exists) or on "Restart and update now". Never log their
+  contents.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls, with one narrow exception: only the desktop app's Rust backend may
   make one request type, the update check and download against the GitHub releases of
@@ -105,7 +109,10 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   `updateCheck` setting is on (the daily check) or when the person clicks the footer pill. It accepts
   only installers signed with the app's updater key, and nothing about the user is sent. The page
   gets no Tauri IPC and never reaches GitHub; the Node helper makes no such call. Do not log the
-  notes, the address or the key.
+  notes, the address or the key. The one other call is the loopback hub request
+  (`POST http://127.0.0.1:<port>/hub/v1/self/update`, never again once HomeBase has accepted, with
+  HomeBase's bearer token), made by the Rust backend only under `HOMEBASE_DESKTOP_UPDATE=1`, never
+  from the page; do not log the token, address or body.
 - Test hooks exist only in the e2e build.
 
 ## Calls and storage

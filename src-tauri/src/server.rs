@@ -16,7 +16,7 @@ use crate::notify::signature::is_valid_token;
 use crate::notify::stream::NotifyStreams;
 use crate::notify::webhook::{is_notify_path, Abort, Webhook};
 use crate::system::{SystemReader, SystemSource};
-use crate::update::{UpdateBackend, UpdateService};
+use crate::update::{HubClient, UpdateBackend, UpdateService};
 use crate::util::Clock;
 use crate::wake::{Held, WakeControl};
 use bytes::Bytes;
@@ -64,6 +64,8 @@ pub struct Backends {
     pub update_dir: Option<std::path::PathBuf>,
     /// The updater. Not supported unless the build carries a complete updater config.
     pub update: Arc<dyn UpdateBackend>,
+    /// The way to ask HomeBase to install an update; set only on a managed HomeBase run.
+    pub update_hub: Option<Arc<dyn HubClient>>,
 }
 
 impl Backends {
@@ -72,6 +74,7 @@ impl Backends {
         wake: Held,
         wake_control: Arc<dyn WakeControl>,
         update: Arc<dyn UpdateBackend>,
+        update_hub: Option<Arc<dyn HubClient>>,
         update_dir: Option<std::path::PathBuf>,
     ) -> Self {
         Self {
@@ -82,6 +85,7 @@ impl Backends {
             wake_control,
             update_dir,
             update,
+            update_hub,
         }
     }
 }
@@ -106,11 +110,12 @@ impl Ctx {
             audio: AudioService::new(backends.audio, Arc::clone(&clock)),
             wake: backends.wake,
             wake_control: backends.wake_control,
-            update: UpdateService::new(
+            update: UpdateService::with_hub(
                 backends.update,
                 Arc::clone(&clock),
                 env!("CARGO_PKG_VERSION"),
                 homebase,
+                backends.update_hub,
                 backends.update_dir,
             ),
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
@@ -499,6 +504,7 @@ mod tests {
             wake_control,
             update_dir: None,
             update: Arc::new(crate::update::Unsupported),
+            update_hub: None,
         };
         (Ctx::new(PORT, token, false, backends, clock), media)
     }
@@ -565,6 +571,7 @@ mod tests {
             wake_control,
             update_dir,
             update: fake.clone(),
+            update_hub: None,
         };
         (Ctx::new(PORT, Some(TOKEN), homebase, backends, clock), fake)
     }
@@ -573,6 +580,7 @@ mod tests {
         Some(crate::update::Release {
             version: "0.99.0".into(),
             notes: Some("## [0.99.0] - 2027-01-02\n\n### Added\n\n- New.\n".into()),
+            signature: "c2ln".into(),
         })
     }
 
@@ -583,7 +591,7 @@ mod tests {
         let (c, fake) = ctx_with_update(newer());
         let current = env!("CARGO_PKG_VERSION");
         let idle = format!(
-            "{{\"supported\":true,\"installable\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null}}"
+            "{{\"supported\":true,\"installable\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null,\"homebase\":false}}"
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
         assert_eq!(r.status(), 200);
@@ -601,7 +609,7 @@ mod tests {
         assert_eq!(
             text(r).await,
             format!(
-                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}],\"mode\":null,\"progress\":null,\"whatsNew\":null}}"
+                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}],\"mode\":null,\"progress\":null,\"whatsNew\":null,\"homebase\":false}}"
             )
         );
         // The cached state, and a second check inside a minute, fetch nothing more.
@@ -766,6 +774,7 @@ mod tests {
             wake_control,
             update_dir: None,
             update: Arc::new(Slow(Arc::clone(&gate))),
+            update_hub: None,
         };
         let c = Ctx::new(PORT, Some(TOKEN), false, backends, clock);
         send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
@@ -849,7 +858,7 @@ mod tests {
     async fn without_an_updater_config_the_routes_say_unsupported() {
         let c = ctx();
         let expected = format!(
-            "{{\"supported\":false,\"installable\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null}}",
+            "{{\"supported\":false,\"installable\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null,\"homebase\":false}}",
             env!("CARGO_PKG_VERSION")
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
@@ -1428,6 +1437,7 @@ mod tests {
             wake_control,
             update_dir: None,
             update: Arc::new(crate::update::Unsupported),
+            update_hub: None,
         };
         let c = Ctx::new(port, None, false, backends, clock);
         let (stop, stopped) = watch::channel(false);

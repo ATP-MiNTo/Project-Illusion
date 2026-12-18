@@ -1,6 +1,8 @@
-//! The three small files the update feature keeps in the app data directory (`<data>/update/`):
-//! `pending.bin` and `pending.json` (an update downloaded for the next start, with its version and
-//! notes) and `whatsnew.json` (written just before an install, read once by the next start).
+//! The small files the update feature keeps in the app data directory (`<data>/update/`):
+//! `pending.bin` and `pending.json` (an update downloaded for the next start, with its version,
+//! notes and release signature), `whatsnew.json` (written just before an install, read once by the
+//! next start) and, on Windows in install mode only, `install.exe` (the verified installer that is
+//! run; removed by the next start).
 //! Every write goes to a temp file and is renamed, so a reader never sees half a file. Every read
 //! is bounded. Nothing here is logged. Plain `std::fs`, so callers use it from a blocking task.
 
@@ -13,13 +15,15 @@ use std::path::Path;
 const PENDING_BIN: &str = "pending.bin";
 const PENDING_JSON: &str = "pending.json";
 const WHATS_NEW: &str = "whatsnew.json";
+/// The installer install mode runs on Windows.
+pub const INSTALL_EXE: &str = "install.exe";
 
 /// The largest installer kept for the next start (512 MiB).
 pub const MAX_PENDING_BYTES: u64 = 512 * 1024 * 1024;
 /// The JSON files hold a version and bounded notes; anything bigger is not ours.
 const MAX_JSON_BYTES: u64 = MAX_NOTES_BYTES as u64 + 4096;
 
-fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> bool {
+pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> bool {
     let write = || -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
         let temp = dir.join(format!("{name}.tmp"));
@@ -49,13 +53,19 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&read_bounded(path, MAX_JSON_BYTES)?).ok()
 }
 
-/// Saves a downloaded installer and its details. Refuses an installer over [`MAX_PENDING_BYTES`].
+/// Saves a downloaded installer and its details, with the release signature so install mode (which
+/// has no network) can verify the file again. Refuses an installer over [`MAX_PENDING_BYTES`].
 /// On any failure nothing is left behind.
-pub fn save_pending(dir: &Path, version: &str, notes: &str, bytes: &[u8]) -> bool {
+pub fn save_pending(dir: &Path, version: &str, notes: &str, signature: &str, bytes: &[u8]) -> bool {
     if bytes.is_empty() || bytes.len() as u64 > MAX_PENDING_BYTES {
         return false;
     }
-    let meta = json!({ "version": version, "notes": bounded_notes(notes) }).to_string();
+    let meta = json!({
+        "version": version,
+        "notes": bounded_notes(notes),
+        "signature": signature,
+    })
+    .to_string();
     // The json goes last: its presence says the installer beside it is whole.
     let ok =
         write_atomic(dir, PENDING_BIN, bytes) && write_atomic(dir, PENDING_JSON, meta.as_bytes());
@@ -71,6 +81,26 @@ pub fn pending_version(dir: &Path) -> Option<String> {
     value.get("version")?.as_str().map(str::to_owned)
 }
 
+/// The details of a saved update.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub version: String,
+    pub notes: String,
+    pub signature: String,
+}
+
+/// `pending.json` read whole: version, notes and signature must all be strings. An update saved
+/// before signatures were kept reads as nothing.
+pub fn load_pending(dir: &Path) -> Option<Pending> {
+    let value = read_json(&dir.join(PENDING_JSON))?;
+    let text = |key: &str| value.get(key)?.as_str().map(str::to_owned);
+    Some(Pending {
+        version: text("version")?,
+        notes: text("notes")?,
+        signature: text("signature")?,
+    })
+}
+
 /// The saved installer, when it is there and within the cap.
 pub fn load_pending_bytes(dir: &Path) -> Option<Vec<u8>> {
     read_bounded(&dir.join(PENDING_BIN), MAX_PENDING_BYTES).filter(|b| !b.is_empty())
@@ -81,12 +111,15 @@ pub fn has_pending(dir: &Path) -> bool {
     dir.join(PENDING_BIN).exists() || dir.join(PENDING_JSON).exists()
 }
 
+/// Removes the saved update and, on Windows, the installer install mode wrote.
 pub fn clear_pending(dir: &Path) {
     for name in [
         PENDING_BIN,
         PENDING_JSON,
         "pending.bin.tmp",
         "pending.json.tmp",
+        INSTALL_EXE,
+        "install.exe.tmp",
     ] {
         let _ = fs::remove_file(dir.join(name));
     }
@@ -160,7 +193,13 @@ pub mod tests {
     fn pending_round_trip_and_clear() {
         let t = TempDir::new();
         assert!(!has_pending(&t.0));
-        assert!(save_pending(&t.0, "0.20.0", "## [0.20.0]\n", b"installer"));
+        assert!(save_pending(
+            &t.0,
+            "0.20.0",
+            "## [0.20.0]\n",
+            "sig",
+            b"installer"
+        ));
         assert!(has_pending(&t.0));
         assert_eq!(pending_version(&t.0).as_deref(), Some("0.20.0"));
         assert_eq!(load_pending_bytes(&t.0).as_deref(), Some(&b"installer"[..]));
@@ -174,9 +213,56 @@ pub mod tests {
     }
 
     #[test]
+    fn the_signature_is_saved_with_the_update_and_read_back() {
+        let t = TempDir::new();
+        assert!(save_pending(
+            &t.0,
+            "0.20.0",
+            "notes",
+            "c2lnbmF0dXJl",
+            b"installer"
+        ));
+        assert_eq!(
+            load_pending(&t.0),
+            Some(Pending {
+                version: "0.20.0".into(),
+                notes: "notes".into(),
+                signature: "c2lnbmF0dXJl".into(),
+            })
+        );
+        // A record without a signature (or with a non-string one) reads as nothing.
+        fs::write(
+            t.0.join(PENDING_JSON),
+            br#"{"version":"0.20.0","notes":""}"#,
+        )
+        .unwrap();
+        assert_eq!(load_pending(&t.0), None);
+        assert_eq!(pending_version(&t.0).as_deref(), Some("0.20.0"));
+        fs::write(
+            t.0.join(PENDING_JSON),
+            br#"{"version":"0.20.0","notes":"","signature":3}"#,
+        )
+        .unwrap();
+        assert_eq!(load_pending(&t.0), None);
+    }
+
+    #[test]
+    fn clearing_also_removes_the_windows_installer_copy() {
+        let t = TempDir::new();
+        assert!(save_pending(&t.0, "0.20.0", "", "sig", b"installer"));
+        fs::write(t.0.join(INSTALL_EXE), b"x").unwrap();
+        fs::write(t.0.join("install.exe.tmp"), b"x").unwrap();
+        fs::write(t.0.join(WHATS_NEW), b"{}").unwrap();
+        clear_pending(&t.0);
+        assert!(!t.0.join(INSTALL_EXE).exists());
+        assert!(!t.0.join("install.exe.tmp").exists());
+        assert!(t.0.join(WHATS_NEW).exists(), "the marker is not touched");
+    }
+
+    #[test]
     fn an_empty_installer_is_refused() {
         let t = TempDir::new();
-        assert!(!save_pending(&t.0, "0.20.0", "", b""));
+        assert!(!save_pending(&t.0, "0.20.0", "", "sig", b""));
         assert!(!has_pending(&t.0));
     }
 

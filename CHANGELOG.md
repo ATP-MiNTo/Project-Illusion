@@ -6,6 +6,35 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.20.0] - 2026-12-18
+
+### Added
+
+- HomeBase-managed updates (desktop app). When HomeBase starts the app with
+  `HOMEBASE_DESKTOP_UPDATE=1` and a loopback hub address, "Update now" works under HomeBase: the app
+  saves and verifies the update, asks HomeBase (`POST /hub/v1/self/update`, 202 means yes) to
+  stop it and run `Project Illusion --install-update`, and the dialog says "HomeBase restarts the app
+  to install the update." If HomeBase says no, the update stays saved and "Restart and update now"
+  asks again; once HomeBase has said yes, no second request is sent. "Update on next start" is
+  hidden on a managed run, because the next start does not install there.
+- Install mode (`--install-update`): no window, server or network. It checks that no other copy is
+  open (exit 75), verifies the saved update with the release signature now kept in `pending.json`
+  (exit 76 when there is nothing to install or it does not verify), then starts the Windows
+  installer (`/P /UPDATE`, from `install.exe` in the update folder) or swaps the macOS `.app` bundle
+  in place, and exits 0. Any other failure exits 1.
+- The state body has a `homebase` key (true on a managed run).
+- Tests for the gating, the hub address and client, the managed install flow, the saved signature,
+  the install decision, the single-instance names, the Windows command line and environment, the
+  macOS archive checks and swap, and the start-up cleanup.
+
+### Changed
+
+- At start a saved update that is not newer than the running version is removed, with `install.exe`.
+- Without `HOMEBASE_DESKTOP_UPDATE=1` nothing changes under HomeBase: the update is shown and the
+  page says to quit HomeBase's copy.
+- The `src-tauri` crate version is 0.20.0. It now depends on `dirs`, `flate2` and `tar`, and the
+  `hyper` client feature.
+
 ## [0.19.0] - 2026-12-18
 
 ### Added

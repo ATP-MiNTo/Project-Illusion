@@ -281,7 +281,8 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
   );
   // The view: which controls show and what they say. Not rebuilt per poll.
   store.subscribe(
-    (s) => `${viewOf(s)}|${String(s.updateInstallable)}|${s.updateMessage}`,
+    (s) =>
+      `${viewOf(s)}|${String(s.updateInstallable)}|${String(s.updateManaged)}|${s.updateMessage}`,
     () => {
       const s = store.get();
       const view = viewOf(s);
@@ -295,7 +296,7 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
         view === 'deferred'
       );
       later.textContent = view === 'downloading-now' ? 'Hide' : offer ? 'Later' : 'Close';
-      defer.hidden = !(offer && installable);
+      defer.hidden = !(offer && installable) || s.updateManaged;
       primary.hidden = !((offer && installable) || view === 'deferred' || view === 'installing');
       primary.disabled = view === 'installing';
       primary.textContent =
@@ -310,9 +311,13 @@ export function createUpdateDialog(ctx: UpdateDialogContext): UpdateDialog {
       homebaseNote.hidden = !(offer && !installable);
       status.textContent =
         view === 'installing'
-          ? 'Installing. The app restarts when it is done.'
+          ? s.updateManaged
+            ? 'HomeBase restarts the app to install the update.'
+            : 'Installing. The app restarts when it is done.'
           : view === 'deferred' && s.updateMessage === ''
-            ? 'Downloaded. It installs the next time the app starts.'
+            ? s.updateManaged
+              ? 'Downloaded. Choose Restart and update now when you are ready.'
+              : 'Downloaded. It installs the next time the app starts.'
             : view === 'available' || view === 'deferred'
               ? s.updateMessage
               : '';

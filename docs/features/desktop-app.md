@@ -25,9 +25,13 @@ The server answers exactly the routes and bodies of the Node helper (see
 routes (`GET /api/update`, `POST /api/update/check`, `/download`, `/defer`, `/install` and `/seen`)
 answer the state JSON of [updates.md](updates.md) here and `{"supported":false}` in the Node helper.
 `POST /api/wake/on` and `/off` pass the page's "Screen awake" setting to the assertion (below).
-The app keeps three small files in its data folder, `<app data>/update/`: `pending.bin` and
-`pending.json` (an update saved for the next start) and `whatsnew.json` (see
-[updates.md](updates.md)).
+The app keeps four small files in its data folder, `<app data>/update/`: `pending.bin` and
+`pending.json` (an update saved for the next start, with its release signature), `whatsnew.json`
+and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)).
+
+`Project Illusion --install-update` is install mode: no window, server or port; it installs the
+saved update and exits (0, 1, 75 or 76, see [updates.md](updates.md)). HomeBase runs it after it
+stopped the app, on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`).
 
 ## Code map
 
@@ -107,7 +111,9 @@ HomeBase: it runs the app with `--port N` and `HOMEBASE=1`. Closing the main win
 app (`CloseRequested` calls `exit(0)`; Windows `WM_CLOSE` and the macOS close button too); there is
 no tray and nothing hides. On macOS and Linux one task on the server's runtime waits for SIGTERM or
 SIGINT and calls `exit(0)`, so `RunEvent::Exit` disposes the server. Under HomeBase the app never
-installs an update (see [updates.md](updates.md)).
+installs an update by itself (see [updates.md](updates.md)); on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`)
+it asks HomeBase through the loopback hub (never again once HomeBase has accepted) to stop it and
+run `--install-update`.
 
 1. Start: the single instance plugin hands a second launch to the first (it focuses its window).
    Before the builder or any thread exists, `run()` reads `HOMEBASE` (on only when exactly `1`) and
@@ -271,6 +277,9 @@ Testing on a Mac (manual checks, not automated):
   Desktop workflow stops without it). A build without that overlay, such as `pnpm desktop:build`,
   reports updates as not supported (see [updates.md](updates.md)). The first version with updates
   must be installed by hand.
+- Managed updates need HomeBase 0.15.0. [homebase.json](../../homebase.json) gets
+  `"desktop": {"update": "homebase"}` only after HomeBase 0.15.0 ships; until then HomeBase never sets
+  `HOMEBASE_DESKTOP_UPDATE` and the app behaves as before (update shown, install by hand).
 - If System Audio Recording is denied, the tap may still be created and deliver silence, so the
   meter shows no signal instead of `needs-permission`. Check System Settings, Privacy and Security.
 - The macOS meter keeps the tap it made at the start of a stream. If the default output device

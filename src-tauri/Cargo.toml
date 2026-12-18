@@ -1,6 +1,6 @@
 [package]
 name = "illusion-desktop"
-version = "0.19.0"
+version = "0.20.0"
 description = "Project Illusion desktop app"
 edition = "2021"
 rust-version = "1.90"
@@ -25,7 +25,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
-hyper = { version = "1", features = ["http1", "server"] }
+hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
@@ -37,6 +37,11 @@ subtle = "2"
 # The saved update is checked again against the updater key before it is installed.
 base64 = "0.23"
 minisign-verify = "0.3"
+# Install mode (`--install-update`): where the app data folder is, and the macOS bundle swap reads
+# the saved `.app.tar.gz` in-process. Both are already in the lock through the updater plugin.
+dirs = "7"
+flate2 = "1"
+tar = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
@@ -76,6 +81,7 @@ windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Media",
   "Win32_Media_Audio",
+  "Win32_Security",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",

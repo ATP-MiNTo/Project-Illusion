@@ -350,6 +350,7 @@ export class UpdateController implements UpdateActions {
       this.store.set({
         updateSupported: false,
         updateInstallable: false,
+        updateManaged: false,
         updateState: 'idle',
         updateLatest: null,
         updateEntries: [],
@@ -391,6 +392,7 @@ export class UpdateController implements UpdateActions {
     this.store.set({
       updateSupported: true,
       updateInstallable: snapshot.installable,
+      updateManaged: snapshot.homebase,
       updateState: state,
       updateLatest: snapshot.latest,
       // The same notes keep the same array, so the dialog does not rebuild them on every poll.
