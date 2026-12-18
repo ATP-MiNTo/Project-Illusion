@@ -10,6 +10,7 @@ mod assets;
 mod audio;
 mod guard;
 mod http;
+mod install;
 #[cfg(target_os = "macos")]
 mod macos_exec;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
@@ -52,6 +53,18 @@ fn parse_port(args: &[String]) -> Result<u16, String> {
 /// `HOMEBASE` is on only when it is exactly "1".
 fn homebase_from(value: Option<&str>) -> bool {
     value == Some("1")
+}
+
+/// The managed-update inputs, read once at start: `HOMEBASE_DESKTOP_UPDATE` (must be exactly "1")
+/// and `HOMEBASE_HUB_URL` (must be exactly `http://127.0.0.1:<port>/hub/v1`). Returns the hub's
+/// port when this run is managed (HomeBase, the flag, a valid URL and a valid token all hold).
+fn managed_hub_from_env(homebase: bool, token: Option<&str>) -> Option<u16> {
+    update::managed_port(
+        homebase,
+        std::env::var("HOMEBASE_DESKTOP_UPDATE").ok().as_deref(),
+        std::env::var("HOMEBASE_HUB_URL").ok().as_deref(),
+        token,
+    )
 }
 
 fn fail(message: &str) -> ! {
@@ -162,10 +175,22 @@ pub fn run() {
     // exists. The token is removed from the environment at once so child processes never get it.
     let homebase = homebase_from(std::env::var("HOMEBASE").ok().as_deref());
     let token = server::take_token_from_env();
+    let managed_port = managed_hub_from_env(homebase, token.as_deref());
     let args: Vec<String> = std::env::args().collect();
-    let port = parse_port(&args).unwrap_or_else(|e| fail(&e));
 
     let context = tauri::generate_context!();
+    // Install mode (`--install-update`, run by HomeBase after it stopped the app) comes before any
+    // Tauri app, window, server or port: it installs the saved update and exits with its code.
+    if install::is_install_request(&args) {
+        let pubkey = update::updater_pubkey(context.config().plugins.0.get("updater"));
+        let code = install::run(homebase, &context.config().identifier, pubkey.as_deref());
+        std::process::exit(code);
+    }
+    let port = parse_port(&args).unwrap_or_else(|e| fail(&e));
+    // On a managed run the hub client gets the token; it is never logged.
+    let hub: Option<Arc<dyn update::HubClient>> = managed_port
+        .zip(token.clone())
+        .map(|(hub_port, token)| Arc::new(update::LoopbackHub::new(hub_port, token)) as _);
     // The updater plugin refuses to start without a complete `plugins.updater` entry, which only
     // the release build overlay carries. Without one (or with the placeholder key) it is not
     // registered and the update routes report "not supported".
@@ -208,6 +233,7 @@ pub fn run() {
                 held,
                 Arc::clone(&wake) as Arc<dyn wake::WakeControl>,
                 update::platform_backend(app.handle().clone(), updater),
+                hub,
                 update_dir,
             );
             let (stop, stopped) = watch::channel(false);
@@ -369,6 +395,19 @@ mod tests {
         ] {
             assert!(!homebase_from(off), "{off:?}");
         }
+    }
+
+    #[test]
+    fn managed_needs_homebase_the_flag_a_valid_url_and_a_token() {
+        const TOKEN: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
+        // The environment itself is read by `managed_hub_from_env`; here the decision.
+        let hub = |homebase, flag, url, token| update::managed_port(homebase, flag, url, token);
+        let url = Some("http://127.0.0.1:4300/hub/v1");
+        assert_eq!(hub(true, Some("1"), url, Some(TOKEN)), Some(4300));
+        assert_eq!(hub(false, Some("1"), url, Some(TOKEN)), None);
+        assert_eq!(hub(true, None, url, Some(TOKEN)), None);
+        assert_eq!(hub(true, Some("1"), None, Some(TOKEN)), None);
+        assert_eq!(hub(true, Some("1"), url, None), None);
     }
 
     #[test]

@@ -13,15 +13,27 @@
 //! `ready` (downloaded, in memory, mode `now`), `deferred` (saved to the app data directory for the
 //! next start, mode `next`), `installing` and `error`. A check runs only from idle, none, available
 //! and error. Download progress lives in two atomics, so a chunk takes no lock.
+//!
+//! Under HomeBase the app never installs itself, with one exception: a *managed* run (HomeBase set
+//! `HOMEBASE_DESKTOP_UPDATE=1` and gave a hub address and token, see `hub`). There "Update now"
+//! saves and verifies the update, then asks HomeBase once, through its hub, to stop the app and
+//! run it with `--install-update` (see `crate::install`). HomeBase answering 202 leaves the state
+//! `installing` (the app is about to be stopped); any other outcome ends `deferred` with mode
+//! `next`. The result is decided at the next start by comparing the running version with the saved
+//! update.
 
+mod hub;
 mod notes;
-mod store;
+pub mod store;
 mod tauri_backend;
 
+pub use hub::{managed_port, HubClient, LoopbackHub};
 pub use notes::{bounded_notes, compare_versions, parse_notes, Entry};
 #[cfg(test)]
 pub use tauri_backend::Unsupported;
-pub use tauri_backend::{platform_backend, updater_config_enabled};
+pub use tauri_backend::{
+    platform_backend, updater_config_enabled, updater_pubkey, verify_signature,
+};
 
 use crate::media::BoxFut;
 use crate::util::{json_opt_str, json_str, Clock};
@@ -44,6 +56,9 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct Release {
     pub version: String,
     pub notes: Option<String>,
+    /// The release signature (base64 of the minisign text), saved with a deferred update so
+    /// install mode can verify the saved file without the network.
+    pub signature: String,
 }
 
 /// Progress callback: bytes downloaded so far and the total, when the server said it.
@@ -135,6 +150,8 @@ struct State {
     /// The raw notes of the release found (bounded); saved with a deferred update and the marker.
     raw_notes: Option<String>,
     mode: Option<Mode>,
+    /// The release signature of the release found, saved beside a deferred update.
+    signature: Option<String>,
     /// The verified installer of a `ready` update. A `deferred` one lives on disk only.
     bytes: Option<Arc<Vec<u8>>>,
     /// True while a ready update is being written to disk.
@@ -144,14 +161,20 @@ struct State {
     last_fetch: Option<u64>,
     /// Set while a fetch runs; callers wait on it.
     inflight: Option<watch::Receiver<bool>>,
+    /// True once HomeBase accepted an install request this run (an accepted run never asks
+    /// again; a refusal leaves it false so a later retry sends a new request).
+    hub_requested: bool,
 }
 
 pub struct UpdateService {
     backend: Arc<dyn UpdateBackend>,
     clock: Clock,
     current: &'static str,
-    /// True when HomeBase started the app: an update may be found and shown, never installed.
+    /// True when HomeBase started the app: an update may be found and shown, never installed
+    /// by the app itself.
     homebase: bool,
+    /// Set only on a managed HomeBase run: the way to ask HomeBase to install.
+    hub: Option<Arc<dyn HubClient>>,
     /// `<app data>/update`: where a deferred update and the what's-new marker are kept.
     store: Option<PathBuf>,
     /// Bytes downloaded so far, and the total (0 when unknown). Written per chunk, read per body.
@@ -190,6 +213,7 @@ fn entries_json(entries: &[Entry]) -> String {
 impl UpdateService {
     /// `store` is the update folder in the app data directory; with `None` nothing is kept on disk
     /// (no deferred update, no what's-new). A marker there that targets this version is read now.
+    #[cfg(test)]
     pub fn new(
         backend: Arc<dyn UpdateBackend>,
         clock: Clock,
@@ -197,6 +221,24 @@ impl UpdateService {
         homebase: bool,
         store: Option<PathBuf>,
     ) -> Arc<Self> {
+        Self::with_hub(backend, clock, current, homebase, None, store)
+    }
+
+    /// As [`new`](Self::new), with the hub client of a managed HomeBase run (`None` otherwise; it
+    /// counts only under `homebase`). A saved update that is not newer than `current` is the
+    /// result of an install that took: its files are removed here.
+    pub fn with_hub(
+        backend: Arc<dyn UpdateBackend>,
+        clock: Clock,
+        current: &'static str,
+        homebase: bool,
+        hub: Option<Arc<dyn HubClient>>,
+        store: Option<PathBuf>,
+    ) -> Arc<Self> {
+        if let Some(dir) = store.as_deref().filter(|_| backend.supported()) {
+            clear_installed(dir, current);
+        }
+        let hub = hub.filter(|_| homebase);
         let whats_new = store
             .as_deref()
             .filter(|_| backend.supported())
@@ -211,6 +253,7 @@ impl UpdateService {
             clock,
             current,
             homebase,
+            hub,
             store,
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
@@ -219,12 +262,14 @@ impl UpdateService {
                 latest: None,
                 entries: Vec::new(),
                 raw_notes: None,
+                signature: None,
                 mode: None,
                 bytes: None,
                 saving: false,
                 whats_new,
                 last_fetch: None,
                 inflight: None,
+                hub_requested: false,
             }),
         })
     }
@@ -239,18 +284,26 @@ impl UpdateService {
         self.backend.supported()
     }
 
-    /// Whether this copy may install an update: supported, and not started by HomeBase.
+    /// Whether this is a managed HomeBase run: HomeBase installs the update when asked.
+    pub fn managed(&self) -> bool {
+        self.homebase && self.hub.is_some()
+    }
+
+    /// Whether this copy may download and install an update: supported, and either not started by
+    /// HomeBase or a managed run.
     pub fn installable(&self) -> bool {
-        self.supported() && !self.homebase
+        self.supported() && (!self.homebase || self.managed())
     }
 
     /// The cached state as JSON. Never starts a fetch.
     /// `{"supported":bool,"installable":bool,"state":"...","current":"x.y.z","latest":"x.y.z"|null,
     /// "entries":[...],"mode":"now"|"next"|null,"progress":{"done":N,"total":N|null}|null,
-    /// "whatsNew":{"from":"x.y.z","entries":[...]}|null}`
+    /// "whatsNew":{"from":"x.y.z","entries":[...]}|null,"homebase":bool}`; `homebase` is true on a
+    /// managed run.
     pub fn body(&self) -> String {
         let supported = self.supported();
         let installable = self.installable();
+        let managed = self.managed();
         let state = self.lock();
         let (phase, latest, entries, mode, whats_new) = if supported {
             (
@@ -286,7 +339,7 @@ impl UpdateService {
             },
         );
         format!(
-            "{{\"supported\":{supported},\"installable\":{installable},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}],\"mode\":{},\"progress\":{progress},\"whatsNew\":{whats_new}}}",
+            "{{\"supported\":{supported},\"installable\":{installable},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}],\"mode\":{},\"progress\":{progress},\"whatsNew\":{whats_new},\"homebase\":{managed}}}",
             json_str(phase.name()),
             json_str(self.current),
             json_opt_str(latest),
@@ -365,6 +418,7 @@ impl UpdateService {
                         .notes
                         .as_deref()
                         .map(|n| bounded_notes(n).to_owned());
+                    state.signature = Some(release.signature);
                     state.latest = Some(release.version);
                     state.phase = Phase::Available;
                 } else {
@@ -485,16 +539,19 @@ impl UpdateService {
         let Some(dir) = self.store.clone() else {
             return false;
         };
-        let (version, notes) = {
+        let (version, notes, signature) = {
             let state = self.lock();
             (
                 state.latest.clone().unwrap_or_default(),
                 state.raw_notes.clone().unwrap_or_default(),
+                state.signature.clone().unwrap_or_default(),
             )
         };
-        tokio::task::spawn_blocking(move || store::save_pending(&dir, &version, &notes, &bytes))
-            .await
-            .unwrap_or(false)
+        tokio::task::spawn_blocking(move || {
+            store::save_pending(&dir, &version, &notes, &signature, &bytes)
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// A `ready` update goes to disk and becomes `deferred`.
@@ -539,6 +596,10 @@ impl UpdateService {
         };
         let service = Arc::clone(self);
         tokio::spawn(async move {
+            if service.managed() {
+                service.install_managed(previous, bytes, &version).await;
+                return;
+            }
             // Only a failure returns here: a success restarts the app.
             let files_bad = service.run_install(bytes, &version, &notes).await;
             eprintln!("update: install did not complete");
@@ -554,6 +615,56 @@ impl UpdateService {
             }
         });
         true
+    }
+
+    /// The managed install: makes sure the update is saved, verifies the saved file and asks
+    /// HomeBase to stop the app and run `--install-update`. HomeBase accepting (202) leaves the
+    /// state `installing` and no second request is sent this run; anything else (a refusal, a
+    /// timeout, no connection) ends `deferred` with mode `next`. A managed run does not apply a
+    /// saved update at start, so the person retries with "Restart and update now", which sends a
+    /// new request. The app does not install anything itself here.
+    async fn install_managed(&self, previous: Phase, bytes: Option<Arc<Vec<u8>>>, version: &str) {
+        let back_to = |phase: Phase, mode: Option<Mode>| {
+            let mut state = self.lock();
+            if state.phase == Phase::Installing {
+                state.phase = phase;
+                state.mode = mode;
+                state.bytes = None;
+            }
+        };
+        if let Some(bytes) = bytes {
+            if !self.save(bytes).await {
+                eprintln!("update: could not save the update");
+                let mut state = self.lock();
+                if state.phase == Phase::Installing {
+                    state.phase = previous;
+                }
+                return;
+            }
+            // The copy on disk is the one that counts now.
+            self.lock().bytes = None;
+        }
+        // The saved file is read back and verified; the bytes themselves are not needed here.
+        if self.load_saved().await.is_none() {
+            if let Some(dir) = self.store.clone() {
+                let _ = tokio::task::spawn_blocking(move || store::clear_pending(&dir)).await;
+            }
+            back_to(Phase::Available, None);
+            return;
+        }
+        let first = !self.lock().hub_requested;
+        let accepted = match (&self.hub, first) {
+            (Some(hub), true) => hub.request_update(version).await,
+            _ => false,
+        };
+        if accepted {
+            self.lock().hub_requested = true;
+            // HomeBase stops the app next; the state stays `installing`.
+            eprintln!("update: homebase request accepted");
+        } else {
+            eprintln!("update: homebase request refused");
+            back_to(Phase::Deferred, Some(Mode::Next));
+        }
     }
 
     /// Gets the installer (memory, or the verified saved file), writes the what's-new marker and
@@ -610,7 +721,12 @@ impl UpdateService {
     /// installs it and restarts. A different version or a file that is gone or does not verify
     /// deletes the saved files; offline keeps them. Returns when the app should start normally.
     pub async fn apply_pending(self: &Arc<Self>) {
-        let Some(dir) = self.store.clone().filter(|_| self.installable()) else {
+        // Never under HomeBase, managed or not: there the install is HomeBase's to run.
+        let Some(dir) = self
+            .store
+            .clone()
+            .filter(|_| self.installable() && !self.homebase)
+        else {
             return;
         };
         let saved = {
@@ -684,6 +800,16 @@ impl UpdateService {
     }
 }
 
+/// Removes the saved update (and the Windows installer copy) when it is not newer than the running
+/// version: the install that was meant for it took. A newer one stays for the apply or the offer.
+fn clear_installed(dir: &std::path::Path, current: &str) {
+    if let Some(saved) = store::pending_version(dir) {
+        if compare_versions(&saved, current) != Some(Ordering::Greater) {
+            store::clear_pending(dir);
+        }
+    }
+}
+
 /// A fresh folder in the system temp dir, for tests of other modules (they remove it).
 #[cfg(test)]
 pub fn test_dir() -> PathBuf {
@@ -693,7 +819,7 @@ pub fn test_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
     use store::tests::TempDir;
     use tokio::sync::Notify;
 
@@ -781,6 +907,7 @@ mod tests {
         Ok(Some(Release {
             version: "0.16.0".into(),
             notes: Some(NOTES.into()),
+            signature: "c2ln".into(),
         }))
     }
 
@@ -834,7 +961,7 @@ mod tests {
         let v = json(&s.body());
         assert_eq!(
             v,
-            serde_json::json!({"supported":true,"installable":true,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null})
+            serde_json::json!({"supported":true,"installable":true,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null,"homebase":false})
         );
         s.body();
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
@@ -872,6 +999,7 @@ mod tests {
             let (s, _, _) = service(Fake::new(Ok(Some(Release {
                 version: version.into(),
                 notes: None,
+                signature: "c2ln".into(),
             }))));
             assert_eq!(json(&s.check().await)["state"], "error", "{version}");
         }
@@ -879,6 +1007,7 @@ mod tests {
         let (s, _, _) = service(Fake::new(Ok(Some(Release {
             version: "0.16.0".into(),
             notes: None,
+            signature: "c2ln".into(),
         }))));
         let v = json(&s.check().await);
         assert_eq!(
@@ -1336,7 +1465,7 @@ mod tests {
         let mut fake = Fake::new(release());
         fake.supported = false;
         let (s, fake, _) = service(fake);
-        let expected = serde_json::json!({"supported":false,"installable":false,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null});
+        let expected = serde_json::json!({"supported":false,"installable":false,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null,"homebase":false});
         assert_eq!(json(&s.body()), expected);
         assert_eq!(json(&s.check().await), expected);
         assert!(!s.download());
@@ -1352,6 +1481,7 @@ mod tests {
             &dir.0,
             version,
             NOTES,
+            "c2ln",
             b"saved installer"
         ));
     }
@@ -1494,5 +1624,348 @@ mod tests {
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
         assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
         assert!(store::has_pending(&dir.0), "HomeBase leaves it alone");
+    }
+
+    // ---- managed HomeBase runs ----
+
+    type OnDisk = (Option<String>, Option<Vec<u8>>);
+
+    /// A hub that records the versions asked for and what was on disk at that moment.
+    struct FakeHub {
+        accept: AtomicBool,
+        requests: Mutex<Vec<String>>,
+        /// `(signature saved in pending.json, pending.bin bytes)` seen at each request.
+        on_disk: Mutex<Vec<OnDisk>>,
+        dir: Option<PathBuf>,
+    }
+
+    impl FakeHub {
+        fn new(accept: bool, dir: Option<PathBuf>) -> Arc<Self> {
+            Arc::new(FakeHub {
+                accept: AtomicBool::new(accept),
+                requests: Mutex::new(Vec::new()),
+                on_disk: Mutex::new(Vec::new()),
+                dir,
+            })
+        }
+        fn count(&self) -> usize {
+            self.requests.lock().unwrap().len()
+        }
+        fn set_accept(&self, accept: bool) {
+            self.accept.store(accept, AtomicOrdering::SeqCst);
+        }
+    }
+
+    impl HubClient for FakeHub {
+        fn request_update(&self, version: &str) -> BoxFut<'_, bool> {
+            self.requests.lock().unwrap().push(version.to_owned());
+            if let Some(dir) = &self.dir {
+                self.on_disk.lock().unwrap().push((
+                    store::load_pending(dir).map(|p| p.signature),
+                    store::load_pending_bytes(dir),
+                ));
+            }
+            let accept = self.accept.load(AtomicOrdering::SeqCst);
+            Box::pin(async move { accept })
+        }
+    }
+
+    fn managed_in(
+        fake: Fake,
+        hub: &Arc<FakeHub>,
+        dir: Option<PathBuf>,
+    ) -> (Arc<UpdateService>, Arc<Fake>) {
+        let fake = Arc::new(fake);
+        let now = Arc::new(AtomicU64::new(1_000_000));
+        let hub: Arc<dyn HubClient> = hub.clone();
+        (
+            UpdateService::with_hub(fake.clone(), clock_at(&now), "0.15.0", true, Some(hub), dir),
+            fake,
+        )
+    }
+
+    #[tokio::test]
+    async fn managed_is_installable_and_says_so_while_plain_homebase_is_not() {
+        let hub = FakeHub::new(true, None);
+        let (s, _) = managed_in(Fake::new(release()), &hub, None);
+        assert!(s.managed() && s.installable());
+        let v = json(&s.body());
+        assert_eq!(
+            (v["installable"].clone(), v["homebase"].clone()),
+            (true.into(), true.into())
+        );
+
+        // HomeBase without a hub client (the flag is off): today's behaviour.
+        let fake = Arc::new(Fake::new(release()));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let plain = UpdateService::with_hub(fake, clock, "0.15.0", true, None, None);
+        assert!(!plain.managed() && !plain.installable());
+        let v = json(&plain.body());
+        assert_eq!(
+            (v["installable"].clone(), v["homebase"].clone()),
+            (false.into(), false.into())
+        );
+
+        // A hub client without HomeBase is ignored.
+        let fake = Arc::new(Fake::new(release()));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let hub2: Arc<dyn HubClient> = FakeHub::new(true, None);
+        let off = UpdateService::with_hub(fake, clock, "0.15.0", false, Some(hub2), None);
+        assert!(!off.managed() && off.installable());
+        assert_eq!(json(&off.body())["homebase"], false);
+
+        // Managed but updates not supported: nothing is installable.
+        let mut fake = Fake::new(release());
+        fake.supported = false;
+        let (s, _) = managed_in(fake, &hub, None);
+        assert!(!s.installable());
+    }
+
+    #[tokio::test]
+    async fn managed_update_now_saves_verifies_and_asks_homebase_once() {
+        let dir = TempDir::new();
+        let hub = FakeHub::new(true, Some(dir.0.clone()));
+        let (s, fake) = managed_in(Fake::new(release()), &hub, Some(dir.0.clone()));
+        s.check().await;
+        assert!(s.download());
+        until(&s, "ready").await;
+        assert!(!store::has_pending(&dir.0), "not saved before the click");
+
+        assert!(s.install());
+        for _ in 0..5000 {
+            if hub.count() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(hub.requests.lock().unwrap().as_slice(), ["0.16.0"]);
+        // The update was on disk, with its signature, when HomeBase was asked.
+        assert_eq!(
+            hub.on_disk.lock().unwrap().as_slice(),
+            [(Some("c2ln".to_string()), Some(b"installer".to_vec()))]
+        );
+        settle().await;
+        // 202: stays installing; the app does not install or restart itself.
+        let v = json(&s.body());
+        assert_eq!(v["state"], "installing");
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+        assert!(store::has_pending(&dir.0), "kept for the install mode");
+        assert!(
+            !dir.0.join("whatsnew.json").exists(),
+            "install mode writes it"
+        );
+        assert!(!s.install(), "one in flight");
+        assert_eq!(hub.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn managed_update_now_from_deferred_asks_homebase_with_the_saved_file() {
+        let dir = TempDir::new();
+        let hub = FakeHub::new(true, Some(dir.0.clone()));
+        let (s, fake) = managed_in(Fake::new(release()), &hub, Some(dir.0.clone()));
+        s.check().await;
+        assert!(s.defer(), "defer works as outside HomeBase");
+        until(&s, "deferred").await;
+        assert!(s.install());
+        for _ in 0..5000 {
+            if hub.count() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(hub.count(), 1);
+        settle().await;
+        assert_eq!(json(&s.body())["state"], "installing");
+        assert_eq!(
+            fake.downloads.load(AtomicOrdering::SeqCst),
+            1,
+            "not downloaded again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_ends_deferred_and_a_retry_sends_a_new_request() {
+        let dir = TempDir::new();
+        let hub = FakeHub::new(false, Some(dir.0.clone()));
+        let (s, fake) = managed_in(Fake::new(release()), &hub, Some(dir.0.clone()));
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        assert!(s.install());
+        let v = until(&s, "deferred").await;
+        assert_eq!(v["mode"], "next");
+        assert_eq!(v["latest"], "0.16.0");
+        assert_eq!(hub.count(), 1);
+        assert_eq!(store::pending_version(&dir.0).as_deref(), Some("0.16.0"));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+
+        // A refusal again: still deferred, and each retry sends its own request.
+        assert!(s.install());
+        until(&s, "deferred").await;
+        settle().await;
+        assert_eq!(hub.count(), 2, "a refusal does not use up the request");
+
+        // HomeBase now says 202: the state stays installing.
+        hub.set_accept(true);
+        assert!(s.install());
+        for _ in 0..5000 {
+            if hub.count() == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        settle().await;
+        assert_eq!(hub.count(), 3);
+        assert_eq!(json(&s.body())["state"], "installing");
+        assert!(store::has_pending(&dir.0));
+    }
+
+    #[tokio::test]
+    async fn after_an_accepted_request_no_second_request_is_sent() {
+        let dir = TempDir::new();
+        let hub = FakeHub::new(true, Some(dir.0.clone()));
+        let (s, _) = managed_in(Fake::new(release()), &hub, Some(dir.0.clone()));
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        assert!(s.install());
+        for _ in 0..5000 {
+            if hub.count() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        settle().await;
+        assert_eq!(json(&s.body())["state"], "installing");
+        assert!(!s.install(), "one in flight");
+        assert_eq!(hub.count(), 1, "the second request was not sent");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_does_not_verify_is_never_offered_to_homebase() {
+        let dir = TempDir::new();
+        let hub = FakeHub::new(true, None);
+        let mut fake = Fake::new(release());
+        fake.verify_ok = false;
+        let (s, fake) = managed_in(fake, &hub, Some(dir.0.clone()));
+        s.check().await;
+        s.defer();
+        until(&s, "deferred").await;
+        assert!(s.install());
+        let v = until(&s, "available").await;
+        assert_eq!(v["mode"], serde_json::Value::Null);
+        assert_eq!(hub.count(), 0);
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_ready_update_that_cannot_be_saved_goes_back_to_ready_without_a_request() {
+        let dir = TempDir::new();
+        std::fs::write(&dir.0, b"x").unwrap();
+        let hub = FakeHub::new(true, None);
+        let (s, _) = managed_in(Fake::new(release()), &hub, Some(dir.0.join("update")));
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        assert!(s.install());
+        until(&s, "ready").await;
+        assert_eq!(hub.count(), 0);
+        let _ = std::fs::remove_file(&dir.0);
+    }
+
+    #[tokio::test]
+    async fn a_managed_run_never_applies_a_saved_update_itself() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let hub = FakeHub::new(true, None);
+        let (s, fake) = managed_in(Fake::new(release()), &hub, Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(hub.count(), 0);
+        assert!(store::has_pending(&dir.0));
+        assert_eq!(
+            json(&s.body())["state"],
+            "idle",
+            "the daily check offers it again"
+        );
+    }
+
+    #[tokio::test]
+    async fn plain_homebase_still_refuses_install_with_a_saved_update() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let fake = Arc::new(Fake::new(release()));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let s = UpdateService::with_hub(
+            fake.clone(),
+            clock,
+            "0.15.0",
+            true,
+            None,
+            Some(dir.0.clone()),
+        );
+        s.check().await;
+        assert!(!s.download() && !s.defer() && !s.install());
+    }
+
+    // ---- the next start after an install ----
+
+    #[tokio::test]
+    async fn a_saved_update_that_is_not_newer_than_the_running_version_is_removed_at_start() {
+        for (saved_version, removed) in [("0.15.0", true), ("0.14.0", true), ("0.16.0", false)] {
+            for homebase in [false, true] {
+                let dir = TempDir::new();
+                assert!(store::save_pending(
+                    &dir.0,
+                    saved_version,
+                    NOTES,
+                    "c2ln",
+                    b"x"
+                ));
+                std::fs::write(dir.0.join("install.exe"), b"x").unwrap();
+                let fake = Arc::new(Fake::new(Ok(None)));
+                let clock: Clock = Arc::new(|| 1_000_000);
+                let _ = UpdateService::new(fake, clock, "0.15.0", homebase, Some(dir.0.clone()));
+                assert_eq!(
+                    !store::has_pending(&dir.0),
+                    removed,
+                    "{saved_version} homebase={homebase}"
+                );
+                assert_eq!(!dir.0.join("install.exe").exists(), removed);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_start_cleanup_leaves_unreadable_records_and_unsupported_builds_alone() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join("pending.json"), b"nope").unwrap();
+        let _ = service_in(Fake::new(Ok(None)), Some(dir.0.clone()));
+        assert!(
+            dir.0.join("pending.json").exists(),
+            "apply_pending deals with it"
+        );
+
+        let dir = TempDir::new();
+        assert!(store::save_pending(&dir.0, "0.15.0", "", "c2ln", b"x"));
+        let mut fake = Fake::new(Ok(None));
+        fake.supported = false;
+        let _ = service_in(fake, Some(dir.0.clone()));
+        assert!(store::has_pending(&dir.0));
+    }
+
+    #[tokio::test]
+    async fn the_whats_new_marker_still_shows_after_the_install_and_the_files_are_cleared() {
+        let dir = TempDir::new();
+        assert!(store::save_pending(&dir.0, "0.16.0", NOTES, "c2ln", b"x"));
+        assert!(store::write_whats_new(&dir.0, "0.15.0", "0.16.0", NOTES));
+        let fake = Arc::new(Fake::new(Ok(None)));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let s = UpdateService::new(fake, clock, "0.16.0", true, Some(dir.0.clone()));
+        assert!(!store::has_pending(&dir.0), "the install took");
+        assert_eq!(json(&s.body())["whatsNew"]["from"], "0.15.0");
     }
 }

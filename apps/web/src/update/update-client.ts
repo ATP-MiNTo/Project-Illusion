@@ -41,7 +41,7 @@ export interface UpdateEntry {
 /** What `GET /api/update` and `POST /api/update/check` answer, after validation. */
 export interface UpdateSnapshot {
   readonly supported: boolean;
-  /** False when this copy must not install (started by HomeBase), or when unsupported. */
+  /** False when this copy must not install (started by HomeBase and not managed), or when unsupported. */
   readonly installable: boolean;
   readonly state: UpdateStateName;
   readonly latest: string | null;
@@ -50,6 +50,8 @@ export interface UpdateSnapshot {
   /** Only while downloading. */
   readonly progress: UpdateProgress | null;
   readonly whatsNew: UpdateWhatsNew | null;
+  /** True when HomeBase installs the update for this copy (a managed HomeBase run). */
+  readonly homebase: boolean;
 }
 
 /** The snapshot of a helper that does not update itself (the browser build). */
@@ -62,6 +64,7 @@ export const UNSUPPORTED: UpdateSnapshot = {
   mode: null,
   progress: null,
   whatsNew: null,
+  homebase: false,
 };
 
 export const GET_TIMEOUT_MS = 4000;
@@ -90,6 +93,7 @@ const KEYS: ReadonlySet<string> = new Set([
   'mode',
   'progress',
   'whatsNew',
+  'homebase',
 ]);
 const PROGRESS_KEYS: ReadonlySet<string> = new Set(['done', 'total']);
 const WHATS_NEW_KEYS: ReadonlySet<string> = new Set(['from', 'entries']);
@@ -186,7 +190,7 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
   if (!isRecord(body) || typeof body.supported !== 'boolean') return null;
   if (!body.supported) return UNSUPPORTED;
   if (Object.keys(body).some((k) => !KEYS.has(k))) return null;
-  if (typeof body.installable !== 'boolean') return null;
+  if (typeof body.installable !== 'boolean' || typeof body.homebase !== 'boolean') return null;
   if (typeof body.state !== 'string' || !STATES.has(body.state)) return null;
   if (typeof body.current !== 'string' || !VERSION.test(body.current)) return null;
   const latest = body.latest;
@@ -207,6 +211,7 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
     mode,
     progress,
     whatsNew,
+    homebase: body.homebase,
   };
 }
 

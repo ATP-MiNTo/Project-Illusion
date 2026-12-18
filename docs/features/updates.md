@@ -43,7 +43,8 @@ The state the server keeps and returns (exact shape, same for every route that r
   ],
   "mode": "now | next | null",
   "progress": { "done": 3200000, "total": 7400000 },
-  "whatsNew": { "from": "0.15.0", "entries": [] }
+  "whatsNew": { "from": "0.15.0", "entries": [] },
+  "homebase": false
 }
 ```
 
@@ -53,12 +54,67 @@ not say how big the file is), else `null`. `whatsNew` is `null` until the app re
 install it started; then it holds the version it came from and the entries from there to the
 current version (the same bounds as `entries`), until `POST /api/update/seen`.
 
-`installable` is false when the app was started by HomeBase (`HOMEBASE` is exactly `1`) and when
-updates are unsupported. Under HomeBase the app finds and shows an update but never installs or
-restarts from inside: `UpdateService::download`, `defer` and `install` refuse (so those three POSTs
+`homebase` is true only on a managed HomeBase run (see "HomeBase-managed updates" below).
+
+`installable` is false when updates are unsupported and when the app was started by HomeBase
+(`HOMEBASE` is exactly `1`) without being managed. Under plain HomeBase the app finds and shows an
+update but never installs or restarts from inside: `UpdateService::download`, `defer` and `install` refuse (so those three POSTs
 answer 409), the page hides "Update now" and "Update on next start" and shows "Quit HomeBase's copy
 and open Project Illusion on its own to install this update." The environment is read once at the
-top of `run()` in `lib.rs`.
+top of `run()` in `lib.rs`. A managed run is the exception: there `installable` is true and the
+install is HomeBase's to run.
+
+### HomeBase-managed updates
+
+A run is *managed* when `HOMEBASE=1`, `HOMEBASE_DESKTOP_UPDATE` is exactly `1`, `HOMEBASE_HUB_URL`
+is exactly `http://127.0.0.1:<port>/hub/v1` (one optional trailing slash, port 1 to 65535, no
+leading zero) and a valid `HOMEBASE_HUB_TOKEN` is present (`update::managed_port`, read once in
+`lib.rs`). HomeBase sets the variable only for an opted-in desktop run. Without it everything is as
+under plain HomeBase. `installable()` is `supported && (!homebase || managed)`.
+
+- "Update now" works as outside HomeBase (download, countdown). "Update on next start" is hidden
+  on a managed run, because the next start does not install there (`defer` still saves, as
+  outside HomeBase). The deferred file is saved with its release signature (`pending.json` key `signature`).
+- At the end of the countdown, or from `deferred` ("Restart and update now"), `install()` goes to
+  `installing`, makes sure the update is on disk, reads the saved file back and verifies it, then
+  asks HomeBase (`update/hub.rs`): `POST <hub>/self/update` with `{"version":"X.Y.Z"}`,
+  `Authorization: Bearer <token>`, no `Origin` or `Sec-Fetch-Site`, `Host: 127.0.0.1:<port>`, a 5 s
+  limit, only the status read. `202` leaves the state `installing` (HomeBase stops the app next).
+  Only a `202` marks the run as asked: no second request is sent after it. Any other answer, a
+  timeout or no connection ends `deferred` with mode `next`, the update stays saved and "Restart and
+  update now" sends a new request (requests cannot overlap, as `install()` needs `ready` or
+  `deferred` and sets `installing`). The token, address and body are never logged.
+- HomeBase stops the app and runs the same program with exactly `--install-update`. `run()` handles
+  that before any Tauri app, window, server, port or hub call (`install/mod.rs`). It needs
+  `HOMEBASE=1` (else exit 1), checks for another open copy first, reads `pending.json` and
+  `pending.bin` from `<app data>/update/` (`dirs::data_dir()` plus the bundle identifier, which is
+  what Tauri's `app_data_dir` is), verifies the file with the saved signature and the built-in
+  updater key, writes `whatsnew.json` and hands over. It writes only fixed lines (`install: started`,
+  `verified`, `handed off`, `failed`, `nothing to install`, `another copy is open`).
+  - Windows: writes `install.exe` (temp file, rename), reopens it read-only with only
+    `FILE_SHARE_READ`, reads it back (bounded) and verifies those bytes again, then `CreateProcessW`
+    with the absolute path as the application name, command line `"<path>" /P /UPDATE` (no `/R`, so
+    the installer does not relaunch the app and shows no admin prompt), no inherited handles, the
+    update folder as working directory and an environment of an allow-list of names (never any
+    `HOMEBASE*`). Then it closes the handles and exits 0.
+  - macOS: finds the `.app` from `current_exe` (must end `.app`), extracts the `.app.tar.gz` into a
+    temp folder next to the bundle (rejecting absolute paths, `..`, another top folder, special
+    entries, symlinks that are absolute or leave the bundle, more than 1 GiB or too many entries),
+    renames the old bundle to a backup, the new one into place, then removes the backup; any failure
+    restores the old bundle and exits 1 (a permission error included).
+  - Linux and any build without an updater key: exit 1.
+- Exit codes: `0` the install ran or was handed to the installer; `75` another copy is open (nothing
+  touched); `76` nothing to install, or the saved update is missing, unreadable, not newer than this
+  version or does not verify (the saved files are removed); `1` failed before anything installed
+  (also: not run by HomeBase).
+- Single instance: Windows opens (never creates) the named mutex `<identifier>-sim`; access denied
+  counts as open. macOS and other Unix connect to `/tmp/<identifier with . and - as _>_si.sock` and
+  close at once. Both match `tauri-plugin-single-instance` 2.5.5 without its `semver` feature
+  (`platform_impl/windows.rs` lines 88 to 95, `platform_impl/macos.rs` `socket_path`).
+- `pending.bin`, `pending.json` and `install.exe` stay after a hand-off. The result is decided at
+  the next start by version: `UpdateService` removes a saved update that is not newer than the
+  running version (and `install.exe`). A newer one is left alone on a managed run (the daily check
+  offers it again); `apply_pending` never runs under any HomeBase run.
 
 `latest` is `null` unless the state is `available`, `downloading`, `ready`, `deferred` or
 `installing`. `entries` is newest first, only entries with installed < version <= `latest`, at most
@@ -150,7 +206,8 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    of `min(640px, 100vh - 32px)` and its actions always stay in view). Views:
    - `available`, or `ready` without a countdown: "Later" (closes), "Update on next start" (defer,
      then close) and the primary "Update now" (from `available` it downloads; from `ready` it starts
-     the countdown). Under HomeBase the two update buttons give way to the HomeBase note.
+     the countdown). Under HomeBase the two update buttons give way to the HomeBase note. On a managed run "Update on next start" is
+     hidden and "Update now" stays.
    - `downloading` with mode `now`: "Hide" (closes; the download goes on) and a 300 px progress bar in
      place of the primary button (`role="progressbar"`, `aria-valuenow`, the fill width is the custom
      property `--p`): "Downloading N%" on the left, "3.1 / 7.4 MB · 1.2 MB/s" on the right, tabular
@@ -160,7 +217,8 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    - `ready` with a countdown: one 300 px button "Installing and restarting in N…" that turns red
      and reads "Cancel update (N)" on hover and focus; a click cancels. Escape and the backdrop do
      nothing here.
-   - `deferred`: "Downloaded. It installs the next time the app starts.", "Close" and the primary
+   - `deferred`: "Downloaded. It installs the next time the app starts." (on a managed run:
+     "Downloaded. Choose Restart and update now when you are ready."), "Close" and the primary
      "Restart and update now".
    - `installing`: a disabled "Installing…"; it cannot be closed.
    - Back from a failure (`downloading` to `available`, `installing` to `ready` or `deferred`): the
@@ -223,6 +281,10 @@ request carries no user data, only what any HTTP client sends: the plugin's User
 plugin and its version, and the address has no placeholder, so the app's own version and system are
 not in it. The page itself never reaches GitHub, and the Node helper makes no such call.
 
+The one other call is the hub request of a managed run (see above): loopback only (`127.0.0.1`),
+only under `HOMEBASE_DESKTOP_UPDATE=1`, never again once HomeBase has accepted, made by the Rust backend and never by the
+page. Install mode makes no network call at all.
+
 ## Rules and invariants
 
 - Updates use `tauri-plugin-updater` from Rust only. The page has no Tauri IPC: no capability file,
@@ -233,7 +295,8 @@ not in it. The page itself never reaches GitHub, and the Node helper makes no su
 - Single flight, a 60 s minimum gap, a 20 s limit, and one download or install at a time (the
   `downloading` and `installing` phases are the one-in-flight gates; a save of a ready update holds a
   flag against a second save or an install). Reading the state costs nothing.
-- Files: only three, in `<app data>/update/` (`pending.bin`, `pending.json`, `whatsnew.json`). Writes
+- Files: only four, in `<app data>/update/` (`pending.bin`, `pending.json`, `whatsnew.json`, and
+  on Windows in install mode `install.exe`, removed by the next start). Writes
   go to a temp file and are renamed; reads are bounded (the json files to the notes limit plus 4 KiB,
   the installer to 512 MiB). The saved installer is never trusted: its signature is verified again
   with the configured public key before any install, whether from the next-start step or the page.
@@ -242,8 +305,10 @@ not in it. The page itself never reaches GitHub, and the Node helper makes no su
   that is not `REPLACE_WITH_UPDATER_PUBLIC_KEY`) and the app runs on Windows or macOS. Otherwise the
   plugin is not registered (it would refuse to start without its config) and the routes report
   `supported: false`. A plain `pnpm desktop:build` and `cargo test` are in this mode.
-- HomeBase gate: with `HOMEBASE=1` no download, save or install starts and the next-start step does
-  nothing, whatever the page sends.
+- HomeBase gate: with `HOMEBASE=1` and no managed flag no download, save or install starts and the
+  next-start step does nothing, whatever the page sends. On a managed run the app never installs
+  itself and never applies a saved update at start; it makes a loopback hub call (none again once accepted), only
+  after a save and a verify, and never from the page.
 - The page keeps one 24 h timer, at most one 1 s poll timer (only while downloading or installing, or
   for the five reads after a ready update is deferred, and the tab is visible), one 3 s flash timer
   and one 1 s countdown timer; no work in the frame loop, and no DOM rebuilt per poll.
@@ -296,7 +361,34 @@ not in it. The page itself never reaches GitHub, and the Node helper makes no su
   `at_start_offline_keeps_the_saved_files_and_starts_idle_or_errored`,
   `at_start_a_check_that_hangs_gives_up_after_15_seconds_and_keeps_the_files`,
   `at_start_nothing_saved_means_no_look_up_and_homebase_never_installs`.
-- `lib.rs`: `homebase_is_on_only_for_exactly_one`, `bind_retries_address_in_use_then_succeeds`,
+- `update/hub.rs`: `the_hub_url_is_exactly_loopback_hub_v1`, `managed_needs_every_piece` and the
+  client tests against a local listener (request shape, 202, other statuses, timeout).
+- `update/store.rs` (added): `the_signature_is_saved_with_the_update_and_read_back`.
+- `update/mod.rs` (managed): `managed_is_installable_and_says_so_while_plain_homebase_is_not`,
+  `managed_update_now_saves_verifies_and_asks_homebase_once`,
+  `managed_update_now_from_deferred_asks_homebase_with_the_saved_file`,
+  `a_refusal_ends_deferred_and_a_retry_sends_a_new_request`,
+  `after_an_accepted_request_no_second_request_is_sent`,
+  `a_file_that_does_not_verify_is_never_offered_to_homebase`,
+  `a_ready_update_that_cannot_be_saved_goes_back_to_ready_without_a_request`,
+  `a_managed_run_never_applies_a_saved_update_itself`,
+  `plain_homebase_still_refuses_install_with_a_saved_update`,
+  `a_saved_update_that_is_not_newer_than_the_running_version_is_removed_at_start`,
+  `the_start_cleanup_leaves_unreadable_records_and_unsupported_builds_alone`,
+  `the_whats_new_marker_still_shows_after_the_install_and_the_files_are_cleared`.
+- `install/mod.rs`: `the_flag_is_found_after_the_program_name_only`,
+  `the_update_folder_follows_the_tauri_app_data_dir`,
+  `a_verified_newer_update_is_handed_off_and_the_files_are_kept`,
+  `a_failed_hand_off_is_exit_1_and_removes_only_the_marker`, `nothing_saved_is_76`,
+  `a_version_that_is_not_newer_is_76_and_clears_the_files`,
+  `a_missing_or_unreadable_file_is_76_and_clears_the_files`,
+  `a_signature_that_does_not_verify_is_76_and_nothing_is_handed_off`,
+  `not_run_by_homebase_or_without_a_key_fails_with_1_before_touching_anything`.
+  `install/instance.rs`: `the_names_match_the_plugin`,
+  `a_listening_socket_is_a_running_copy_and_a_leftover_file_is_not`. `install/windows_handoff.rs`:
+  the command line and the environment allow-list tests. `install/bundle.rs`: the bundle path, the
+  tar validation, extraction, swap and restore tests.
+- `lib.rs`: `managed_needs_homebase_the_flag_a_valid_url_and_a_token`, `homebase_is_on_only_for_exactly_one`, `bind_retries_address_in_use_then_succeeds`,
   `bind_gives_up_after_the_limit`, `bind_does_not_retry_other_errors`.
 - `guard.rs`: `update_paths_are_exact`, `update_routes_have_their_own_methods`,
   `update_posts_need_the_page_headers`, `update_routes_take_no_query_and_no_body`,
@@ -322,6 +414,10 @@ are deferred); `release-manifest.mjs` exports its functions so they can be teste
   `VERSION`. The Desktop workflow fails at once, with a message, on a tag build whose key is still the
   placeholder or whose secret is missing. Keep the private key safe: a lost key means the installed
   apps can never update again. A manual (`workflow_dispatch`) run stays unsigned and makes no release.
+- Windows install mode (`CreateProcessW`, the share-locked handle, the mutex) and the macOS bundle
+  swap on a real Mac are type-checked and unit-tested for their pure parts only; they are unverified
+  on real machines. The macOS single-instance check can poke a running copy with an empty
+  connection, which that copy ignores.
 - The first release that contains this feature cannot be reached by an update: an installed older
   app has no updater, so it is installed by hand once.
 - macOS: the app is signed ad hoc, so the signature changes with every build. macOS ties its

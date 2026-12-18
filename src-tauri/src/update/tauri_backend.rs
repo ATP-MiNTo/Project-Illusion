@@ -42,6 +42,23 @@ fn config_complete(entry: Option<&Value>) -> bool {
     })
 }
 
+/// The updater public key of a complete `plugins.updater` entry (see [`updater_config_enabled`]),
+/// or `None` when updates are not enabled. Install mode verifies the saved file against it.
+pub fn updater_pubkey(entry: Option<&Value>) -> Option<String> {
+    if !updater_config_enabled(entry) {
+        return None;
+    }
+    Some(pubkey_of(entry))
+}
+
+fn pubkey_of(entry: Option<&Value>) -> String {
+    entry
+        .and_then(|e| e.get("pubkey"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// The backend used when updates are not supported: it never does any work.
 pub struct Unsupported;
 
@@ -102,6 +119,7 @@ impl UpdateBackend for Plugin {
             let release = update.as_ref().map(|u| Release {
                 version: u.version.clone(),
                 notes: u.body.clone(),
+                signature: u.signature.clone(),
             });
             *self
                 .found
@@ -165,15 +183,7 @@ impl Plugin {
 /// is also what decided whether the plugin was registered.
 pub fn platform_backend(app: AppHandle, enabled: bool) -> Arc<dyn UpdateBackend> {
     if enabled {
-        let pubkey = app
-            .config()
-            .plugins
-            .0
-            .get("updater")
-            .and_then(|e| e.get("pubkey"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let pubkey = pubkey_of(app.config().plugins.0.get("updater"));
         Arc::new(Plugin {
             app,
             pubkey,
@@ -220,6 +230,24 @@ mod tests {
         assert!(!config_complete(Some(&json!({
             "pubkey": "k", "endpoints": ["http://a.test/x.json"]
         }))));
+    }
+
+    #[test]
+    fn the_pubkey_is_read_only_from_a_complete_entry() {
+        let e = entry("dW50cnVzdGVkIGNvbW1lbnQ=");
+        assert_eq!(pubkey_of(Some(&e)), "dW50cnVzdGVkIGNvbW1lbnQ=");
+        assert_eq!(pubkey_of(None), "");
+        // `updater_pubkey` also needs a platform with updates (Windows or macOS).
+        if cfg!(any(windows, target_os = "macos")) {
+            assert_eq!(
+                updater_pubkey(Some(&e)).as_deref(),
+                Some("dW50cnVzdGVkIGNvbW1lbnQ=")
+            );
+        } else {
+            assert_eq!(updater_pubkey(Some(&e)), None);
+        }
+        assert_eq!(updater_pubkey(Some(&entry(PUBKEY_PLACEHOLDER))), None);
+        assert_eq!(updater_pubkey(None), None);
     }
 
     #[tokio::test]
