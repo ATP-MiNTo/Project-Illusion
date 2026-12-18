@@ -3,8 +3,10 @@
 //! through `GET /api/wake` (`{"held":true|false}`). On other systems nothing is held and the
 //! answer is always `false` (WebView2 grants the page's own wake lock).
 //!
-//! One assertion at most. `WakeHold::sync(showing)` takes it when the window shows and drops it
-//! when the window is minimised or hidden; dropping releases it, and so does `dispose` at exit.
+//! One assertion at most. `WakeHold::sync(showing)` takes it when the window shows and the page
+//! wants the screen kept awake, and drops it when the window is minimised or hidden; dropping
+//! releases it, and so does `dispose` at exit. The page's "Screen awake" switch reaches it as
+//! `POST /api/wake/on` and `/api/wake/off` (`set_wanted`, on by default).
 //! The flag the server reads is flipped only after the assertion was taken or released. Nothing
 //! about the assertion is logged.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -85,6 +87,22 @@ fn platform_take() -> Option<()> {
 struct State<A> {
     assertion: Option<A>,
     disposed: bool,
+    /// The page's wish: false while its "Screen awake" setting is off.
+    wanted: bool,
+    /// The last `showing` the window code reported.
+    showing: bool,
+}
+
+/// What the server calls when the page turns the setting on or off.
+pub trait WakeControl: Send + Sync {
+    /// Sets the page's wish and applies it at once, with the last known window state.
+    fn set_wanted(&self, wanted: bool);
+}
+
+impl<A: Send + 'static> WakeControl for WakeHold<A> {
+    fn set_wanted(&self, wanted: bool) {
+        WakeHold::set_wanted(self, wanted);
+    }
 }
 
 /// The one assertion of the app, made by `take` and held in `State`.
@@ -112,6 +130,8 @@ impl<A> WakeHold<A> {
             state: Mutex::new(State {
                 assertion: None,
                 disposed: false,
+                wanted: true,
+                showing: false,
             }),
             held,
         }
@@ -123,14 +143,27 @@ impl<A> WakeHold<A> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Hold while the window is `showing` (visible and not minimised), release otherwise. Safe to
-    /// call as often as events arrive: it never makes a second assertion.
+    /// Hold while the window is `showing` (visible and not minimised) and the page wants it,
+    /// release otherwise. Safe to call as often as events arrive: it never makes a second
+    /// assertion.
     pub fn sync(&self, showing: bool) {
         let mut state = self.lock();
+        state.showing = showing;
+        self.apply(&mut state);
+    }
+
+    /// The page turned its "Screen awake" setting on or off. Applies it with the last `showing`.
+    pub fn set_wanted(&self, wanted: bool) {
+        let mut state = self.lock();
+        state.wanted = wanted;
+        self.apply(&mut state);
+    }
+
+    fn apply(&self, state: &mut State<A>) {
         if state.disposed {
             return;
         }
-        if showing {
+        if state.showing && state.wanted {
             if state.assertion.is_none() {
                 state.assertion = (self.take)();
             }
@@ -212,6 +245,69 @@ mod tests {
             "nothing is taken after dispose"
         );
         assert_eq!(MADE.load(Ordering::SeqCst), 2);
+    }
+
+    // Its own counters: the other test shares statics and runs on another thread.
+    static LIVE2: AtomicUsize = AtomicUsize::new(0);
+    static MADE2: AtomicUsize = AtomicUsize::new(0);
+
+    struct Fake2;
+    impl Drop for Fake2 {
+        fn drop(&mut self) {
+            LIVE2.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn make2() -> Option<Fake2> {
+        MADE2.fetch_add(1, Ordering::SeqCst);
+        LIVE2.fetch_add(1, Ordering::SeqCst);
+        Some(Fake2)
+    }
+
+    #[test]
+    fn the_page_can_turn_the_assertion_off_and_on() {
+        let held = new_flag();
+        let hold = WakeHold::with_source(make2, Arc::clone(&held));
+
+        // Wanted by default, so a showing window holds.
+        hold.sync(true);
+        assert!(held.load(Ordering::SeqCst));
+        assert_eq!(LIVE2.load(Ordering::SeqCst), 1);
+
+        // Off releases at once and stays released as window events arrive.
+        hold.set_wanted(false);
+        assert!(!held.load(Ordering::SeqCst));
+        assert_eq!(LIVE2.load(Ordering::SeqCst), 0);
+        hold.sync(true);
+        hold.sync(true);
+        assert!(!held.load(Ordering::SeqCst));
+        assert_eq!(MADE2.load(Ordering::SeqCst), 1, "nothing taken while off");
+
+        // On takes it again with the last known window state (showing).
+        hold.set_wanted(true);
+        assert!(held.load(Ordering::SeqCst));
+        assert_eq!(
+            (MADE2.load(Ordering::SeqCst), LIVE2.load(Ordering::SeqCst)),
+            (2, 1)
+        );
+        hold.set_wanted(true);
+        assert_eq!(MADE2.load(Ordering::SeqCst), 2, "never a second one");
+
+        // On while the window is hidden holds nothing, and off before any window event too.
+        hold.sync(false);
+        assert!(!held.load(Ordering::SeqCst));
+        hold.set_wanted(false);
+        hold.set_wanted(true);
+        assert!(!held.load(Ordering::SeqCst));
+        assert_eq!(LIVE2.load(Ordering::SeqCst), 0);
+
+        // After dispose nothing changes.
+        hold.sync(true);
+        hold.dispose();
+        hold.set_wanted(false);
+        hold.set_wanted(true);
+        assert!(!held.load(Ordering::SeqCst));
+        assert_eq!(LIVE2.load(Ordering::SeqCst), 0);
     }
 
     #[test]

@@ -59,6 +59,9 @@ loudness, 0 while Sound level is off; the background eases it again (about 0.5 s
 - [reactions.ts](../../apps/web/src/backgrounds/reactions.ts): the stack of up to 8 key effect
   instances: ageing, starting, the cap, the flash gap and the CPU phase offset. Pure logic, with no
   GL, so it can be unit tested.
+- [fx-colour.ts](../../apps/web/src/backgrounds/fx-colour.ts): `BackgroundFxColour`, the colour
+  animation of the five role colours: HSL and final colours worked out on the CPU when the theme or
+  the colour animation changes, so the shader only reads them while no rainbow runs.
 - [shaders.ts](../../apps/web/src/backgrounds/shaders.ts): the eight fragment shaders.
 - [types.ts](../../apps/web/src/backgrounds/types.ts).
 
@@ -81,16 +84,19 @@ running instances are summed (capped), multiplied by a rate and by the time step
 dashes (a tenth of a turn) for the Fraser spiral. The shader then adds `uPhase` and costs the same
 as idle.
 
-Three clocks, passed in one reused `BackgroundFrame` (`dt`, `dtReact`, `dtReal`, `sign`). The pattern clock
-`dt` is the real delta times `backgroundSpeed`, negative when the direction is `reverse`, and the
+Three clocks, passed in one reused `BackgroundFrame` (`dt`, `dtReact`, `dtReal`, `sign`, with `sound`
+and `blur` alongside). The pattern clock
+`dt` is the real delta times `backgroundSpeed`, negative when the direction is `reverse` on a
+background that runs its clock backwards (not the slant ones, see Data model), and the
 background's time wraps into the loop period for negative values too
 (`((t % p) + p) % p`), so a direction change continues from the current time and never jumps. The
 reaction clock `dtReact` is the real delta times the lesser of the speed and 2, never negative: it
 ages key effects, drives the phase offset and the surge, and smooths the pointer, so key effects
-never run faster than 2x. `dtReal` is the real delta and times the flash gap. `sign` is 1 or -1 by
-direction: the phase offset steps by `sign` times its step (wrapped for negative values) and is added
-to the signed pattern time in the shaders, so the tunnel's speed burst and the Fraser spin kick follow
-the direction. Ages and the flash gap stay unsigned.
+never run faster than 2x. `dtReal` is the real delta, and the flash gap is measured with it. `sign` is
+-1 only for a reversed background that runs its clock backwards, and 1 otherwise. The phase offset
+steps by `sign` times its step (wrapped for negative values) and is added to the signed pattern time
+in the shaders, so the tunnel's speed burst follows the direction, and the Fraser spin kick, which
+has no direction, always runs forward. Ages and the flash gap stay unsigned.
 
 Times below are at 1x. Time wraps at the loop period, so a long run keeps full precision:
 
@@ -99,12 +105,14 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   Stacked bursts add up to at most 1.2 extra rings per second (2.4 at the 2x reaction cap). This is
   unchanged in 0.10.1. With the idle motion at 2x and full loudness (16 / 60 x 2 x 2.125 = 1.13
   rings per second) the total can exceed 3 rings per second: a known issue for the manual flash check.
-- Warped grid: two wobble cycles per 60 s loop. The cursor bulges the grid; each key sends a ripple
+- Warped grid: two wobble cycles per 60 s loop, and at High and above a finer wobble of three
+  cycles. The cursor bulges the grid; each key sends a ripple
   from where it sits on the keyboard, so typing paints across the grid. Life 3 s.
 - Moire rings: the second ring set circles once per 60 s loop and follows the cursor. A key picks
   one ring of the second set at random; it shrinks inward by about two ring spacings (2.1, 1.5x the 0.10.0 pull),
   then expands back to its place over 2.2 s.
-- Op-art waves: waves roll 2 and 3 cycles per 60 s loop. The cursor bends them. A key sends one
+- Op-art waves: waves roll 2 and 3 cycles per 60 s loop, and at High and above a finer ripple of
+  4 cycles. The cursor bends them. A key sends one
   stronger crest, 57 px high and 280 px wide, rolling across the screen at 520 px per second, from a
   random side. It lives until it has left the window, so the life follows the window width.
 - Cafe wall: rows of alternating dark and light tiles, each row offset a quarter pattern from the
@@ -112,9 +120,9 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
   slide opposite ways, 10 pattern repeats per 120 s loop. The cursor still shifts the rows near it.
   A key picks one row at random; it slides three quarters of a tile and eases back over 2.4 s.
 - Scintillating grid: grey bars on a dark field with lighter discs at every intersection. It drifts 6 cells across and 3 down per 60 s loop. The cursor brightens nearby
-  intersections; a key makes a sparkle burst: about 3 to 7 nearby intersections (the middle one and
-  neighbours within two cells that a seed picks) glow softly, staggered over a second, in a random
-  spot. Life 3.5 s.
+  intersections; a key makes a sparkle burst: the middle intersection, and each of the 24 neighbours
+  within two cells that a seed picks at a 17 percent chance (about 5 in all on average), glow
+  softly, staggered over a second, in a random spot. Life 3.5 s.
 - Zollner lines: long parallel diagonal lines with short hatch marks, tilted opposite ways on
   neighbouring lines, in one tone. Hatching travels 6 spacings per 60 s loop, opposite ways on neighbouring lines. The
   cursor changes the hatch angle nearby. Direction (0.10.0) tilts the lines: Rising runs them
@@ -158,7 +166,7 @@ pixels. With strength 0, or outside the texture's box, it is plain `gl_FragCoord
 rotates the pixel into object space, takes the slope of the silhouette with 4 taps, and moves the
 position toward the shape along it, falling to 0 at the field's edge; so the bend follows the
 object's outline. Every shader takes its position from `bendPos()`. The stage places the field
-every drawn frame, with strength above 0 only while Gravity runs at High or Max. Thumbnails pass a
+every drawn frame, with strength above 0 only while Gravity runs (High, Max and Ultra). Thumbnails pass a
 field that stays off.
 
 Max and Ultra (0.11.0, Max from 0.18.0): each shader defines `vec3 bgColour(vec2 fragCoord, float tm)` and the shared

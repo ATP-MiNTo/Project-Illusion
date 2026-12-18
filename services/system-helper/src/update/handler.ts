@@ -3,9 +3,9 @@ import { send } from '../handler.ts';
 import { checkRequest, isUpdatePath } from '../media/guard.ts';
 
 /**
- * `GET /api/update`, `POST /api/update/check` and `POST /api/update/install`: only the desktop app
- * updates itself, so here the state and the check answer `{"supported":false}` and an install is
- * refused with 409. The routes exist so the page uses one contract in development and in the app,
+ * `GET /api/update`, `POST /api/update/check`, `/download`, `/defer`, `/install` and `/seen`: only
+ * the desktop app updates itself, so here the state and the check answer `{"supported":false}`,
+ * download, defer and install are refused with 409 and "seen" answers 204. The routes exist so the page uses one contract in development and in the app,
  * and the page shows no update control when `supported` is false. They pass the same zero-trust
  * checks as every media request first, send no CORS headers, answer no preflight, read nothing
  * and reach no network.
@@ -39,7 +39,15 @@ export function createUpdateHandler() {
         send(res, 200, '{"supported":false}');
         return;
       case 'update-install':
+      case 'update-download':
+      case 'update-defer':
         send(res, 409, '{"ok":false}');
+        return;
+      case 'update-seen':
+        res.statusCode = 204;
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.end();
         return;
       default:
         send(res, 404, '{"error":"not found"}');

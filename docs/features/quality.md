@@ -116,8 +116,9 @@ by the owner).
   WebView2 on Windows generally pick the GPU per app from the Windows Graphics settings, so the
   owner may need to set the browser to "High performance" there.
 - Max is heavier than before 0.18.0 (it was High without the frame cap): it supersamples the
-  background four times and draws the object through a 4 sample layer, and Auto starts there on
-  mains power. Auto steps down from it as before. A new Max on a slow GPU shows as Auto dropping
+  background four times and draws the object through a 4 sample layer. On mains power Auto moves
+  up to it once two readings in a row are low (CPU under 35% and memory under 85%); Auto starts
+  at High until the first readings arrive. Auto steps down from it as before. A new Max on a slow GPU shows as Auto dropping
   to High after sustained slow frames.
 - A lift of the frame limit counts as failed when overload returns within 15 s; the wait then
   doubles, up to 16 minutes.

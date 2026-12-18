@@ -6,6 +6,47 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.19.0] - 2026-12-18
+
+### Added
+
+- A screen-awake switch in the footer: a pill with a dot ("Screen awake", "Screen can sleep" or
+  "Screen awake unavailable") that turns the wake lock on and off. The new saved setting
+  `screenAwake` defaults to on. The desktop app is told with `POST /api/wake/on` and
+  `POST /api/wake/off` (guarded like the other page POST routes), and its macOS power assertion is
+  taken only while the window shows and the page wants it.
+- An update pill in the footer (desktop app only): "Check for updates" (a manual check that works
+  even with the daily check off), "Checking…", "Up to date" and "Couldn't check" (3 s), "Update
+  ready" with a soft pulse, "Downloading N%" with a fill, "Updates on next start" and "Installing…".
+- Updates now download with progress: `POST /api/update/download` ("Update now") shows a bar with
+  the percent, the megabytes and the speed, and ends in a 5 s countdown (with Cancel) that installs
+  and restarts. `POST /api/update/defer` ("Update on next start") saves the verified installer to the
+  app data folder; at the next start, before the window opens, the app looks the release up again
+  and, if it is the same version and the saved file still verifies against the updater key, installs
+  it. `POST /api/update/seen` and a "what's new" dialog ("Updated to vX") that shows the merged notes
+  once after an update installed itself.
+- The state body has the phases `downloading`, `ready` and `deferred` and the keys `mode`,
+  `progress` and `whatsNew`. The Node helper answers the new
+  update routes as unsupported (409; `seen` gives 204) and the wake routes with `{"held":false}`.
+- Tests for each phase transition, the new routes and their guards, progress, the HomeBase refusal,
+  the saved update at start, the what's-new marker, the file store, signature verification and the
+  assertion following the page's setting.
+
+### Changed
+
+- The update dialog is now titled "Update to vX", has "Later", "Update on next start" and
+  "Update now", and only its notes scroll, so the actions always stay in view. It opens by itself
+  once for each newly found version and closes on Escape or a click on the backdrop (not during the
+  countdown or an install).
+- "Check for updates" is now "Check for updates daily" and controls only the automatic check.
+- The `src-tauri` crate version is 0.19.0. It now depends on `base64` and `minisign-verify` directly.
+
+### Removed
+
+- "Skip this version" and the `updateSkipped` setting (an old saved value is dropped when the
+  settings are read), and the "You have vX" line of the dialog.
+- The footer text "Screen awake: on".
+
 ## [0.18.0] - 2026-12-18
 
 ### Added

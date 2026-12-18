@@ -9,9 +9,14 @@ pub const MEDIA_PATH: &str = "/api/media";
 pub const AUDIO_PATH: &str = "/api/audio";
 pub const AUDIO_STREAM_PATH: &str = "/api/audio/stream";
 pub const WAKE_PATH: &str = "/api/wake";
+pub const WAKE_ON_PATH: &str = "/api/wake/on";
+pub const WAKE_OFF_PATH: &str = "/api/wake/off";
 pub const UPDATE_PATH: &str = "/api/update";
 pub const UPDATE_CHECK_PATH: &str = "/api/update/check";
 pub const UPDATE_INSTALL_PATH: &str = "/api/update/install";
+pub const UPDATE_DOWNLOAD_PATH: &str = "/api/update/download";
+pub const UPDATE_DEFER_PATH: &str = "/api/update/defer";
+pub const UPDATE_SEEN_PATH: &str = "/api/update/seen";
 pub const NOTIFY_API_PATH: &str = "/api/notify";
 pub const NOTIFY_STREAM_PATH: &str = "/api/notify/stream";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
@@ -59,12 +64,22 @@ pub enum Route {
     Audio,
     AudioStream,
     Wake,
+    /// `POST /api/wake/on`: the page wants the screen kept awake.
+    WakeOn,
+    /// `POST /api/wake/off`: it does not.
+    WakeOff,
     /// `GET /api/update`: the cached update state.
     Update,
     /// `POST /api/update/check`.
     UpdateCheck,
     /// `POST /api/update/install`.
     UpdateInstall,
+    /// `POST /api/update/download`: download now (install when the person says so).
+    UpdateDownload,
+    /// `POST /api/update/defer`: download (or keep what was downloaded) for the next start.
+    UpdateDefer,
+    /// `POST /api/update/seen`: the page has shown the what's-new dialog.
+    UpdateSeen,
     Notify,
     NotifyStream,
 }
@@ -165,12 +180,22 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::AudioStream
     } else if path == WAKE_PATH {
         Route::Wake
+    } else if path == WAKE_ON_PATH {
+        Route::WakeOn
+    } else if path == WAKE_OFF_PATH {
+        Route::WakeOff
     } else if path == UPDATE_PATH {
         Route::Update
     } else if path == UPDATE_CHECK_PATH {
         Route::UpdateCheck
     } else if path == UPDATE_INSTALL_PATH {
         Route::UpdateInstall
+    } else if path == UPDATE_DOWNLOAD_PATH {
+        Route::UpdateDownload
+    } else if path == UPDATE_DEFER_PATH {
+        Route::UpdateDefer
+    } else if path == UPDATE_SEEN_PATH {
+        Route::UpdateSeen
     } else if path == NOTIFY_API_PATH {
         Route::Notify
     } else if path == NOTIFY_STREAM_PATH {
@@ -180,7 +205,14 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
     };
     let read_only = !matches!(
         route,
-        Route::Action(_) | Route::UpdateCheck | Route::UpdateInstall
+        Route::Action(_)
+            | Route::WakeOn
+            | Route::WakeOff
+            | Route::UpdateCheck
+            | Route::UpdateInstall
+            | Route::UpdateDownload
+            | Route::UpdateDefer
+            | Route::UpdateSeen
     );
 
     // 2. Host: this machine's loopback name with the served port. One Host header only.
@@ -569,6 +601,123 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
+    const POSTS: [(&str, Route); 8] = [
+        ("/api/wake/on", Route::WakeOn),
+        ("/api/wake/off", Route::WakeOff),
+        ("/api/update/check", Route::UpdateCheck),
+        ("/api/update/install", Route::UpdateInstall),
+        ("/api/update/download", Route::UpdateDownload),
+        ("/api/update/defer", Route::UpdateDefer),
+        ("/api/update/seen", Route::UpdateSeen),
+        ("/api/media/play", Route::Action(MediaAction::Play)),
+    ];
+
+    #[test]
+    fn the_new_routes_are_posts_with_their_own_methods() {
+        let post = Err(Deny {
+            status: 405,
+            allow: Some("POST"),
+        });
+        for (path, route) in POSTS {
+            assert_eq!(run("POST", path, &page_post()), Ok(route), "{path}");
+            assert_eq!(run("GET", path, &good()), post, "{path}");
+            assert_eq!(run("OPTIONS", path, &good()), post, "{path}");
+            assert_eq!(run("PUT", path, &page_post()), post, "{path}");
+            assert_eq!(run("DELETE", path, &page_post()), post, "{path}");
+        }
+        // The state reads stay GET.
+        let get = Err(Deny {
+            status: 405,
+            allow: Some("GET"),
+        });
+        assert_eq!(run("POST", "/api/wake", &page_post()), get);
+        assert_eq!(run("POST", "/api/update", &page_post()), get);
+    }
+
+    #[test]
+    fn the_new_routes_use_every_page_check_in_order() {
+        for (path, _) in POSTS {
+            // Host, then client header, then Origin (required), then fetch site.
+            assert_eq!(
+                run(
+                    "POST",
+                    path,
+                    &[
+                        ("host", "evil.test:5173"),
+                        ("x-illusion-client", "1"),
+                        ("origin", "http://127.0.0.1:5173")
+                    ]
+                ),
+                Err(deny(403)),
+                "{path}"
+            );
+            assert_eq!(run("POST", path, &good()), Err(deny(403)), "{path}: Origin");
+            let mut p = good();
+            p.push(("origin", "http://evil.test"));
+            assert_eq!(run("POST", path, &p), Err(deny(403)), "{path}: bad Origin");
+            assert_eq!(
+                run(
+                    "POST",
+                    path,
+                    &[
+                        ("host", "127.0.0.1:5173"),
+                        ("origin", "http://127.0.0.1:5173")
+                    ]
+                ),
+                Err(deny(403)),
+                "{path}: client header"
+            );
+            for site in ["none", "cross-site", "same-site"] {
+                let mut p = page_post();
+                p.push(("sec-fetch-site", site));
+                assert_eq!(run("POST", path, &p), Err(deny(403)), "{path}: {site}");
+            }
+            let mut p = page_post();
+            p.push(("sec-fetch-site", "same-origin"));
+            assert!(run("POST", path, &p).is_ok(), "{path}");
+            // No query (before the client header), no body.
+            assert_eq!(
+                run("POST", &format!("{path}?x=1"), &page_post()),
+                Err(deny(400)),
+                "{path}: query"
+            );
+            assert_eq!(
+                run("POST", &format!("{path}?"), &[("host", "127.0.0.1:5173")]),
+                Err(deny(400)),
+                "{path}: query first"
+            );
+            let mut p = page_post();
+            p.push(("content-length", "2"));
+            assert_eq!(run("POST", path, &p), Err(deny(400)), "{path}: body");
+            let mut p = page_post();
+            p.push(("transfer-encoding", "chunked"));
+            assert_eq!(run("POST", path, &p), Err(deny(400)), "{path}: chunked");
+            let mut p = page_post();
+            p.push(("content-length", "0"));
+            assert!(run("POST", path, &p).is_ok(), "{path}: empty body");
+        }
+    }
+
+    #[test]
+    fn the_new_paths_are_exact() {
+        for path in [
+            "/api/wake/",
+            "/api/wake/On",
+            "/api/wake/on/",
+            "/api/wake/on/x",
+            "/api/wake/other",
+            "/api/wake/offx",
+            "/api/update/Download",
+            "/api/update/download/",
+            "/api/update/defer/x",
+            "/api/update/seen/",
+            "/api/update/seenx",
+        ] {
+            assert_eq!(run("POST", path, &page_post()), Err(deny(404)), "{path}");
+            assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");
+        }
+    }
+
     #[test]
     fn update_paths_are_exact() {
         for path in [
@@ -664,6 +813,9 @@ mod tests {
         assert!(!is_media_path("/api/mediax"));
         assert!(is_audio_path("/api/audio/stream"));
         assert!(is_wake_path("/api/wake?x=1"));
+        assert!(is_wake_path("/api/wake/on"));
+        assert!(is_wake_path("/api/wake/off"));
+        assert!(is_update_path("/api/update/seen"));
         assert!(!is_wake_path("/api/wakex"));
         assert!(is_notify_api_path("/api/notify/stream"));
         assert!(!is_notify_api_path("/homebase/notify"));

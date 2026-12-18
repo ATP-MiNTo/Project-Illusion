@@ -1,6 +1,30 @@
 import { CLIENT_HEADERS } from '../media/media-poller.ts';
 
-export type UpdateStateName = 'idle' | 'checking' | 'none' | 'available' | 'installing' | 'error';
+export type UpdateStateName =
+  | 'idle'
+  | 'checking'
+  | 'none'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'deferred'
+  | 'installing'
+  | 'error';
+
+/** When the download is meant to be installed: as soon as it is ready, or at the next start. */
+export type UpdateMode = 'now' | 'next';
+
+/** Bytes downloaded so far and the total, or `null` when the server did not say. */
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+/** The notes of the update that was just installed, merged from the old version to this one. */
+export interface UpdateWhatsNew {
+  readonly from: string;
+  readonly entries: readonly UpdateEntry[];
+}
 
 export interface UpdateGroup {
   readonly title: string;
@@ -22,6 +46,10 @@ export interface UpdateSnapshot {
   readonly state: UpdateStateName;
   readonly latest: string | null;
   readonly entries: readonly UpdateEntry[];
+  readonly mode: UpdateMode | null;
+  /** Only while downloading. */
+  readonly progress: UpdateProgress | null;
+  readonly whatsNew: UpdateWhatsNew | null;
 }
 
 /** The snapshot of a helper that does not update itself (the browser build). */
@@ -31,6 +59,9 @@ export const UNSUPPORTED: UpdateSnapshot = {
   state: 'idle',
   latest: null,
   entries: [],
+  mode: null,
+  progress: null,
+  whatsNew: null,
 };
 
 export const GET_TIMEOUT_MS = 4000;
@@ -43,6 +74,9 @@ const STATES: ReadonlySet<string> = new Set<UpdateStateName>([
   'checking',
   'none',
   'available',
+  'downloading',
+  'ready',
+  'deferred',
   'installing',
   'error',
 ]);
@@ -53,7 +87,14 @@ const KEYS: ReadonlySet<string> = new Set([
   'current',
   'latest',
   'entries',
+  'mode',
+  'progress',
+  'whatsNew',
 ]);
+const PROGRESS_KEYS: ReadonlySet<string> = new Set(['done', 'total']);
+const WHATS_NEW_KEYS: ReadonlySet<string> = new Set(['from', 'entries']);
+/** No installer is anywhere near this size; it only bounds what the page believes. */
+const MAX_BYTES = 1e13;
 const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const DATE = /^(?:\d{4}-\d{2}-\d{2})?$/;
 const MAX_ENTRIES = 30;
@@ -97,6 +138,46 @@ function parseEntry(value: unknown): UpdateEntry | null {
   return { version: value.version, date: value.date, groups };
 }
 
+function parseEntries(value: unknown): UpdateEntry[] | null {
+  if (!Array.isArray(value) || value.length > MAX_ENTRIES) return null;
+  const entries: UpdateEntry[] = [];
+  for (const raw of value as unknown[]) {
+    const entry = parseEntry(raw);
+    if (!entry) return null;
+    entries.push(entry);
+  }
+  return entries;
+}
+
+function parseByteCount(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_BYTES
+    ? value
+    : null;
+}
+
+/** `undefined` for a malformed value, `null` for none. */
+function parseProgress(value: unknown): UpdateProgress | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value) || Object.keys(value).some((k) => !PROGRESS_KEYS.has(k))) return undefined;
+  const done = parseByteCount(value.done);
+  if (done === null) return undefined;
+  if (value.total === null) return { done, total: null };
+  const total = parseByteCount(value.total);
+  return total === null ? undefined : { done, total };
+}
+
+/** `undefined` for a malformed value, `null` for none. */
+function parseWhatsNew(value: unknown): UpdateWhatsNew | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value) || Object.keys(value).some((k) => !WHATS_NEW_KEYS.has(k))) return undefined;
+  if (typeof value.from !== 'string' || !VERSION.test(value.from)) return undefined;
+  const entries = parseEntries(value.entries);
+  return entries === null ? undefined : { from: value.from, entries };
+}
+
 /**
  * Checks a response strictly before anything uses it. `{"supported":false}` (the browser build)
  * and the unsupported desktop answer both give `UNSUPPORTED`. Anything malformed gives `null`.
@@ -110,19 +191,22 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
   if (typeof body.current !== 'string' || !VERSION.test(body.current)) return null;
   const latest = body.latest;
   if (latest !== null && (typeof latest !== 'string' || !VERSION.test(latest))) return null;
-  if (!Array.isArray(body.entries) || body.entries.length > MAX_ENTRIES) return null;
-  const entries: UpdateEntry[] = [];
-  for (const raw of body.entries as unknown[]) {
-    const entry = parseEntry(raw);
-    if (!entry) return null;
-    entries.push(entry);
-  }
+  const entries = parseEntries(body.entries);
+  if (entries === null) return null;
+  const mode = body.mode;
+  if (mode !== null && mode !== 'now' && mode !== 'next') return null;
+  const progress = parseProgress(body.progress);
+  const whatsNew = parseWhatsNew(body.whatsNew);
+  if (progress === undefined || whatsNew === undefined) return null;
   return {
     supported: true,
     installable: body.installable,
     state: body.state as UpdateStateName,
     latest,
     entries,
+    mode,
+    progress,
+    whatsNew,
   };
 }
 
@@ -169,8 +253,28 @@ export async function checkUpdate(): Promise<UpdateSnapshot | null> {
   return readSnapshot(await request('/api/update/check', 'POST', CHECK_TIMEOUT_MS));
 }
 
+/** A POST with no body: true when the app answered with `expected`. */
+async function post(path: string, expected: number): Promise<boolean> {
+  const response = await request(path, 'POST', POST_TIMEOUT_MS);
+  return response?.status === expected;
+}
+
+/** `POST /api/update/download`: true when the app started the download (202). */
+export function startDownload(): Promise<boolean> {
+  return post('/api/update/download', 202);
+}
+
+/** `POST /api/update/defer`: true when the app started keeping the update for the next start. */
+export function deferUpdate(): Promise<boolean> {
+  return post('/api/update/defer', 202);
+}
+
 /** `POST /api/update/install`: true when the app started the install (202). */
-export async function startInstall(): Promise<boolean> {
-  const response = await request('/api/update/install', 'POST', POST_TIMEOUT_MS);
-  return response?.status === 202;
+export function installUpdate(): Promise<boolean> {
+  return post('/api/update/install', 202);
+}
+
+/** `POST /api/update/seen`: true when the app cleared the what's-new notes (204). */
+export function markSeen(): Promise<boolean> {
+  return post('/api/update/seen', 204);
 }

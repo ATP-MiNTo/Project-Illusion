@@ -35,7 +35,8 @@ is not updated, so it does not react, and presses sent meanwhile are dropped rat
 later. Pending presses are also cleared when the window loses focus.
 
 Sound beats (0.7.0): the frame loop calls `pushBeat(x, y)` when a bass beat (or, for the scintillating
-grid, a treble peak) arrives and Sound frequency is on. The point is the centre jittered to 0.3 to
+grid, a treble peak) arrives while the background runs at a speed above 0 with fresh audio, and Sound
+frequency is on. The point is the centre jittered to 0.3 to
 0.7 on both axes. It writes into the same preallocated queue as a key press and is cleared the same
 way. It is gated by `setBeatsEnabled` (the `soundFrequency` setting), not by the Keyboard switch.
 
@@ -59,7 +60,8 @@ leaves the page or the window loses focus. With the Cursor switch off (`cursorRe
 `present` stays false and pointer moves are ignored, so cursor effects ease out as if the pointer had
 left. With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
 pending ones are cleared when it is turned off. The app sets both through
-`setCursorEnabled` and `setKeyboardEnabled` from a store subscription; backgrounds are unchanged.
+`setCursorEnabled`, `setKeyboardEnabled` and `setBeatsEnabled` (Sound frequency) from store subscriptions;
+backgrounds are unchanged.
 
 `pushBeat` shares the cap of 8 pending entries and drops extras. The detector allows at most 2 beats
 a second. A null source ignores it. `pushNotice` shares the cap of 8 pending entries.

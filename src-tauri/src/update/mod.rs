@@ -1,17 +1,24 @@
-//! In-app updates for the desktop app: the state the page reads, the one shared check and the one
-//! install. The page never reaches GitHub; only this backend does, through the official updater
-//! plugin (see `tauri_backend`), which accepts nothing that is not signed with the app's updater
-//! key. Nothing about the user is sent, and no notes, address or key is ever logged.
+//! In-app updates for the desktop app: the state the page reads, the one shared check, the
+//! download (now, or for the next start) and the install. The page never reaches GitHub; only this
+//! backend does, through the official updater plugin (see `tauri_backend`), which accepts nothing
+//! that is not signed with the app's updater key. Nothing about the user is sent, and no notes,
+//! address or key is ever logged.
 //!
 //! A check is single-flight: concurrent requests share one fetch, which runs as its own task so a
 //! page that leaves does not strand the state in "checking". A second fetch is refused for 60 s
 //! after the last one finished (success or failure) and the cached state answers instead. The
 //! fetch has a 20 s limit. Offline or any failure is the quiet state "error".
+//!
+//! Phases: `idle`, `checking`, `none`, `available`, then `downloading` (mode `now` or `next`),
+//! `ready` (downloaded, in memory, mode `now`), `deferred` (saved to the app data directory for the
+//! next start, mode `next`), `installing` and `error`. A check runs only from idle, none, available
+//! and error. Download progress lives in two atomics, so a chunk takes no lock.
 
 mod notes;
+mod store;
 mod tauri_backend;
 
-pub use notes::{compare_versions, parse_notes, Entry};
+pub use notes::{bounded_notes, compare_versions, parse_notes, Entry};
 #[cfg(test)]
 pub use tauri_backend::Unsupported;
 pub use tauri_backend::{platform_backend, updater_config_enabled};
@@ -19,6 +26,8 @@ pub use tauri_backend::{platform_backend, updater_config_enabled};
 use crate::media::BoxFut;
 use crate::util::{json_opt_str, json_str, Clock};
 use std::cmp::Ordering;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -27,6 +36,8 @@ use tokio::sync::watch;
 const MIN_GAP_MS: u64 = 60_000;
 /// How long one fetch may take.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the start-up look at a saved update may wait for its check.
+const APPLY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What a successful check found: a version newer than the installed one and its notes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,15 +46,24 @@ pub struct Release {
     pub notes: Option<String>,
 }
 
+/// Progress callback: bytes downloaded so far and the total, when the server said it.
+pub type Progress<'a> = dyn Fn(u64, Option<u64>) + Send + Sync + 'a;
+
 /// The seam to the updater. The real one wraps `tauri-plugin-updater`; tests use a fake.
 pub trait UpdateBackend: Send + Sync {
     /// Whether updates are configured (an updater config with a real public key).
     fn supported(&self) -> bool;
     /// One request to the release endpoint. `Ok(None)` means up to date.
     fn check(&self) -> BoxFut<'_, Result<Option<Release>, ()>>;
-    /// Downloads, verifies and installs the release found by the last check, then restarts. It
-    /// returns only when that failed (or the app did not restart).
-    fn install(&self) -> BoxFut<'_, bool>;
+    /// Downloads the release found by the last check and verifies its signature. Reports the bytes
+    /// so far through `progress`.
+    fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>>;
+    /// Whether `bytes` carry a valid signature, made with the app's updater key, for the release
+    /// found by the last check.
+    fn verify(&self, bytes: &[u8]) -> bool;
+    /// Installs the verified installer, then restarts. It returns only when that failed (or the
+    /// app did not restart).
+    fn install(&self, bytes: Arc<Vec<u8>>) -> BoxFut<'_, bool>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +72,9 @@ pub enum Phase {
     Checking,
     None,
     Available,
+    Downloading,
+    Ready,
+    Deferred,
     Installing,
     Error,
 }
@@ -63,16 +86,60 @@ impl Phase {
             Phase::Checking => "checking",
             Phase::None => "none",
             Phase::Available => "available",
+            Phase::Downloading => "downloading",
+            Phase::Ready => "ready",
+            Phase::Deferred => "deferred",
             Phase::Installing => "installing",
             Phase::Error => "error",
         }
     }
+
+    /// The phases in which the download, the saved file or the install owns the state: a check
+    /// answers from the cache and a finishing fetch leaves them alone.
+    fn is_busy(self) -> bool {
+        matches!(
+            self,
+            Phase::Downloading | Phase::Ready | Phase::Deferred | Phase::Installing
+        )
+    }
+}
+
+/// When the download is meant to be installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// The person clicked "Update now": install as soon as it is ready.
+    Now,
+    /// "Update on next start": keep it on disk and install at the next launch.
+    Next,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Now => "now",
+            Mode::Next => "next",
+        }
+    }
+}
+
+/// The notes of the update that was just installed, until the page says it has seen them.
+struct WhatsNew {
+    from: String,
+    entries: Vec<Entry>,
 }
 
 struct State {
     phase: Phase,
     latest: Option<String>,
     entries: Vec<Entry>,
+    /// The raw notes of the release found (bounded); saved with a deferred update and the marker.
+    raw_notes: Option<String>,
+    mode: Option<Mode>,
+    /// The verified installer of a `ready` update. A `deferred` one lives on disk only.
+    bytes: Option<Arc<Vec<u8>>>,
+    /// True while a ready update is being written to disk.
+    saving: bool,
+    whats_new: Option<WhatsNew>,
     /// When the last fetch finished (the clock's milliseconds).
     last_fetch: Option<u64>,
     /// Set while a fetch runs; callers wait on it.
@@ -85,25 +152,77 @@ pub struct UpdateService {
     current: &'static str,
     /// True when HomeBase started the app: an update may be found and shown, never installed.
     homebase: bool,
+    /// `<app data>/update`: where a deferred update and the what's-new marker are kept.
+    store: Option<PathBuf>,
+    /// Bytes downloaded so far, and the total (0 when unknown). Written per chunk, read per body.
+    done: AtomicU64,
+    total: AtomicU64,
     state: Mutex<State>,
 }
 
+fn entries_json(entries: &[Entry]) -> String {
+    let entries = entries
+        .iter()
+        .map(|e| {
+            let groups = e
+                .groups
+                .iter()
+                .map(|g| {
+                    let items = g.items.iter().map(|i| json_str(i)).collect::<Vec<_>>();
+                    format!(
+                        "{{\"title\":{},\"items\":[{}]}}",
+                        json_str(&g.title),
+                        items.join(",")
+                    )
+                })
+                .collect::<Vec<_>>();
+            format!(
+                "{{\"version\":{},\"date\":{},\"groups\":[{}]}}",
+                json_str(&e.version),
+                json_str(&e.date),
+                groups.join(",")
+            )
+        })
+        .collect::<Vec<_>>();
+    entries.join(",")
+}
+
 impl UpdateService {
+    /// `store` is the update folder in the app data directory; with `None` nothing is kept on disk
+    /// (no deferred update, no what's-new). A marker there that targets this version is read now.
     pub fn new(
         backend: Arc<dyn UpdateBackend>,
         clock: Clock,
         current: &'static str,
         homebase: bool,
+        store: Option<PathBuf>,
     ) -> Arc<Self> {
+        let whats_new = store
+            .as_deref()
+            .filter(|_| backend.supported())
+            .and_then(|dir| store::take_whats_new(dir, current))
+            .filter(|(from, _)| notes::parse_version(from).is_some())
+            .map(|(from, notes)| WhatsNew {
+                entries: parse_notes(&notes, &from, current),
+                from,
+            });
         Arc::new(Self {
             backend,
             clock,
             current,
             homebase,
+            store,
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
             state: Mutex::new(State {
                 phase: Phase::Idle,
                 latest: None,
                 entries: Vec::new(),
+                raw_notes: None,
+                mode: None,
+                bytes: None,
+                saving: false,
+                whats_new,
                 last_fetch: None,
                 inflight: None,
             }),
@@ -126,54 +245,59 @@ impl UpdateService {
     }
 
     /// The cached state as JSON. Never starts a fetch.
-    /// `{"supported":bool,"installable":bool,"state":"...","current":"x.y.z","latest":"x.y.z"|null,"entries":[...]}`
+    /// `{"supported":bool,"installable":bool,"state":"...","current":"x.y.z","latest":"x.y.z"|null,
+    /// "entries":[...],"mode":"now"|"next"|null,"progress":{"done":N,"total":N|null}|null,
+    /// "whatsNew":{"from":"x.y.z","entries":[...]}|null}`
     pub fn body(&self) -> String {
         let supported = self.supported();
         let installable = self.installable();
         let state = self.lock();
-        let (phase, latest, entries) = if supported {
+        let (phase, latest, entries, mode, whats_new) = if supported {
             (
                 state.phase,
                 state.latest.as_deref(),
                 state.entries.as_slice(),
+                state.mode,
+                state.whats_new.as_ref(),
             )
         } else {
-            (Phase::Idle, None, &[][..])
+            (Phase::Idle, None, &[][..], None, None)
         };
-        let entries = entries
-            .iter()
-            .map(|e| {
-                let groups = e
-                    .groups
-                    .iter()
-                    .map(|g| {
-                        let items = g.items.iter().map(|i| json_str(i)).collect::<Vec<_>>();
-                        format!(
-                            "{{\"title\":{},\"items\":[{}]}}",
-                            json_str(&g.title),
-                            items.join(",")
-                        )
-                    })
-                    .collect::<Vec<_>>();
+        let progress = if phase == Phase::Downloading {
+            let done = self.done.load(AtomicOrdering::Relaxed);
+            let total = self.total.load(AtomicOrdering::Relaxed);
+            let total = if total == 0 {
+                "null".to_string()
+            } else {
+                total.to_string()
+            };
+            format!("{{\"done\":{done},\"total\":{total}}}")
+        } else {
+            "null".to_string()
+        };
+        let whats_new = whats_new.map_or_else(
+            || "null".to_string(),
+            |w| {
                 format!(
-                    "{{\"version\":{},\"date\":{},\"groups\":[{}]}}",
-                    json_str(&e.version),
-                    json_str(&e.date),
-                    groups.join(",")
+                    "{{\"from\":{},\"entries\":[{}]}}",
+                    json_str(&w.from),
+                    entries_json(&w.entries)
                 )
-            })
-            .collect::<Vec<_>>();
+            },
+        );
         format!(
-            "{{\"supported\":{supported},\"installable\":{installable},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}]}}",
+            "{{\"supported\":{supported},\"installable\":{installable},\"state\":{},\"current\":{},\"latest\":{},\"entries\":[{}],\"mode\":{},\"progress\":{progress},\"whatsNew\":{whats_new}}}",
             json_str(phase.name()),
             json_str(self.current),
             json_opt_str(latest),
-            entries.join(","),
+            entries_json(entries),
+            json_opt_str(mode.map(Mode::name)),
         )
     }
 
     /// Runs the check, or joins the one running, or answers from the cache (a fetch finished under
-    /// 60 s ago, an install is running, or updates are not supported). Returns the state JSON.
+    /// 60 s ago, a download or install owns the state, or updates are not supported). Returns the
+    /// state JSON.
     pub async fn check(self: &Arc<Self>) -> String {
         if !self.supported() {
             return self.body();
@@ -184,7 +308,7 @@ impl UpdateService {
             let fresh = state
                 .last_fetch
                 .is_some_and(|at| now.saturating_sub(at) < MIN_GAP_MS);
-            if state.phase == Phase::Installing || (fresh && state.inflight.is_none()) {
+            if state.phase.is_busy() || (fresh && state.inflight.is_none()) {
                 None
             } else if let Some(rx) = state.inflight.clone() {
                 Some(rx)
@@ -217,7 +341,8 @@ impl UpdateService {
         let mut state = self.lock();
         state.inflight = None;
         state.last_fetch = Some(finished);
-        if state.phase == Phase::Installing {
+        // A download started while this fetch ran owns the state now.
+        if state.phase.is_busy() {
             return;
         }
         match result {
@@ -225,6 +350,7 @@ impl UpdateService {
                 state.phase = Phase::None;
                 state.latest = None;
                 state.entries = Vec::new();
+                state.raw_notes = None;
             }
             Ok(Ok(Some(release))) => {
                 let newer =
@@ -235,6 +361,10 @@ impl UpdateService {
                         .as_deref()
                         .map(|n| parse_notes(n, self.current, &release.version))
                         .unwrap_or_default();
+                    state.raw_notes = release
+                        .notes
+                        .as_deref()
+                        .map(|n| bounded_notes(n).to_owned());
                     state.latest = Some(release.version);
                     state.phase = Phase::Available;
                 } else {
@@ -242,6 +372,7 @@ impl UpdateService {
                     state.phase = Phase::Error;
                     state.latest = None;
                     state.entries = Vec::new();
+                    state.raw_notes = None;
                 }
             }
             Ok(Err(())) | Err(_) => {
@@ -250,13 +381,37 @@ impl UpdateService {
                 state.phase = Phase::Error;
                 state.latest = None;
                 state.entries = Vec::new();
+                state.raw_notes = None;
             }
         }
     }
 
-    /// Starts the install in the background when an update is available and none is installing.
-    /// Returns whether it started. On failure the state goes back to "available".
-    pub fn install(self: &Arc<Self>) -> bool {
+    /// "Update now": from `available`, downloads (mode now) and ends `ready`. Returns whether it
+    /// started. On failure the state goes back to `available`.
+    pub fn download(self: &Arc<Self>) -> bool {
+        self.start_download(Mode::Now)
+    }
+
+    /// "Update on next start": from `available`, downloads (mode next) and saves the installer,
+    /// ending `deferred`; from `ready`, saves the installer it holds. Returns whether it started.
+    pub fn defer(self: &Arc<Self>) -> bool {
+        if !self.installable() || self.store.is_none() {
+            return false;
+        }
+        {
+            let mut state = self.lock();
+            if state.phase == Phase::Ready && !state.saving {
+                state.saving = true;
+                drop(state);
+                let service = Arc::clone(self);
+                tokio::spawn(async move { service.save_ready().await });
+                return true;
+            }
+        }
+        self.start_download(Mode::Next)
+    }
+
+    fn start_download(self: &Arc<Self>, mode: Mode) -> bool {
         // Under HomeBase the app never installs or restarts itself; the user updates it outside.
         if !self.installable() {
             return false;
@@ -266,27 +421,280 @@ impl UpdateService {
             if state.phase != Phase::Available {
                 return false;
             }
-            state.phase = Phase::Installing;
+            state.phase = Phase::Downloading;
+            state.mode = Some(mode);
+            self.done.store(0, AtomicOrdering::Relaxed);
+            self.total.store(0, AtomicOrdering::Relaxed);
         }
         let service = Arc::clone(self);
         tokio::spawn(async move {
-            // Only a failure returns here: a success restarts the app. Either way the offer
-            // stays, so the page can try again.
-            let _ = service.backend.install().await;
-            eprintln!("update: install did not complete");
-            let mut state = service.lock();
-            if state.phase == Phase::Installing {
-                state.phase = Phase::Available;
+            let progress = |done: u64, total: Option<u64>| {
+                service.done.store(done, AtomicOrdering::Relaxed);
+                service
+                    .total
+                    .store(total.unwrap_or(0), AtomicOrdering::Relaxed);
+            };
+            let result = service.backend.download(&progress).await;
+            match result {
+                Ok(bytes) => service.downloaded(bytes, mode).await,
+                Err(()) => {
+                    eprintln!("update: download failed");
+                    service.back_to_available();
+                }
             }
         });
         true
     }
+
+    fn back_to_available(&self) {
+        let mut state = self.lock();
+        if state.phase == Phase::Downloading {
+            state.phase = Phase::Available;
+            state.mode = None;
+        }
+    }
+
+    /// The download finished and verified: keep it in memory (now) or on disk (next).
+    async fn downloaded(self: &Arc<Self>, bytes: Vec<u8>, mode: Mode) {
+        match mode {
+            Mode::Now => {
+                let mut state = self.lock();
+                if state.phase == Phase::Downloading {
+                    state.bytes = Some(Arc::new(bytes));
+                    state.phase = Phase::Ready;
+                }
+            }
+            Mode::Next => {
+                let saved = self.save(Arc::new(bytes)).await;
+                let mut state = self.lock();
+                if state.phase == Phase::Downloading {
+                    if saved {
+                        state.phase = Phase::Deferred;
+                    } else {
+                        eprintln!("update: could not save the update");
+                        state.phase = Phase::Available;
+                        state.mode = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes the installer to the app data directory (off the async threads).
+    async fn save(&self, bytes: Arc<Vec<u8>>) -> bool {
+        let Some(dir) = self.store.clone() else {
+            return false;
+        };
+        let (version, notes) = {
+            let state = self.lock();
+            (
+                state.latest.clone().unwrap_or_default(),
+                state.raw_notes.clone().unwrap_or_default(),
+            )
+        };
+        tokio::task::spawn_blocking(move || store::save_pending(&dir, &version, &notes, &bytes))
+            .await
+            .unwrap_or(false)
+    }
+
+    /// A `ready` update goes to disk and becomes `deferred`.
+    async fn save_ready(self: &Arc<Self>) {
+        let bytes = self.lock().bytes.clone();
+        let saved = match bytes {
+            Some(bytes) => self.save(bytes).await,
+            None => false,
+        };
+        let mut state = self.lock();
+        state.saving = false;
+        if state.phase == Phase::Ready {
+            if saved {
+                state.phase = Phase::Deferred;
+                state.mode = Some(Mode::Next);
+                state.bytes = None;
+            } else {
+                eprintln!("update: could not save the update");
+            }
+        }
+    }
+
+    /// Installs a `ready` or `deferred` update in the background and restarts. Returns whether it
+    /// started. On failure the state goes back to where it was.
+    pub fn install(self: &Arc<Self>) -> bool {
+        if !self.installable() {
+            return false;
+        }
+        let (previous, bytes, version, notes) = {
+            let mut state = self.lock();
+            let previous = state.phase;
+            if state.saving || !matches!(previous, Phase::Ready | Phase::Deferred) {
+                return false;
+            }
+            state.phase = Phase::Installing;
+            (
+                previous,
+                state.bytes.clone(),
+                state.latest.clone().unwrap_or_default(),
+                state.raw_notes.clone().unwrap_or_default(),
+            )
+        };
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            // Only a failure returns here: a success restarts the app.
+            let files_bad = service.run_install(bytes, &version, &notes).await;
+            eprintln!("update: install did not complete");
+            let mut state = service.lock();
+            if state.phase == Phase::Installing {
+                if files_bad {
+                    // The saved file is gone or does not verify: offer the update again.
+                    state.phase = Phase::Available;
+                    state.mode = None;
+                } else {
+                    state.phase = previous;
+                }
+            }
+        });
+        true
+    }
+
+    /// Gets the installer (memory, or the verified saved file), writes the what's-new marker and
+    /// installs. Returns only on failure: `true` when the saved file was unusable.
+    async fn run_install(&self, bytes: Option<Arc<Vec<u8>>>, version: &str, notes: &str) -> bool {
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None => match self.load_saved().await {
+                Some(bytes) => bytes,
+                None => {
+                    if let Some(dir) = self.store.clone() {
+                        let _ =
+                            tokio::task::spawn_blocking(move || store::clear_pending(&dir)).await;
+                    }
+                    return true;
+                }
+            },
+        };
+        self.install_bytes(bytes, version, notes).await;
+        false
+    }
+
+    /// The saved installer, read and verified against the found update's signature.
+    async fn load_saved(&self) -> Option<Arc<Vec<u8>>> {
+        let dir = self.store.clone()?;
+        let backend = Arc::clone(&self.backend);
+        tokio::task::spawn_blocking(move || {
+            let bytes = store::load_pending_bytes(&dir)?;
+            backend.verify(&bytes).then(|| Arc::new(bytes))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Writes the marker, installs, and removes the marker again when the install returns.
+    async fn install_bytes(&self, bytes: Arc<Vec<u8>>, version: &str, notes: &str) {
+        if let Some(dir) = &self.store {
+            let _ = store::write_whats_new(dir, self.current, version, notes);
+        }
+        let _ = self.backend.install(bytes).await;
+        if let Some(dir) = &self.store {
+            store::clear_whats_new(dir);
+        }
+    }
+
+    /// The page has shown the what's-new dialog.
+    pub fn seen(&self) {
+        self.lock().whats_new = None;
+    }
+
+    /// At start, before the window: when an update was saved for the next start, looks for the
+    /// release again (15 s at most) and, if it is the same version and the saved file verifies,
+    /// installs it and restarts. A different version or a file that is gone or does not verify
+    /// deletes the saved files; offline keeps them. Returns when the app should start normally.
+    pub async fn apply_pending(self: &Arc<Self>) {
+        let Some(dir) = self.store.clone().filter(|_| self.installable()) else {
+            return;
+        };
+        let saved = {
+            let dir = dir.clone();
+            tokio::task::spawn_blocking(move || {
+                store::has_pending(&dir).then(|| store::pending_version(&dir))
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+        let Some(saved) = saved else {
+            return;
+        };
+        let clear = || {
+            let dir = dir.clone();
+            async move {
+                let _ = tokio::task::spawn_blocking(move || store::clear_pending(&dir)).await;
+            }
+        };
+        // A record that cannot be read is no use: no look-up for it.
+        let Some(saved) = saved else {
+            clear().await;
+            return;
+        };
+        if tokio::time::timeout(APPLY_TIMEOUT, self.check())
+            .await
+            .is_err()
+        {
+            return;
+        }
+        let (found, notes) = {
+            let state = self.lock();
+            match state.phase {
+                // Offline or a bad answer: keep the files for another start.
+                Phase::Error => return,
+                Phase::Available => (state.latest.clone(), state.raw_notes.clone()),
+                _ => (None, None),
+            }
+        };
+        if found.as_deref() != Some(saved.as_str()) {
+            clear().await;
+            return;
+        }
+        let Some(bytes) = self.load_saved().await else {
+            clear().await;
+            return;
+        };
+        {
+            let mut state = self.lock();
+            if state.phase != Phase::Available {
+                return;
+            }
+            state.phase = Phase::Installing;
+            state.mode = Some(Mode::Next);
+        }
+        // The saved files go first, so a failed install is not retried at every start.
+        clear().await;
+        self.install_bytes(
+            bytes,
+            found.as_deref().unwrap_or_default(),
+            notes.as_deref().unwrap_or_default(),
+        )
+        .await;
+        eprintln!("update: install did not complete");
+        let mut state = self.lock();
+        if state.phase == Phase::Installing {
+            state.phase = Phase::Available;
+            state.mode = None;
+        }
+    }
+}
+
+/// A fresh folder in the system temp dir, for tests of other modules (they remove it).
+#[cfg(test)]
+pub fn test_dir() -> PathBuf {
+    store::tests::TempDir::new().into_path_keep()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
+    use store::tests::TempDir;
     use tokio::sync::Notify;
 
     const NOTES: &str = "## [0.16.0] - 2027-01-02\n\n### Added\n\n- New.\n\n## [0.15.0] - 2026-12-15\n\n### Added\n\n- Old.\n";
@@ -296,10 +704,17 @@ mod tests {
         result: Mutex<Result<Option<Release>, ()>>,
         checks: AtomicUsize,
         installs: AtomicUsize,
-        install_ok: bool,
-        /// When set, a check waits for this before it answers.
+        /// When set, a check or an install waits for this before it answers.
         gate: Option<Arc<Notify>>,
         hang: bool,
+        /// What a download returns, and a gate it waits on after reporting 10 bytes.
+        download: Mutex<Result<Vec<u8>, ()>>,
+        dl_gate: Option<Arc<Notify>>,
+        dl_total: Option<u64>,
+        downloads: AtomicUsize,
+        verify_ok: bool,
+        /// The bytes each install was given.
+        installed: Mutex<Vec<Vec<u8>>>,
     }
 
     impl Fake {
@@ -309,9 +724,14 @@ mod tests {
                 result: Mutex::new(result),
                 checks: AtomicUsize::new(0),
                 installs: AtomicUsize::new(0),
-                install_ok: false,
                 gate: None,
                 hang: false,
+                download: Mutex::new(Ok(b"installer".to_vec())),
+                dl_gate: None,
+                dl_total: Some(100),
+                downloads: AtomicUsize::new(0),
+                verify_ok: true,
+                installed: Mutex::new(Vec::new()),
             }
         }
     }
@@ -332,14 +752,27 @@ mod tests {
                 self.result.lock().unwrap().clone()
             })
         }
-        fn install(&self) -> BoxFut<'_, bool> {
+        fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
+            self.downloads.fetch_add(1, AtomicOrdering::SeqCst);
+            Box::pin(async move {
+                progress(10, self.dl_total);
+                if let Some(gate) = &self.dl_gate {
+                    gate.notified().await;
+                }
+                self.download.lock().unwrap().clone()
+            })
+        }
+        fn verify(&self, _bytes: &[u8]) -> bool {
+            self.verify_ok
+        }
+        fn install(&self, bytes: Arc<Vec<u8>>) -> BoxFut<'_, bool> {
             self.installs.fetch_add(1, AtomicOrdering::SeqCst);
-            let ok = self.install_ok;
+            self.installed.lock().unwrap().push((*bytes).clone());
             Box::pin(async move {
                 if let Some(gate) = &self.gate {
                     gate.notified().await;
                 }
-                ok
+                false
             })
         }
     }
@@ -351,22 +784,48 @@ mod tests {
         }))
     }
 
-    fn service(fake: Fake) -> (Arc<UpdateService>, Arc<Fake>, Arc<AtomicU64>) {
+    fn clock_at(now: &Arc<AtomicU64>) -> Clock {
+        let now = Arc::clone(now);
+        Arc::new(move || now.load(AtomicOrdering::SeqCst))
+    }
+
+    fn service_in(
+        fake: Fake,
+        dir: Option<PathBuf>,
+    ) -> (Arc<UpdateService>, Arc<Fake>, Arc<AtomicU64>) {
         let fake = Arc::new(fake);
         let now = Arc::new(AtomicU64::new(1_000_000));
-        let clock: Clock = {
-            let now = Arc::clone(&now);
-            Arc::new(move || now.load(AtomicOrdering::SeqCst))
-        };
         (
-            UpdateService::new(fake.clone(), clock, "0.15.0", false),
+            UpdateService::new(fake.clone(), clock_at(&now), "0.15.0", false, dir),
             fake,
             now,
         )
     }
 
+    fn service(fake: Fake) -> (Arc<UpdateService>, Arc<Fake>, Arc<AtomicU64>) {
+        service_in(fake, None)
+    }
+
     fn json(body: &str) -> serde_json::Value {
         serde_json::from_str(body).unwrap()
+    }
+
+    /// Waits (real time, up to 5 s) until the state is `want`; blocking file work runs on threads.
+    async fn until(s: &Arc<UpdateService>, want: &str) -> serde_json::Value {
+        for _ in 0..5000 {
+            let v = json(&s.body());
+            if v["state"] == want {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        panic!("never reached {want}: {}", s.body());
+    }
+
+    async fn settle() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
     }
 
     #[tokio::test]
@@ -375,7 +834,7 @@ mod tests {
         let v = json(&s.body());
         assert_eq!(
             v,
-            serde_json::json!({"supported":true,"installable":true,"state":"idle","current":"0.15.0","latest":null,"entries":[]})
+            serde_json::json!({"supported":true,"installable":true,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null})
         );
         s.body();
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
@@ -387,6 +846,7 @@ mod tests {
         let v = json(&s.check().await);
         assert_eq!(v["state"], "available");
         assert_eq!(v["latest"], "0.16.0");
+        assert_eq!(v["mode"], serde_json::Value::Null);
         assert_eq!(
             v["entries"],
             serde_json::json!([{"version":"0.16.0","date":"2027-01-02","groups":[{"title":"Added","items":["New."]}]}])
@@ -462,9 +922,7 @@ mod tests {
             let s = Arc::clone(&s);
             async move { s.check().await }
         });
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
         assert_eq!(json(&s.body())["state"], "checking");
         gate.notify_one();
         let (a, b) = (a.await.unwrap(), b.await.unwrap());
@@ -483,14 +941,10 @@ mod tests {
             let s = Arc::clone(&s);
             async move { s.check().await }
         });
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
         first.abort();
         gate.notify_one();
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
         assert_eq!(json(&s.body())["state"], "available");
     }
 
@@ -504,19 +958,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn install_only_when_available() {
-        let (s, fake, _) = service(Fake::new(Ok(None)));
+    async fn download_install_and_defer_need_the_right_phase() {
+        let dir = TempDir::new();
+        let (s, fake, _) = service_in(Fake::new(Ok(None)), Some(dir.0.clone()));
+        assert!(!s.download(), "idle");
+        assert!(!s.defer(), "idle");
         assert!(!s.install(), "idle");
         s.check().await;
+        assert!(!s.download(), "none");
+        assert!(!s.defer(), "none");
         assert!(!s.install(), "none");
+        assert_eq!(fake.downloads.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+
+        // An available update cannot be installed before it is downloaded.
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.check().await;
+        assert!(!s.install(), "available");
         assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
     }
 
     #[tokio::test]
-    async fn under_homebase_an_update_is_shown_but_never_installed() {
+    async fn under_homebase_an_update_is_shown_but_never_downloaded_or_installed() {
+        let dir = TempDir::new();
         let fake = Arc::new(Fake::new(release()));
         let clock: Clock = Arc::new(|| 1_000_000);
-        let s = UpdateService::new(fake.clone(), clock, "0.15.0", true);
+        let s = UpdateService::new(fake.clone(), clock, "0.15.0", true, Some(dir.0.clone()));
         assert!(!s.installable());
         assert_eq!(json(&s.body())["installable"], false);
         // Checking and showing still work.
@@ -526,10 +993,11 @@ mod tests {
             (Some("available"), Some("0.16.0"))
         );
         assert_eq!(v["installable"], false);
+        assert!(!s.download(), "refused under HomeBase");
+        assert!(!s.defer(), "refused under HomeBase");
         assert!(!s.install(), "refused under HomeBase");
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
+        assert_eq!(fake.downloads.load(AtomicOrdering::SeqCst), 0);
         assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
         assert_eq!(json(&s.body())["state"], "available");
     }
@@ -540,47 +1008,327 @@ mod tests {
         assert!(s.installable());
         assert_eq!(json(&s.body())["installable"], true);
         s.check().await;
-        assert!(s.install());
+        assert!(s.download());
     }
 
     #[tokio::test]
-    async fn install_runs_once_and_a_failure_returns_to_available() {
+    async fn a_download_reports_progress_and_ends_ready_with_mode_now() {
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.dl_gate = Some(Arc::clone(&gate));
+        let (s, fake, _) = service(fake);
+        s.check().await;
+        assert!(s.download());
+        assert!(!s.download(), "one download at a time");
+        assert!(!s.defer(), "no store, and not available");
+        settle().await;
+        let v = json(&s.body());
+        assert_eq!(v["state"], "downloading");
+        assert_eq!(v["mode"], "now");
+        assert_eq!(v["progress"], serde_json::json!({"done":10,"total":100}));
+        assert_eq!(v["latest"], "0.16.0");
+
+        gate.notify_one();
+        let v = until(&s, "ready").await;
+        assert_eq!(v["mode"], "now");
+        assert_eq!(v["progress"], serde_json::Value::Null);
+        assert_eq!(fake.downloads.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0, "not yet");
+        assert!(!s.download(), "ready");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_total_is_null() {
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.dl_gate = Some(Arc::clone(&gate));
+        fake.dl_total = None;
+        let (s, _, _) = service(fake);
+        s.check().await;
+        s.download();
+        settle().await;
+        assert_eq!(
+            json(&s.body())["progress"],
+            serde_json::json!({"done":10,"total":null})
+        );
+        gate.notify_one();
+        until(&s, "ready").await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_returns_to_available() {
+        let mut fake = Fake::new(release());
+        fake.download = Mutex::new(Err(()));
+        let (s, _, _) = service(fake);
+        s.check().await;
+        assert!(s.download());
+        let v = until(&s, "available").await;
+        assert_eq!(v["mode"], serde_json::Value::Null);
+        assert_eq!(v["progress"], serde_json::Value::Null);
+        assert!(s.download(), "can be tried again");
+    }
+
+    #[tokio::test]
+    async fn a_check_while_a_download_owns_the_state_fetches_nothing() {
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.dl_gate = Some(Arc::clone(&gate));
+        let (s, fake, now) = service(fake);
+        s.check().await;
+        s.download();
+        settle().await;
+        now.fetch_add(120_000, AtomicOrdering::SeqCst);
+        assert_eq!(json(&s.check().await)["state"], "downloading");
+        gate.notify_one();
+        until(&s, "ready").await;
+        assert_eq!(json(&s.check().await)["state"], "ready");
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_fetch_that_ends_after_a_download_started_leaves_it_alone() {
+        let gate = Arc::new(Notify::new());
+        let dl_gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.gate = Some(Arc::clone(&gate));
+        fake.dl_gate = Some(Arc::clone(&dl_gate));
+        let (s, fake, now) = service(fake);
+        let first = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.check().await }
+        });
+        settle().await;
+        gate.notify_one();
+        first.await.unwrap();
+        // A second look-up of the offered update is in flight when the download starts.
+        now.fetch_add(120_000, AtomicOrdering::SeqCst);
+        let again = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.check().await }
+        });
+        settle().await;
+        assert!(s.download());
+        *fake.result.lock().unwrap() = Ok(None);
+        gate.notify_one();
+        again.await.unwrap();
+        assert_eq!(json(&s.body())["state"], "downloading", "not clobbered");
+        dl_gate.notify_one();
+        until(&s, "ready").await;
+    }
+
+    #[tokio::test]
+    async fn install_from_ready_runs_once_and_a_failure_returns_to_ready() {
         let gate = Arc::new(Notify::new());
         let mut fake = Fake::new(release());
         fake.gate = Some(Arc::clone(&gate));
-        let (s, fake, now) = service(fake);
+        let (s, fake, _) = service(fake);
         let check = tokio::spawn({
             let s = Arc::clone(&s);
             async move { s.check().await }
         });
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
         gate.notify_one();
         check.await.unwrap();
+        assert!(s.download());
+        until(&s, "ready").await;
 
         assert!(s.install());
         assert!(!s.install(), "one in flight");
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        assert!(!s.download());
+        settle().await;
         assert_eq!(json(&s.body())["state"], "installing");
-        // A check while installing is answered from the state, with no fetch.
-        now.fetch_add(120_000, AtomicOrdering::SeqCst);
-        assert_eq!(json(&s.check().await)["state"], "installing");
-        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(
+            fake.installed.lock().unwrap().as_slice(),
+            &[b"installer".to_vec()]
+        );
 
         gate.notify_one();
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
-        let v = json(&s.body());
+        let v = until(&s, "ready").await;
         assert_eq!(
-            (v["state"].as_str(), v["latest"].as_str()),
-            (Some("available"), Some("0.16.0"))
+            (
+                v["state"].as_str(),
+                v["latest"].as_str(),
+                v["mode"].as_str()
+            ),
+            (Some("ready"), Some("0.16.0"), Some("now"))
         );
         assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 1);
         assert!(s.install(), "can be tried again");
+    }
+
+    #[tokio::test]
+    async fn defer_from_available_downloads_then_saves_for_the_next_start() {
+        let dir = TempDir::new();
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.dl_gate = Some(Arc::clone(&gate));
+        let (s, fake, _) = service_in(fake, Some(dir.0.clone()));
+        s.check().await;
+        assert!(s.defer());
+        settle().await;
+        let v = json(&s.body());
+        assert_eq!(
+            (v["state"].as_str(), v["mode"].as_str()),
+            (Some("downloading"), Some("next"))
+        );
+        assert_eq!(v["progress"]["done"], 10);
+        gate.notify_one();
+        let v = until(&s, "deferred").await;
+        assert_eq!(v["mode"], "next");
+        assert_eq!(v["latest"], "0.16.0");
+        assert_eq!(store::pending_version(&dir.0).as_deref(), Some("0.16.0"));
+        assert_eq!(
+            store::load_pending_bytes(&dir.0),
+            Some(b"installer".to_vec())
+        );
+        assert!(!s.defer(), "already deferred");
+        assert!(!s.download(), "already deferred");
+        assert_eq!(
+            fake.installs.load(AtomicOrdering::SeqCst),
+            0,
+            "installs only at start"
+        );
+    }
+
+    #[tokio::test]
+    async fn defer_from_ready_saves_what_it_holds() {
+        let dir = TempDir::new();
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        assert!(s.defer());
+        let v = until(&s, "deferred").await;
+        assert_eq!(v["mode"], "next");
+        assert_eq!(store::pending_version(&dir.0).as_deref(), Some("0.16.0"));
+        // The installer was downloaded once, not again.
+        assert_eq!(fake.downloads.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn defer_needs_a_folder_and_a_save_that_fails_returns_to_available() {
+        let (s, _, _) = service(Fake::new(release()));
+        s.check().await;
+        assert!(!s.defer(), "no folder to keep it in");
+        assert_eq!(json(&s.body())["state"], "available");
+
+        // A folder that cannot be created (a file is in the way).
+        let dir = TempDir::new();
+        std::fs::write(&dir.0, b"x").unwrap();
+        let (s, _, _) = service_in(Fake::new(release()), Some(dir.0.join("update")));
+        s.check().await;
+        assert!(s.defer());
+        let v = until(&s, "available").await;
+        assert_eq!(v["mode"], serde_json::Value::Null);
+        let _ = std::fs::remove_file(&dir.0);
+    }
+
+    #[tokio::test]
+    async fn install_from_deferred_reads_and_verifies_the_saved_file() {
+        let dir = TempDir::new();
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.gate = Some(Arc::clone(&gate));
+        let (s, fake, _) = service_in(fake, Some(dir.0.clone()));
+        let check = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.check().await }
+        });
+        settle().await;
+        gate.notify_one();
+        check.await.unwrap();
+        assert!(s.defer());
+        until(&s, "deferred").await;
+
+        assert!(s.install());
+        assert_eq!(json(&s.body())["state"], "installing");
+        for _ in 0..5000 {
+            if fake.installs.load(AtomicOrdering::SeqCst) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(
+            fake.installed.lock().unwrap().as_slice(),
+            &[b"installer".to_vec()]
+        );
+        // The marker is written before the install starts.
+        assert_eq!(
+            store::take_whats_new(&dir.0, "0.16.0"),
+            Some(("0.15.0".into(), NOTES.into()))
+        );
+        // A failed install returns to deferred, with the saved file still there.
+        gate.notify_one();
+        until(&s, "deferred").await;
+        assert!(store::has_pending(&dir.0));
+        assert!(
+            !dir.0.join("whatsnew.json").exists(),
+            "marker removed again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_saved_file_that_does_not_verify_is_deleted_and_the_update_offered_again() {
+        let dir = TempDir::new();
+        let mut fake = Fake::new(release());
+        fake.verify_ok = false;
+        let (s, fake, _) = service_in(fake, Some(dir.0.clone()));
+        s.check().await;
+        s.defer();
+        until(&s, "deferred").await;
+        assert!(s.install());
+        let v = until(&s, "available").await;
+        assert_eq!(v["mode"], serde_json::Value::Null);
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(
+            fake.installs.load(AtomicOrdering::SeqCst),
+            0,
+            "never installed"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_marker_becomes_whats_new_after_the_restart_and_seen_clears_it() {
+        let dir = TempDir::new();
+        assert!(store::write_whats_new(&dir.0, "0.15.0", "0.16.0", NOTES));
+        let fake = Arc::new(Fake::new(Ok(None)));
+        let now = Arc::new(AtomicU64::new(1));
+        let s = UpdateService::new(
+            fake.clone(),
+            clock_at(&now),
+            "0.16.0",
+            false,
+            Some(dir.0.clone()),
+        );
+        let v = json(&s.body());
+        assert_eq!(v["whatsNew"]["from"], "0.15.0");
+        assert_eq!(
+            v["whatsNew"]["entries"],
+            serde_json::json!([{"version":"0.16.0","date":"2027-01-02","groups":[{"title":"Added","items":["New."]}]}])
+        );
+        assert!(!dir.0.join("whatsnew.json").exists(), "read once");
+        // It stays in the body until the page says it saw it.
+        assert!(!json(&s.body())["whatsNew"].is_null());
+        s.seen();
+        assert!(json(&s.body())["whatsNew"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_marker_for_another_version_or_a_bad_one_is_dropped() {
+        let dir = TempDir::new();
+        assert!(store::write_whats_new(&dir.0, "0.15.0", "0.17.0", NOTES));
+        let (s, _, _) = service_in(Fake::new(Ok(None)), Some(dir.0.clone()));
+        assert!(json(&s.body())["whatsNew"].is_null());
+        assert!(!dir.0.join("whatsnew.json").exists());
+
+        assert!(store::write_whats_new(
+            &dir.0,
+            "not a version",
+            "0.15.0",
+            NOTES
+        ));
+        let (s, _, _) = service_in(Fake::new(Ok(None)), Some(dir.0.clone()));
+        assert!(json(&s.body())["whatsNew"].is_null());
     }
 
     #[tokio::test]
@@ -588,10 +1336,163 @@ mod tests {
         let mut fake = Fake::new(release());
         fake.supported = false;
         let (s, fake, _) = service(fake);
-        let expected = serde_json::json!({"supported":false,"installable":false,"state":"idle","current":"0.15.0","latest":null,"entries":[]});
+        let expected = serde_json::json!({"supported":false,"installable":false,"state":"idle","current":"0.15.0","latest":null,"entries":[],"mode":null,"progress":null,"whatsNew":null});
         assert_eq!(json(&s.body()), expected);
         assert_eq!(json(&s.check().await), expected);
+        assert!(!s.download());
+        assert!(!s.defer());
         assert!(!s.install());
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    // ---- the start-up look at a saved update ----
+
+    async fn saved(dir: &TempDir, version: &str) {
+        assert!(store::save_pending(
+            &dir.0,
+            version,
+            NOTES,
+            b"saved installer"
+        ));
+    }
+
+    #[tokio::test]
+    async fn at_start_a_saved_update_of_the_found_version_is_installed() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert_eq!(
+            fake.installed.lock().unwrap().as_slice(),
+            &[b"saved installer".to_vec()]
+        );
+        assert!(!store::has_pending(&dir.0), "deleted before the install");
+        // The marker for the next start was written (the fake install returns, so it is removed
+        // again; a real install restarts and leaves it).
+        assert!(!dir.0.join("whatsnew.json").exists());
+        // The fake returned, so the app starts normally and offers the update again.
+        assert_eq!(json(&s.body())["state"], "available");
+    }
+
+    #[tokio::test]
+    async fn at_start_the_marker_is_there_while_the_install_runs() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.gate = Some(Arc::clone(&gate));
+        let (s, _, _) = service_in(fake, Some(dir.0.clone()));
+        let run = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.apply_pending().await }
+        });
+        // The fake's check also waits on the gate.
+        settle().await;
+        gate.notify_one();
+        for _ in 0..5000 {
+            if dir.0.join("whatsnew.json").exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(
+            store::take_whats_new(&dir.0, "0.16.0"),
+            Some(("0.15.0".into(), NOTES.into()))
+        );
+        assert_eq!(json(&s.body())["state"], "installing");
+        run.abort();
+    }
+
+    #[tokio::test]
+    async fn at_start_another_version_deletes_the_saved_files() {
+        let dir = TempDir::new();
+        saved(&dir, "0.15.5").await;
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+        // The check it made is shown to the page.
+        assert_eq!(json(&s.body())["state"], "available");
+    }
+
+    #[tokio::test]
+    async fn at_start_up_to_date_deletes_the_saved_files() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let (s, fake, _) = service_in(Fake::new(Ok(None)), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn at_start_a_bad_signature_or_unreadable_file_deletes_the_saved_files() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let mut fake = Fake::new(release());
+        fake.verify_ok = false;
+        let (s, fake, _) = service_in(fake, Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+
+        // The installer file is gone, only the json is left.
+        saved(&dir, "0.16.0").await;
+        std::fs::remove_file(dir.0.join("pending.bin")).unwrap();
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+
+        // The json is unreadable.
+        saved(&dir, "0.16.0").await;
+        std::fs::write(dir.0.join("pending.json"), b"nope").unwrap();
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(!store::has_pending(&dir.0));
+        assert_eq!(
+            fake.checks.load(AtomicOrdering::SeqCst),
+            0,
+            "no look-up for a bad record"
+        );
+    }
+
+    #[tokio::test]
+    async fn at_start_offline_keeps_the_saved_files_and_starts_idle_or_errored() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let (s, fake, _) = service_in(Fake::new(Err(())), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn at_start_a_check_that_hangs_gives_up_after_15_seconds_and_keeps_the_files() {
+        let dir = TempDir::new();
+        saved(&dir, "0.16.0").await;
+        let mut fake = Fake::new(release());
+        fake.hang = true;
+        let (s, fake, _) = service_in(fake, Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert!(store::has_pending(&dir.0));
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn at_start_nothing_saved_means_no_look_up_and_homebase_never_installs() {
+        let dir = TempDir::new();
+        let (s, fake, _) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
+
+        saved(&dir, "0.16.0").await;
+        let fake = Arc::new(Fake::new(release()));
+        let clock: Clock = Arc::new(|| 1_000_000);
+        let s = UpdateService::new(fake.clone(), clock, "0.15.0", true, Some(dir.0.clone()));
+        s.apply_pending().await;
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
+        assert_eq!(fake.installs.load(AtomicOrdering::SeqCst), 0);
+        assert!(store::has_pending(&dir.0), "HomeBase leaves it alone");
     }
 }

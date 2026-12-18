@@ -201,16 +201,23 @@ pub fn run() {
             let clock = util::system_clock();
             let held = wake::new_flag();
             let wake = Arc::new(wake::WakeHold::new(Arc::clone(&held)));
+            // A deferred update and the what's-new marker live in `<app data>/update`.
+            let update_dir = app.path().app_data_dir().ok().map(|d| d.join("update"));
             let backends = server::Backends::platform(
                 &clock,
                 held,
+                Arc::clone(&wake) as Arc<dyn wake::WakeControl>,
                 update::platform_backend(app.handle().clone(), updater),
+                update_dir,
             );
             let (stop, stopped) = watch::channel(false);
             let ctx = {
                 let _guard = runtime.enter();
                 server::Ctx::new(port, token.as_deref(), homebase, backends, clock)
             };
+            // An update saved for this start is installed before any window exists (15 s at most
+            // to look for it; offline starts normally). Only when updates are installable here.
+            runtime.block_on(ctx.update().apply_pending());
             {
                 let ctx = Arc::clone(&ctx);
                 let _guard = runtime.enter();

@@ -12,7 +12,7 @@ pub const MAX_ITEMS: usize = 40;
 /// Longest bullet, group title and notes text read (UTF-8 bytes of the notes).
 const MAX_ITEM_LEN: usize = 600;
 const MAX_TITLE_LEN: usize = 40;
-const MAX_NOTES_BYTES: usize = 256 * 1024;
+pub const MAX_NOTES_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
@@ -26,6 +26,15 @@ pub struct Entry {
     /// `YYYY-MM-DD`, or empty when the heading carried no valid date.
     pub date: String,
     pub groups: Vec<Group>,
+}
+
+/// The notes cut to [`MAX_NOTES_BYTES`] on a character boundary.
+pub fn bounded_notes(notes: &str) -> &str {
+    let mut end = notes.len().min(MAX_NOTES_BYTES);
+    while !notes.is_char_boundary(end) {
+        end -= 1;
+    }
+    &notes[..end]
 }
 
 /// `x.y.z` of plain digits only (no prefix, no pre-release, no build). Each part is at most nine

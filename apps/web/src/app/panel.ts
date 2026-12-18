@@ -28,10 +28,12 @@ import {
 } from '../store/state.ts';
 import type { Thumbnails } from '../viewport/thumbnails.ts';
 import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
+import type { IconName } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
-import { createUpdateDialog } from './update-dialog.ts';
+import { createUpdateDialog, createWhatsNewDialog, percentOf } from './update-dialog.ts';
+import type { UpdateActions } from '../update/update-controller.ts';
 import type { SliderHandle } from './sliders.ts';
 
 export interface PanelContext {
@@ -46,8 +48,8 @@ export interface PanelContext {
   colourSettled(layer: ColourLayer): void;
   toggleFullscreen(): void;
   setPanelOpen(open: boolean): void;
-  /** "Update and restart" in the update dialog. */
-  installUpdate(): void;
+  /** The pill and the dialogs of the update feature call these. */
+  readonly updates: UpdateActions;
 }
 
 export interface PanelHandle {
@@ -804,33 +806,47 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       mediaStatus,
     ),
   );
-  // Updates (the desktop app only): a small pill by the version, and the switch for the checks.
-  const updateCheckRow = createSwitch('update-check', 'Check for updates', 'updateCheck');
+  // Updates (the desktop app only): a pill by the version, two dialogs and the switch for the
+  // daily check. The pill's manual check works whatever the switch says.
+  const updateCheckRow = createSwitch('update-check', 'Check for updates daily', 'updateCheck');
   updateCheckRow.root.hidden = !state.updateSupported;
-  const updatePill = el('button', {
-    class: 'update-pill',
-    text: 'Update',
-    attrs: { type: 'button', 'aria-haspopup': 'dialog' },
-  });
+  const updatePillLabel = el('span', { class: 'update-pill-label' });
+  const updatePill = el(
+    'button',
+    { class: 'update-pill', attrs: { type: 'button', 'aria-haspopup': 'dialog' } },
+    updatePillLabel,
+  );
   updatePill.hidden = true;
   const updateDialog = createUpdateDialog({
     store,
+    actions: ctx.updates,
+    fallback: closeButton,
+  });
+  const whatsNewDialog = createWhatsNewDialog({
+    store,
     version: ctx.version,
-    install: () => {
-      ctx.installUpdate();
-    },
-    skip: () => {
-      const latest = store.get().updateLatest;
-      if (latest !== null) ctx.commit({ updateSkipped: latest });
+    seen: () => {
+      ctx.updates.seen();
     },
   });
-  const wakeText = el('span', { class: 'footer-wake', attrs: { role: 'status' } });
+  // Screen awake: a switch drawn as a pill with a dot.
+  const wakeDot = el('span', { class: 'wake-dot', attrs: { 'aria-hidden': 'true' } });
+  const wakeLabel = el('span', { class: 'wake-label' });
+  const wakePill = el(
+    'button',
+    {
+      class: 'wake-pill',
+      attrs: { type: 'button', role: 'switch', 'aria-checked': String(state.screenAwake) },
+    },
+    wakeDot,
+    wakeLabel,
+  );
   const fullscreenNote = el('p', { class: 'note', attrs: { role: 'status' } });
   fullscreenNote.hidden = true;
   const footer = el(
     'footer',
     { class: 'panel-footer' },
-    wakeText,
+    wakePill,
     el(
       'span',
       { class: 'footer-right' },
@@ -959,6 +975,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     burger,
     panel,
     updateDialog.root,
+    whatsNewDialog.root,
   );
 
   closeButton.addEventListener('click', () => {
@@ -1374,45 +1391,145 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       memoryText.textContent = v === null ? '--' : `${String(Math.round(v))}%`;
     },
   );
+  // The screen-awake pill. The setting decides the look; a lock that cannot be held says so.
   store.subscribe(
-    (s) => `${s.wake}|${s.wakeNote}`,
+    (s) => `${String(s.screenAwake)}|${s.wake}|${s.wakeNote}`,
     () => {
       const s = store.get();
-      const status: Record<AppState['wake'], string> = {
-        pending: 'Screen awake: checking',
-        on: 'Screen awake: on',
-        off: 'Screen awake: off',
-        refused: 'Screen awake: refused',
-        unsupported: 'Screen awake: unavailable',
-      };
-      wakeText.textContent = s.wakeNote ? `${status[s.wake]} (${s.wakeNote})` : status[s.wake];
+      const held = s.wake === 'on' || s.wake === 'pending';
+      const look = !s.screenAwake ? 'off' : held ? 'on' : 'unavailable';
+      wakePill.className = `wake-pill is-${look}`;
+      wakePill.setAttribute('aria-checked', String(s.screenAwake));
+      wakeLabel.textContent =
+        look === 'on'
+          ? 'Screen awake'
+          : look === 'off'
+            ? 'Screen can sleep'
+            : 'Screen awake unavailable';
+      wakePill.title =
+        s.wakeNote ||
+        (s.screenAwake ? 'Click to let the screen sleep' : 'Click to keep the screen awake');
     },
     { immediate: true },
   );
+  wakePill.addEventListener('click', () => {
+    ctx.commit({ screenAwake: !store.get().screenAwake });
+  });
   store.subscribe(
     (s) => s.updateSupported,
     (supported) => {
       updateCheckRow.root.hidden = !supported;
     },
   );
-  // The pill shows for a newer version that was not skipped. A still newer one shows again.
+  type PillKind =
+    | 'check'
+    | 'checking'
+    | 'uptodate'
+    | 'failed'
+    | 'ready'
+    | 'downloading'
+    | 'deferred'
+    | 'installing';
+  const pillKind = (s: Readonly<AppState>): PillKind => {
+    const quiet = s.updateState === 'idle' || s.updateState === 'none' || s.updateState === 'error';
+    if (quiet && s.updateFlash === 'uptodate') return 'uptodate';
+    if (quiet && s.updateFlash === 'failed') return 'failed';
+    switch (s.updateState) {
+      case 'checking':
+        return 'checking';
+      case 'available':
+        return 'ready';
+      case 'ready':
+        return s.updateCountdown === null ? 'ready' : 'installing';
+      case 'downloading':
+        return 'downloading';
+      case 'deferred':
+        return 'deferred';
+      case 'installing':
+        return 'installing';
+      default:
+        return 'check';
+    }
+  };
+  const PILL_ICONS: Readonly<Record<PillKind, IconName | null>> = {
+    check: 'refresh',
+    checking: 'refresh',
+    uptodate: 'check',
+    failed: 'alert',
+    ready: 'arrow-down',
+    downloading: null,
+    deferred: 'clock',
+    installing: null,
+  };
+  const PILL_LABELS: Readonly<Record<PillKind, string>> = {
+    check: 'Check for updates',
+    checking: 'Checking…',
+    uptodate: 'Up to date',
+    failed: "Couldn't check",
+    ready: 'Update ready',
+    downloading: 'Downloading',
+    deferred: 'Updates on next start',
+    installing: 'Installing…',
+  };
+  // The pill is rebuilt only when its kind changes (an icon swap and two texts), never per poll.
   store.subscribe(
     (s) =>
-      `${String(s.updateSupported)}|${s.updateState}|${s.updateLatest ?? ''}|${s.updateSkipped}`,
+      `${String(s.updateSupported)}|${pillKind(s)}|${s.updateLatest ?? ''}|${s.updateMode ?? ''}`,
     () => {
       const s = store.get();
-      const offered =
-        s.updateSupported &&
-        (s.updateState === 'available' || s.updateState === 'installing') &&
-        s.updateLatest !== null &&
-        s.updateLatest !== s.updateSkipped;
-      updatePill.hidden = !offered;
-      updatePill.setAttribute('aria-label', `Update available: version ${s.updateLatest ?? ''}`);
+      const kind = pillKind(s);
+      updatePill.hidden = !s.updateSupported;
+      updatePill.className = `update-pill is-${kind}`;
+      updatePill.querySelector('svg')?.remove();
+      const name = PILL_ICONS[kind];
+      if (name) {
+        const svg = icon(name, 11);
+        if (kind === 'checking') svg.classList.add('is-spin');
+        updatePill.prepend(svg);
+      }
+      updatePillLabel.textContent = PILL_LABELS[kind];
+      const version = s.updateLatest ?? '';
+      const full: Readonly<Record<PillKind, string>> = {
+        check: 'Check for updates',
+        checking: 'Checking for updates',
+        uptodate: 'Up to date',
+        failed: "Couldn't check for updates",
+        ready: `Update ready: version ${version}`,
+        downloading: `Downloading update: version ${version}`,
+        deferred: `Update installs on next start: version ${version}`,
+        installing: 'Installing update',
+      };
+      updatePill.setAttribute('aria-label', full[kind]);
+      const busy = kind === 'checking' || kind === 'downloading' || kind === 'installing';
+      if (busy) updatePill.setAttribute('aria-busy', 'true');
+      else updatePill.removeAttribute('aria-busy');
+      if (kind !== 'downloading') updatePill.style.removeProperty('--fill');
+    },
+    { immediate: true },
+  );
+  // Download progress: one text and one custom property, only when the whole percent changes.
+  store.subscribe(
+    (s) => (s.updateState === 'downloading' ? (percentOf(s.updateProgress) ?? -1) : -2),
+    (pct) => {
+      if (pct === -2) return;
+      updatePillLabel.textContent = pct < 0 ? 'Downloading' : `Downloading ${String(pct)}%`;
+      updatePill.style.setProperty('--fill', `${String(Math.max(0, pct))}%`);
     },
     { immediate: true },
   );
   updatePill.addEventListener('click', () => {
-    updateDialog.open(updatePill, closeButton);
+    const s = store.get();
+    switch (s.updateState) {
+      case 'idle':
+      case 'none':
+      case 'error':
+        if (s.updateFlash === 'none') ctx.updates.checkNow();
+        break;
+      case 'checking':
+        break;
+      default:
+        store.set({ updateDialogOpen: true });
+    }
   });
   store.subscribe(
     (s) => s.fullscreen,

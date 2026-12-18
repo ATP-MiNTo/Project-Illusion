@@ -18,7 +18,7 @@ use crate::notify::webhook::{is_notify_path, Abort, Webhook};
 use crate::system::{SystemReader, SystemSource};
 use crate::update::{UpdateBackend, UpdateService};
 use crate::util::Clock;
-use crate::wake::Held;
+use crate::wake::{Held, WakeControl};
 use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Incoming};
 use hyper::server::conn::http1;
@@ -45,6 +45,7 @@ pub struct Ctx {
     limiter: Mutex<ActionLimiter>,
     audio: Arc<AudioService>,
     wake: Held,
+    wake_control: Arc<dyn WakeControl>,
     update: Arc<UpdateService>,
     notify: Arc<NotifyStreams>,
     webhook: Webhook,
@@ -57,17 +58,29 @@ pub struct Backends {
     pub audio: Arc<dyn AudioSource>,
     /// Whether the app holds a display-sleep assertion; flipped by the window code.
     pub wake: Held,
+    /// What the page's "Screen awake" switch calls (`POST /api/wake/on` and `/off`).
+    pub wake_control: Arc<dyn WakeControl>,
+    /// Where a deferred update and the what's-new marker are kept (`<app data>/update`).
+    pub update_dir: Option<std::path::PathBuf>,
     /// The updater. Not supported unless the build carries a complete updater config.
     pub update: Arc<dyn UpdateBackend>,
 }
 
 impl Backends {
-    pub fn platform(clock: &Clock, wake: Held, update: Arc<dyn UpdateBackend>) -> Self {
+    pub fn platform(
+        clock: &Clock,
+        wake: Held,
+        wake_control: Arc<dyn WakeControl>,
+        update: Arc<dyn UpdateBackend>,
+        update_dir: Option<std::path::PathBuf>,
+    ) -> Self {
         Self {
             system: crate::system::platform_source(),
             media: crate::media::platform_backend(Arc::clone(clock)),
             audio: crate::audio::platform_source(),
             wake,
+            wake_control,
+            update_dir,
             update,
         }
     }
@@ -92,16 +105,23 @@ impl Ctx {
             limiter: Mutex::new(ActionLimiter::default()),
             audio: AudioService::new(backends.audio, Arc::clone(&clock)),
             wake: backends.wake,
+            wake_control: backends.wake_control,
             update: UpdateService::new(
                 backends.update,
                 Arc::clone(&clock),
                 env!("CARGO_PKG_VERSION"),
                 homebase,
+                backends.update_dir,
             ),
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
             notify,
             clock,
         })
+    }
+
+    /// The update service, for the start-up look at a saved update.
+    pub fn update(&self) -> &Arc<UpdateService> {
+        &self.update
     }
 
     /// Ends the open streams and stops the media and audio work. Safe to call twice.
@@ -195,33 +215,47 @@ fn audio_route(ctx: &Ctx, route: Route) -> Response<Body> {
 }
 
 /// `{"held":true|false}`: whether the app keeps the display awake. Nothing else, no parameters.
+/// `POST /api/wake/on` and `/api/wake/off` pass the page's setting on and answer the same way.
 fn wake_route(ctx: &Ctx, route: Route) -> Response<Body> {
     match route {
-        Route::Wake => json(
-            200,
-            if ctx.wake.load(Ordering::SeqCst) {
-                "{\"held\":true}"
-            } else {
-                "{\"held\":false}"
-            },
-            None,
-        ),
-        _ => json_error(404, "not found", None),
+        Route::Wake => {}
+        Route::WakeOn => ctx.wake_control.set_wanted(true),
+        Route::WakeOff => ctx.wake_control.set_wanted(false),
+        _ => return json_error(404, "not found", None),
+    }
+    json(
+        200,
+        if ctx.wake.load(Ordering::SeqCst) {
+            "{\"held\":true}"
+        } else {
+            "{\"held\":false}"
+        },
+        None,
+    )
+}
+
+/// `202 {"ok":true}` when the work started, otherwise `409 {"ok":false}`.
+fn started(ok: bool) -> Response<Body> {
+    if ok {
+        json(202, "{\"ok\":true}", None)
+    } else {
+        json(409, "{\"ok\":false}", None)
     }
 }
 
 /// The update routes. A read answers the cached state and never fetches. A check shares one
-/// fetch. An install starts only from "available" (`202`), otherwise `409`.
+/// fetch. Download, defer and install start background work only from the phase that allows them
+/// (`202`), otherwise `409`. "Seen" clears the what's-new notes (`204`).
 async fn update_route(ctx: &Ctx, route: Route) -> Response<Body> {
     match route {
         Route::Update => json(200, ctx.update.body(), None),
         Route::UpdateCheck => json(200, ctx.update.check().await, None),
-        Route::UpdateInstall => {
-            if ctx.update.install() {
-                json(202, "{\"ok\":true}", None)
-            } else {
-                json(409, "{\"ok\":false}", None)
-            }
+        Route::UpdateDownload => started(ctx.update.download()),
+        Route::UpdateDefer => started(ctx.update.defer()),
+        Route::UpdateInstall => started(ctx.update.install()),
+        Route::UpdateSeen => {
+            ctx.update.seen();
+            no_content()
         }
         _ => json_error(404, "not found", None),
     }
@@ -433,11 +467,25 @@ mod tests {
         }
     }
 
+    /// A wake control that holds exactly while the page wants it (the window always shows).
+    struct FakeWake(Held);
+    impl WakeControl for FakeWake {
+        fn set_wanted(&self, wanted: bool) {
+            self.0.store(wanted, Ordering::SeqCst);
+        }
+    }
+
+    fn wake_backend() -> (Held, Arc<dyn WakeControl>) {
+        let held = crate::wake::new_flag();
+        (Arc::clone(&held), Arc::new(FakeWake(held)))
+    }
+
     fn ctx_with(
         token: Option<&str>,
         media_ok: bool,
         audio: Arc<dyn AudioSource>,
     ) -> (Arc<Ctx>, Arc<FakeMedia>) {
+        let (wake, wake_control) = wake_backend();
         let media = Arc::new(FakeMedia {
             commands: AtomicUsize::new(0),
             ok: media_ok,
@@ -447,15 +495,19 @@ mod tests {
             system: Arc::new(FakeSystem),
             media: media.clone(),
             audio,
-            wake: crate::wake::new_flag(),
+            wake,
+            wake_control,
+            update_dir: None,
             update: Arc::new(crate::update::Unsupported),
         };
         (Ctx::new(PORT, token, false, backends, clock), media)
     }
 
-    /// An updater with a fixed answer that counts its calls.
+    /// An updater with a fixed answer that counts its calls. A download ends at once; an install
+    /// never returns (a real one restarts the app).
     struct FakeUpdater {
         checks: AtomicUsize,
+        downloads: AtomicUsize,
         installs: AtomicUsize,
         found: Option<crate::update::Release>,
     }
@@ -468,19 +520,40 @@ mod tests {
             let found = self.found.clone();
             Box::pin(async move { Ok(found) })
         }
-        fn install(&self) -> BoxFut<'_, bool> {
+        fn download<'a>(
+            &'a self,
+            progress: &'a crate::update::Progress<'a>,
+        ) -> BoxFut<'a, Result<Vec<u8>, ()>> {
+            self.downloads.fetch_add(1, Ordering::SeqCst);
+            progress(4, Some(8));
+            Box::pin(async { Ok(b"installer".to_vec()) })
+        }
+        fn verify(&self, _bytes: &[u8]) -> bool {
+            true
+        }
+        fn install(&self, _bytes: Arc<Vec<u8>>) -> BoxFut<'_, bool> {
             self.installs.fetch_add(1, Ordering::SeqCst);
             Box::pin(std::future::pending())
         }
     }
 
     fn ctx_with_update(found: Option<crate::update::Release>) -> (Arc<Ctx>, Arc<FakeUpdater>) {
+        update_ctx(found, None, false)
+    }
+
+    fn update_ctx(
+        found: Option<crate::update::Release>,
+        update_dir: Option<std::path::PathBuf>,
+        homebase: bool,
+    ) -> (Arc<Ctx>, Arc<FakeUpdater>) {
         let fake = Arc::new(FakeUpdater {
             checks: AtomicUsize::new(0),
+            downloads: AtomicUsize::new(0),
             installs: AtomicUsize::new(0),
             found,
         });
         let clock: Clock = Arc::new(|| NOW);
+        let (wake, wake_control) = wake_backend();
         let backends = Backends {
             system: Arc::new(FakeSystem),
             media: Arc::new(FakeMedia {
@@ -488,10 +561,12 @@ mod tests {
                 ok: true,
             }),
             audio: Arc::new(NoAudio),
-            wake: crate::wake::new_flag(),
+            wake,
+            wake_control,
+            update_dir,
             update: fake.clone(),
         };
-        (Ctx::new(PORT, Some(TOKEN), false, backends, clock), fake)
+        (Ctx::new(PORT, Some(TOKEN), homebase, backends, clock), fake)
     }
 
     fn newer() -> Option<crate::update::Release> {
@@ -508,7 +583,7 @@ mod tests {
         let (c, fake) = ctx_with_update(newer());
         let current = env!("CARGO_PKG_VERSION");
         let idle = format!(
-            "{{\"supported\":true,\"installable\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[]}}"
+            "{{\"supported\":true,\"installable\":true,\"state\":\"idle\",\"current\":\"{current}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null}}"
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
         assert_eq!(r.status(), 200);
@@ -526,7 +601,7 @@ mod tests {
         assert_eq!(
             text(r).await,
             format!(
-                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}]}}"
+                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}],\"mode\":null,\"progress\":null,\"whatsNew\":null}}"
             )
         );
         // The cached state, and a second check inside a minute, fetch nothing more.
@@ -536,34 +611,191 @@ mod tests {
         assert_eq!(fake.checks.load(Ordering::SeqCst), 1);
     }
 
-    #[tokio::test]
-    async fn update_install_starts_once_from_available_only() {
-        let (c, fake) = ctx_with_update(newer());
-        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
-        assert_eq!(
-            (r.status().as_u16(), text(r).await),
-            (409, "{\"ok\":false}".into())
-        );
-        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
-        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
+    async fn post_status(c: &Arc<Ctx>, path: &str) -> (u16, String) {
+        let r = send(c, page("POST", path, &ORIGIN)).await;
         assert_no_cors(&r);
+        (r.status().as_u16(), text(r).await)
+    }
+
+    async fn state_of(c: &Arc<Ctx>) -> serde_json::Value {
+        let r = send(c, page("GET", "/api/update", &[])).await;
+        serde_json::from_str(&text(r).await).unwrap()
+    }
+
+    async fn until_state(c: &Arc<Ctx>, want: &str) -> serde_json::Value {
+        for _ in 0..5000 {
+            let v = state_of(c).await;
+            if v["state"] == want {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        panic!("never reached {want}");
+    }
+
+    const OK: (u16, &str) = (202, "{\"ok\":true}");
+    const REFUSED: (u16, &str) = (409, "{\"ok\":false}");
+
+    fn is(got: (u16, String), want: (u16, &str)) {
+        assert_eq!((got.0, got.1.as_str()), want);
+    }
+
+    #[tokio::test]
+    async fn update_download_then_install_follow_the_phases() {
+        let (c, fake) = ctx_with_update(newer());
+        // Nothing to download or install before a check.
+        is(post_status(&c, "/api/update/download").await, REFUSED);
+        is(post_status(&c, "/api/update/install").await, REFUSED);
+        is(post_status(&c, "/api/update/defer").await, REFUSED);
+        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        // An available update cannot be installed before it is downloaded.
+        is(post_status(&c, "/api/update/install").await, REFUSED);
+
+        is(post_status(&c, "/api/update/download").await, OK);
+        let v = until_state(&c, "ready").await;
         assert_eq!(
-            (r.status().as_u16(), text(r).await),
-            (202, "{\"ok\":true}".into())
+            (v["mode"].as_str(), v["progress"].is_null()),
+            (Some("now"), true)
         );
-        tokio::task::yield_now().await;
-        let r = send(&c, page("GET", "/api/update", &[])).await;
+        is(post_status(&c, "/api/update/download").await, REFUSED);
+        assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
+        assert_eq!(fake.installs.load(Ordering::SeqCst), 0);
+
+        is(post_status(&c, "/api/update/install").await, OK);
+        let v = until_state(&c, "installing").await;
+        for _ in 0..5000 {
+            if fake.installs.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert_eq!(v["latest"], "0.99.0");
+        is(post_status(&c, "/api/update/install").await, REFUSED);
+        // A check while installing answers from the state and fetches nothing.
+        let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
         assert!(text(r).await.contains("\"state\":\"installing\""));
-        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
-        assert_eq!(r.status(), 409);
+        assert_eq!(fake.checks.load(Ordering::SeqCst), 1);
         assert_eq!(fake.installs.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn update_defer_saves_for_the_next_start_and_seen_answers_204() {
+        let dir = crate::update::test_dir();
+        let (c, fake) = update_ctx(newer(), Some(dir.clone()), false);
+        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        is(post_status(&c, "/api/update/defer").await, OK);
+        let v = until_state(&c, "deferred").await;
+        assert_eq!(v["mode"], "next");
+        assert!(dir.join("pending.bin").exists() && dir.join("pending.json").exists());
+        is(post_status(&c, "/api/update/defer").await, REFUSED);
+        assert_eq!(fake.installs.load(Ordering::SeqCst), 0);
+        // Installing from deferred works the same as from ready.
+        is(post_status(&c, "/api/update/install").await, OK);
+        until_state(&c, "installing").await;
+
+        let r = send(&c, page("POST", "/api/update/seen", &ORIGIN)).await;
+        assert_eq!(r.status(), 204);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        assert_no_cors(&r);
+        assert_eq!(text(r).await, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn under_homebase_download_defer_and_install_answer_409() {
+        let dir = crate::update::test_dir();
+        let (c, fake) = update_ctx(newer(), Some(dir.clone()), true);
+        let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        let body = text(r).await;
+        assert!(body.contains("\"state\":\"available\"") && body.contains("\"installable\":false"));
+        for path in [
+            "/api/update/download",
+            "/api/update/defer",
+            "/api/update/install",
+        ] {
+            is(post_status(&c, path).await, REFUSED);
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(
+            fake.downloads.load(Ordering::SeqCst) + fake.installs.load(Ordering::SeqCst),
+            0
+        );
+        assert_eq!(state_of(&c).await["state"], "available");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn update_progress_is_in_the_body_while_downloading() {
+        // A download that waits: the fake reports 4 of 8 bytes first.
+        struct Slow(Arc<tokio::sync::Notify>);
+        impl UpdateBackend for Slow {
+            fn supported(&self) -> bool {
+                true
+            }
+            fn check(&self) -> BoxFut<'_, Result<Option<crate::update::Release>, ()>> {
+                Box::pin(async { Ok(newer()) })
+            }
+            fn download<'a>(
+                &'a self,
+                progress: &'a crate::update::Progress<'a>,
+            ) -> BoxFut<'a, Result<Vec<u8>, ()>> {
+                progress(4, Some(8));
+                Box::pin(async move {
+                    self.0.notified().await;
+                    Ok(b"x".to_vec())
+                })
+            }
+            fn verify(&self, _: &[u8]) -> bool {
+                true
+            }
+            fn install(&self, _: Arc<Vec<u8>>) -> BoxFut<'_, bool> {
+                Box::pin(async { false })
+            }
+        }
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let clock: Clock = Arc::new(|| NOW);
+        let (wake, wake_control) = wake_backend();
+        let backends = Backends {
+            system: Arc::new(FakeSystem),
+            media: Arc::new(FakeMedia {
+                commands: AtomicUsize::new(0),
+                ok: true,
+            }),
+            audio: Arc::new(NoAudio),
+            wake,
+            wake_control,
+            update_dir: None,
+            update: Arc::new(Slow(Arc::clone(&gate))),
+        };
+        let c = Ctx::new(PORT, Some(TOKEN), false, backends, clock);
+        send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
+        is(post_status(&c, "/api/update/download").await, OK);
+        until_state(&c, "downloading").await;
+        let mut v = state_of(&c).await;
+        for _ in 0..5000 {
+            if v["progress"]["done"] == 4 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            v = state_of(&c).await;
+        }
+        assert_eq!(v["progress"], serde_json::json!({"done":4,"total":8}));
+        assert_eq!(v["mode"], "now");
+        gate.notify_one();
+        until_state(&c, "ready").await;
     }
 
     #[tokio::test]
     async fn update_routes_use_the_page_guards() {
         let (c, fake) = ctx_with_update(newer());
         // No Origin on a POST, wrong Origin, no client header, no host.
-        for path in ["/api/update/check", "/api/update/install"] {
+        for path in [
+            "/api/update/check",
+            "/api/update/install",
+            "/api/update/download",
+            "/api/update/defer",
+            "/api/update/seen",
+        ] {
             assert_eq!(send(&c, page("POST", path, &[])).await.status(), 403);
             let bad = [("origin", "http://evil.test")];
             assert_eq!(send(&c, page("POST", path, &bad)).await.status(), 403);
@@ -605,7 +837,9 @@ mod tests {
         .await;
         assert_eq!(r.status(), 403);
         assert_eq!(
-            fake.checks.load(Ordering::SeqCst) + fake.installs.load(Ordering::SeqCst),
+            fake.checks.load(Ordering::SeqCst)
+                + fake.downloads.load(Ordering::SeqCst)
+                + fake.installs.load(Ordering::SeqCst),
             0,
             "nothing refused reached the updater"
         );
@@ -615,15 +849,21 @@ mod tests {
     async fn without_an_updater_config_the_routes_say_unsupported() {
         let c = ctx();
         let expected = format!(
-            "{{\"supported\":false,\"installable\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[]}}",
+            "{{\"supported\":false,\"installable\":false,\"state\":\"idle\",\"current\":\"{}\",\"latest\":null,\"entries\":[],\"mode\":null,\"progress\":null,\"whatsNew\":null}}",
             env!("CARGO_PKG_VERSION")
         );
         let r = send(&c, page("GET", "/api/update", &[])).await;
         assert_eq!(text(r).await, expected);
         let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
         assert_eq!((r.status().as_u16(), text(r).await), (200, expected));
-        let r = send(&c, page("POST", "/api/update/install", &ORIGIN)).await;
-        assert_eq!(r.status(), 409);
+        for path in [
+            "/api/update/download",
+            "/api/update/defer",
+            "/api/update/install",
+        ] {
+            let r = send(&c, page("POST", path, &ORIGIN)).await;
+            assert_eq!(r.status(), 409, "{path}");
+        }
     }
 
     fn ctx() -> Arc<Ctx> {
@@ -846,6 +1086,73 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), 403);
+    }
+
+    #[tokio::test]
+    async fn wake_on_and_off_pass_the_setting_on_and_answer_with_the_flag() {
+        let c = ctx();
+        let on = send(&c, page("POST", "/api/wake/on", &ORIGIN)).await;
+        assert_eq!(on.status(), 200);
+        assert_eq!(on.headers()["cache-control"], "no-store");
+        assert_no_cors(&on);
+        assert_eq!(text(on).await, "{\"held\":true}");
+        let r = send(&c, page("GET", "/api/wake", &[])).await;
+        assert_eq!(text(r).await, "{\"held\":true}");
+        let off = send(&c, page("POST", "/api/wake/off", &ORIGIN)).await;
+        assert_eq!(text(off).await, "{\"held\":false}");
+        let r = send(&c, page("GET", "/api/wake", &[])).await;
+        assert_eq!(text(r).await, "{\"held\":false}");
+
+        // The page guards: Origin, method, query, body, client header, host, fetch site.
+        for path in ["/api/wake/on", "/api/wake/off"] {
+            assert_eq!(send(&c, page("POST", path, &[])).await.status(), 403);
+            let bad = [("origin", "http://evil.test")];
+            assert_eq!(send(&c, page("POST", path, &bad)).await.status(), 403);
+            let r = send(&c, page("GET", path, &[])).await;
+            assert_eq!(
+                (
+                    r.status().as_u16(),
+                    r.headers()["allow"].to_str().unwrap().to_owned()
+                ),
+                (405, "POST".into())
+            );
+            assert_eq!(send(&c, page("OPTIONS", path, &[])).await.status(), 405);
+            let q = format!("{path}?x=1");
+            assert_eq!(send(&c, page("POST", &q, &ORIGIN)).await.status(), 400);
+            let body = [("origin", "http://127.0.0.1:5173"), ("content-length", "2")];
+            assert_eq!(send(&c, page("POST", path, &body)).await.status(), 400);
+            let cross = [
+                ("origin", "http://127.0.0.1:5173"),
+                ("sec-fetch-site", "cross-site"),
+            ];
+            assert_eq!(send(&c, page("POST", path, &cross)).await.status(), 403);
+            let no_client = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("host", "127.0.0.1:5173")
+                .header("origin", "http://127.0.0.1:5173")
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+            assert_eq!(send(&c, no_client).await.status(), 403);
+            let bad_host = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("host", "evil.test:5173")
+                .header("x-illusion-client", "1")
+                .header("origin", "http://127.0.0.1:5173")
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+            assert_eq!(send(&c, bad_host).await.status(), 403);
+        }
+        // Nothing refused changed the setting.
+        let r = send(&c, page("GET", "/api/wake", &[])).await;
+        assert_eq!(text(r).await, "{\"held\":false}");
+        assert_eq!(
+            send(&c, page("POST", "/api/wake/other", &ORIGIN))
+                .await
+                .status(),
+            404
+        );
     }
 
     #[tokio::test]
@@ -1109,6 +1416,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let clock: Clock = Arc::new(|| NOW);
+        let (wake, wake_control) = wake_backend();
         let backends = Backends {
             system: Arc::new(FakeSystem),
             media: Arc::new(FakeMedia {
@@ -1116,7 +1424,9 @@ mod tests {
                 ok: true,
             }),
             audio: Arc::new(NoAudio),
-            wake: crate::wake::new_flag(),
+            wake,
+            wake_control,
+            update_dir: None,
             update: Arc::new(crate::update::Unsupported),
         };
         let c = Ctx::new(port, None, false, backends, clock);

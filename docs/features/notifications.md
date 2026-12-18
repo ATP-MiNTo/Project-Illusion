@@ -78,12 +78,14 @@ and `notifyConnected` (the stream is open).
    only while Show notifications is on, the helper is available and the tab is visible, and retries
    after 2, 4, 8 s up to 30 s. The helper's stream sends `{}` every 25 s; a new stream ends the
    previous one.
-4. A notice: the toast shows the type label ("PR merged", "PR opened", "Ticket moved", "CI failed"),
-   the title and the body on one line. It stays 8 s, fades out over 0.4 s and gives way to the next
+4. A notice: the toast shows the sender and the type label ("PR merged", "PR opened", "Ticket
+   moved", "CI failed") on one line, then the title and the body. It stays 8 s, fades out over
+   0.4 s and gives way to the next
    (up to 5 wait; the oldest is dropped). Click, Enter, Escape or the close button dismisses it.
    `ci.failed` has a red accent, `pr.merged` a green one. The toast itself is not a live region; a
    separate, always-present, visually hidden `role="status"` element (`.notice-live`) next to it
-   gets "label: title. body" through `textContent` for each notice, so screen readers announce it.
+   gets "sender, label: title. body" (the body part only when there is one) through `textContent`
+   for each notice, so screen readers announce it.
 5. Reactions, when `notificationReactions` is on: `pr.merged` three presses 550 ms apart at
    (0.35, 0.5), (0.5, 0.5), (0.65, 0.5); `pr.new` one at (0.5, 0.5); `ticket.moved` one at
    (0.7, 0.4); `ci.failed` two 550 ms apart at (0.5, 0.5). They go through `pushNotice` into the same

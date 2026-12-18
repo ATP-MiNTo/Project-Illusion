@@ -18,6 +18,8 @@ are marked `Not built` and describe the plan.
 - Link existing files with repo-relative links. Write planned paths as inline code. No line numbers.
 - Link to the PRD and TECH_SPEC instead of copying them.
 - Status is one of `Built`, `Partial` or `Not built`.
+- `pnpm docs-check` fails when a doc's headings, its `Status:` line, a relative link or a heading
+  anchor, or its index row in `architecture.md` does not match the rules above.
 
 ## Template
 

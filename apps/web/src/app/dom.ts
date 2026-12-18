@@ -72,7 +72,12 @@ export type IconName =
   | 'play'
   | 'pause'
   | 'skip-back'
-  | 'skip-forward';
+  | 'skip-forward'
+  | 'refresh'
+  | 'check'
+  | 'alert'
+  | 'arrow-down'
+  | 'clock';
 
 const ICON_PATHS: Readonly<Record<IconName, readonly string[]>> = {
   close: ['M6 6l12 12', 'M18 6L6 18'],
@@ -103,6 +108,11 @@ const ICON_PATHS: Readonly<Record<IconName, readonly string[]>> = {
   pause: ['M8 6h2.5v12H8z', 'M13.5 6H16v12h-2.5z'],
   'skip-back': ['M17.5 6v12L9 12z', 'M6.5 6v12'],
   'skip-forward': ['M6.5 6v12L15 12z', 'M17.5 6v12'],
+  refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
+  alert: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5v5.5', 'M12 16.5h.01'],
+  'arrow-down': ['M12 5v14', 'M6 13l6 6 6-6'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5V12l3 2'],
 };
 
 /** Solid icons: filled shapes with a thin rounded outline. */
@@ -114,11 +124,11 @@ const FILLED: ReadonlySet<IconName> = new Set<IconName>([
 ]);
 
 /** A 24 by 24 stroke icon. Decorative: the button around it carries the accessible name. */
-export function icon(name: IconName): SVGSVGElement {
+export function icon(name: IconName, size = 20): SVGSVGElement {
   const svg = svgEl('svg', {
     viewBox: '0 0 24 24',
-    width: '20',
-    height: '20',
+    width: String(size),
+    height: String(size),
     fill: FILLED.has(name) ? 'currentColor' : 'none',
     stroke: 'currentColor',
     'stroke-width': FILLED.has(name) ? '1.5' : '2',

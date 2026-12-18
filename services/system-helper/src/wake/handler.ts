@@ -3,8 +3,9 @@ import { send } from '../handler.ts';
 import { checkRequest, isWakePath } from '../media/guard.ts';
 
 /**
- * `GET /api/wake`: whether the helper itself keeps the display awake. Only the desktop app does
- * (a macOS power assertion), so here the answer is always `{"held":false}`. The route exists so
+ * `GET /api/wake`, `POST /api/wake/on` and `POST /api/wake/off`: whether the helper itself keeps
+ * the display awake. Only the desktop app does (a macOS power assertion), so here every answer is
+ * `{"held":false}` and the two switch routes do nothing. The route exists so
  * the page uses one contract in development and in the app. It passes the same zero-trust checks
  * as every media request first, sends no CORS headers, answers no preflight and reads nothing.
  */
@@ -31,7 +32,8 @@ export function createWakeHandler() {
       send(res, verdict.status, JSON.stringify({ error: text[verdict.status] }), verdict.allow);
       return;
     }
-    if (verdict.route.kind !== 'wake') {
+    const kind = verdict.route.kind;
+    if (kind !== 'wake' && kind !== 'wake-on' && kind !== 'wake-off') {
       send(res, 404, '{"error":"not found"}');
       return;
     }

@@ -42,7 +42,8 @@ sine of its angle.
 - [shape-mesh.ts](../../apps/web/src/objects/shape-mesh.ts) and the Mobius strip shader: the light
   faces, through the `fxApply` helper in [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts).
 - [shadow.ts](../../apps/web/src/objects/shadow.ts): `bakeWide` and `makeWideTarget`, the wide blur.
-  Both bakes draw the silhouette into one antialiased 512 px target (up to 4 samples, made once)
+  Both bakes draw the silhouette into one antialiased target of twice the field size (up to 4
+  samples, made once)
   and the first blur pass reads it, so an outline moves by sub-texels and the Gravity slope has no
   steps as the cube turns.
 - [stage.ts](../../apps/web/src/viewport/stage.ts): owns `StarFx` and the live `GravityField`, steps
@@ -54,15 +55,16 @@ sine of its angle.
 ## Key flows
 
 1. Each switch saves its setting; the stage tells `StarFx`, which eases its values to the new
-   targets in about a second and a half. The loop does not idle while it eases.
+   targets with a time constant of 0.4 s (2.5 per second), about 2.5 s to settle. The loop does not
+   idle while it eases.
 2. White dwarf: `face` moves the four face tones to lightness 0.97, 0.9, 0.8 and 0.66, with the
    saturation scaled to 0.75 so the object's hue and strength still tint them. `halo` adds a soft
    bluish-white glow behind the body, drawn additively from the mask.
 3. A star casts no dark shadow: every object's drop shadow shader reads the `halo` uniform (shared
    by reference, so nothing is written per frame) and its opacity is the base opacity times
    `1 - halo`. It fades out as the halo fades in and back when White dwarf goes off.
-4. The mask is the object's silhouette blurred wide, baked once into its own 256 px render target
-   (half floats where the card can draw to them) the first time the halo or Gravity needs it, and
+4. The mask is the object's silhouette blurred wide, baked once into its own render target at the
+   field size (256 px, or 512 px at Max and Ultra; half floats where the card can draw to them) the first time the halo or Gravity needs it, and
    baked again after a lost graphics context. The blur spread is about 0.2 object units, so the
    field reaches about half an object radius past the outline. The Mobius strip has no fixed
    outline, so its halo mask is a soft disc computed in the shader (`1 - smoothstep(0.3, 0.95, r)`, r in object
