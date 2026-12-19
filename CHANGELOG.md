@@ -73,8 +73,12 @@ a dated entry for that version. There is no "Unreleased" section.
 
 ### Fixed
 
-- Windows wallpaper: the window no longer takes the pointer (like macOS), so the system cursor and
-  the desktop icons behave normally and no white dot shows at the pointer.
+- The settings window's CPU and Memory figures show readings: the window reads the system once per
+  interval, only while the Performance page is shown and the window is visible.
+- The welcome has two steps in the browser build (there is no mode to choose); the desktop app keeps three.
+- "Save as new preset" closes the name field when clicked again.
+- About: "Your data" and "Delete data…" share one row (the note is gone) and the project link is at the far right.
+- Home Quick changes: a "Strength" slider (colour strength of both layers) after Colour.
 - Wallpaper and screensaver windows are built without the window shadow, which made Windows inset
   the picture by the frame thickness and left a gap at the edges and the bottom of the screen.
 - After a reload with no update check due, the page now still reads the update state once, so the

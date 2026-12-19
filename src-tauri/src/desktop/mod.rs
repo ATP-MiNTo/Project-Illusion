@@ -626,14 +626,8 @@ impl Desktop {
                 .iter()
                 .map(|(w, h, r)| (*h, *r, w.label() == "main" || !hidden))
                 .collect();
-            let targets: Vec<WebviewWindow> = items.into_iter().map(|(w, _, _)| w).collect();
             let _ = self.handle.run_on_main_thread(move || {
                 let _ = win32::attach_all(&list);
-                // Like macOS: the window ignores the pointer, so the system cursor and the
-                // desktop icons behave as they do on any wallpaper (no page cursor, no dot).
-                for target in &targets {
-                    let _ = target.set_ignore_cursor_events(true);
-                }
             });
         }
         #[cfg(target_os = "macos")]

@@ -800,6 +800,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       settleColour(ctx, 'both');
     },
   });
+  // Home's Strength: one colour strength for both layers.
+  const homeStrength = createSlider({
+    label: 'Strength',
+    className: 'slider-strength',
+    min: 0,
+    max: 100,
+    step: 1,
+    value: state.objectStrength,
+    format: (v) => `${String(Math.round(v))}%`,
+    onInput: (v) => {
+      ctx.preview(layerPatch('both', { strength: v }));
+    },
+    onChange: (v) => {
+      ctx.commit(layerPatch('both', { strength: v }));
+      settleColour(ctx, 'both');
+    },
+  });
   // Which layer the presets, hue and strength edit. Runtime only: it always starts on Both.
   const colourLayer = createSegmented<ColourLayer>({
     label: 'Colour for',
@@ -1510,6 +1527,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   }
   const fullText = `You can keep ${String(LOOKS_MAX)} presets. Delete one to save another.`;
   saveOpenButton.addEventListener('click', () => {
+    // A second click while the name field is open closes it.
+    if (!saveRow.hidden) {
+      closeSave(true);
+      return;
+    }
     // The list is read again: another window may have changed it.
     homeEntries = listLooks();
     markHomeActive();
@@ -1799,6 +1821,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ),
       homeSpeed,
       homeHue.root,
+      homeStrength.root,
     ),
     el('div', { class: 'customise-row' }, advancedButton, customiseButton),
   );
@@ -2211,6 +2234,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (v) => {
       homeHue.setValue(v);
       homeHue.setValueText(`${String(Math.round(v))}°`);
+    },
+  );
+  // Home's Strength shows the object's strength (both layers move together).
+  store.subscribe(
+    (s) => s.objectStrength,
+    (v) => {
+      homeStrength.setValue(v);
+      homeStrength.setValueText(`${String(Math.round(v))}%`);
     },
   );
   // The colour controls show the layer that is selected.

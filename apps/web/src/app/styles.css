@@ -2057,20 +2057,7 @@ html.settings-window #app {
   gap: 8px;
 }
 
-.delete-data-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-}
-
-.delete-data-row .note {
-  flex: 1 1 200px;
-  margin: 0;
-}
-
-.delete-data-row .wide-btn {
+.section-head > .wide-btn {
   width: auto;
   flex: none;
   padding-inline: 16px;
@@ -2084,6 +2071,7 @@ html.settings-window #app {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
   gap: 4px 12px;
 }
 

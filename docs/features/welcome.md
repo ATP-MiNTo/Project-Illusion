@@ -47,7 +47,9 @@ the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer 
    Background, "Illusion lives in the tray" with Left click (open settings), Right click (pause,
    switch mode and more) and Ctrl+Alt+I (open settings from anywhere); for Window, where the menu is.
    When the app can, a box "Start Illusion when I sign in" (off by default).
-3. Back and Next move between the steps; the dots and "Step n of 3" show where. Skip and Escape close
+3. When there is only one mode (the browser build: Background is not available), step 1 is left out
+   and the welcome has two steps (the look, then done): two dots, "Step n of 2", and Back hidden on
+   the first one. The desktop app keeps three. Back and Next move between the steps; the dots and "Step n of 3" show where. Skip and Escape close
    the dialog: the look being tried is put back, the marker is written, nothing else changes.
 4. Done: the chosen look is committed (saved), the marker `done:<version>` is written, the autostart
    route is called when the box is ticked, the dialog closes and, when the chosen mode differs from the

@@ -49,7 +49,9 @@ label.
    return to the tab reads at once only when a full interval has passed since the last reading
    finished, otherwise it waits the rest, and never while a reading is still running (a return to
    the tab during a slow read adds no second read behind it). A Battery Status API event asks for a
-   reading through the same chain.
+   reading through the same chain. The settings window has no quality controller: it runs a second
+   `SystemPoller` (stopped by `stop()`) only while its Performance page is shown and the window is
+   visible, to fill the CPU and Memory figures; it never sets the level.
 7. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
    is aborted and the helper stops capturing; the status line says "Paused at Low quality" and, from 0.10.0, every sound control is greyed out
    (display only, saved values untouched). It

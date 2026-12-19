@@ -27,7 +27,7 @@ both layers and are not written again.
   eight shared uniforms (strength, hue, rainbow and sound hue per layer).
   [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts): the `fxApply` GLSL helper.
   [loop.ts](../../apps/web/src/viewport/loop.ts) steps it.
-- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (the Colour section of the studio; Home has a second "Colour" slider, one hue for both layers through `layerPatch('both', ...)`) and the
+- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (the Colour section of the studio; Home has a second "Colour" slider, one hue for both layers, and a "Strength" slider, one strength for both layers, both through `layerPatch('both', ...)`) and the
   Breathe and Rainbow tiles (Effects section) and a Colour speed per layer (Motion section). While a layer's Rainbow is on
   (0.10.0) the Colour for control, the swatches and the Hue slider follow the rules in
   [app-shell.md](app-shell.md): the selector moves a layer with Rainbow on to the other single layer (Both is never chosen for

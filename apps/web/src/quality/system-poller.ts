@@ -39,20 +39,34 @@ export class SystemPoller {
 
   constructor(private readonly onSample: (sample: SystemSample) => void) {}
 
+  private watching = false;
+
   start(intervalSeconds: number): void {
     this.running = true;
     this.intervalMs = intervalSeconds * 1000;
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        // Read at once only when a full interval has passed since the last reading, and never
-        // while one is still running (`schedule` checks).
-        this.schedule();
-      } else {
-        window.clearTimeout(this.timer);
-      }
-    });
-    this.watchBattery();
-    this.requestReading();
+    // The listeners are added once, however often it is started and stopped.
+    if (!this.watching) {
+      this.watching = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          // Read at once only when a full interval has passed since the last reading, and never
+          // while one is still running (`schedule` checks).
+          this.schedule();
+        } else {
+          window.clearTimeout(this.timer);
+        }
+      });
+      this.watchBattery();
+    }
+    // The first start reads at once; a start after a stop waits out the rest of the interval.
+    this.schedule();
+  }
+
+  /** Stops reading: the timer is cleared and a reading that is running is not followed. */
+  stop(): void {
+    this.running = false;
+    this.again = false;
+    window.clearTimeout(this.timer);
   }
 
   /** The saved interval changed: the next reading waits the new time. */

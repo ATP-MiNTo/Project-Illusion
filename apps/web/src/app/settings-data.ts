@@ -222,15 +222,17 @@ export function createDeleteDataGroup(): {
         : "Your settings were removed, but Illusion couldn't finish. Quit it from the tray.";
     })();
   });
-  const root = section(
-    'Your data',
-    'delete-data-heading',
+  // The heading at the left and the button at the right of one row; the status line is below.
+  const root = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'delete-data-heading' } },
     el(
       'div',
-      { class: 'delete-data-row' },
-      el('p', {
-        class: 'note',
-        text: 'Removes your settings and saved data from this computer.',
+      { class: 'section-head' },
+      el('h3', {
+        class: 'section-title',
+        text: 'Your data',
+        attrs: { id: 'delete-data-heading' },
       }),
       deleteButton,
     ),

@@ -1,4 +1,5 @@
 import { loadSettings, watchSettings } from '../persistence/storage.ts';
+import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore } from '../store/state.ts';
 import { UpdateController } from '../update/update-controller.ts';
 import { getAppSetup, setAppMode } from './app-client.ts';
@@ -181,6 +182,7 @@ export function startSettings(root: HTMLElement): void {
     else thumbs.stopPreview();
     if (id === 'presets') presets.show();
     else presets.hide();
+    syncFigures();
     // The presets may have changed since the screens were last drawn.
     if (id === 'background' || id === 'screensaver') void refreshApp();
     content.scrollTop = 0;
@@ -236,6 +238,27 @@ export function startSettings(root: HTMLElement): void {
     ...s.dialogs,
   );
 
+  // The CPU and Memory figures on the Performance page need their own reading: this window has
+  // no quality controller. One poller runs only while that page is shown and the window is
+  // visible, and writes only the two figures (never the quality decision).
+  const figuresPoller = new SystemPoller((sample) => {
+    store.set({ cpu: sample.cpu, memory: sample.memory });
+  });
+  let figuresOn = false;
+  function syncFigures(): void {
+    const want = current === 'performance' && document.visibilityState === 'visible';
+    if (want === figuresOn) return;
+    figuresOn = want;
+    if (want) figuresPoller.start(store.get().interval);
+    else figuresPoller.stop();
+  }
+  store.subscribe(
+    (st) => st.interval,
+    (seconds) => {
+      figuresPoller.setInterval(seconds);
+    },
+  );
+
   const readOnce = async (): Promise<void> => {
     const [system, audio, notify] = await Promise.all([probeSystem(), probeAudio(), probeNotify()]);
     store.set({
@@ -270,6 +293,7 @@ export function startSettings(root: HTMLElement): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') onShown();
     else thumbs.release();
+    syncFigures();
   });
   window.addEventListener('focus', () => {
     void refreshApp();
