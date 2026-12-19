@@ -7,6 +7,7 @@ import type {
   UpdateStateName,
   UpdateWhatsNew,
 } from '../update/update-client.ts';
+import type { AppMode } from '../app/app-client.ts';
 import { Store } from './store.ts';
 
 /** The two panel pages. Runtime only; the panel always starts on the first. */
@@ -86,6 +87,17 @@ export interface AppState extends Settings {
   updateWhatsNew: UpdateWhatsNew | null;
   /** Whether the update dialog is open (the pill, a check or a finished download open it). */
   updateDialogOpen: boolean;
+  /** Desktop app only: whether background mode can run here (GET /api/app). */
+  appAvailable: boolean;
+  appMode: AppMode;
+  /** What the app reports while the wallpaper shows; all false elsewhere. */
+  appFullscreenApp: boolean;
+  appLocked: boolean;
+  appCovered: boolean;
+  /** The tray's pause toggle. Runtime only. */
+  appPaused: boolean;
+  /** True while the wallpaper's frame loop is stopped (locked, paused, a full-screen app, battery). */
+  wallPaused: boolean;
 }
 
 export type AppStore = Store<AppState>;
@@ -139,57 +151,14 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     updateCountdown: null,
     updateWhatsNew: null,
     updateDialogOpen: false,
+    appAvailable: false,
+    appMode: 'window',
+    appFullscreenApp: false,
+    appLocked: false,
+    appCovered: false,
+    appPaused: false,
+    wallPaused: false,
   });
-}
-
-export function pickSettings(s: Readonly<AppState>): Settings {
-  return {
-    object: s.object,
-    background: s.background,
-    objectPreset: s.objectPreset,
-    objectHue: s.objectHue,
-    objectStrength: s.objectStrength,
-    backgroundPreset: s.backgroundPreset,
-    backgroundHue: s.backgroundHue,
-    backgroundStrength: s.backgroundStrength,
-    objectSpeed: s.objectSpeed,
-    backgroundSpeed: s.backgroundSpeed,
-    spin: s.spin,
-    cubeSpin: s.cubeSpin,
-    floating: s.floating,
-    whiteDwarf: s.whiteDwarf,
-    gravity: s.gravity,
-    breatheObject: s.breatheObject,
-    breatheBackground: s.breatheBackground,
-    rainbowObject: s.rainbowObject,
-    rainbowBackground: s.rainbowBackground,
-    objectColourSpeed: s.objectColourSpeed,
-    backgroundColourSpeed: s.backgroundColourSpeed,
-    backgroundDirection: s.backgroundDirection,
-    cursorReactions: s.cursorReactions,
-    keyboardReactions: s.keyboardReactions,
-    soundLevel: s.soundLevel,
-    soundFrequency: s.soundFrequency,
-    soundSensitivity: s.soundSensitivity,
-    soundSensitivityObject: s.soundSensitivityObject,
-    soundSensitivityBackground: s.soundSensitivityBackground,
-    soundPulseObject: s.soundPulseObject,
-    soundHueObject: s.soundHueObject,
-    soundPulseBackground: s.soundPulseBackground,
-    soundHueBackground: s.soundHueBackground,
-    notifications: s.notifications,
-    notificationReactions: s.notificationReactions,
-    hidden: s.hidden,
-    autoHide: s.autoHide,
-    showBubble: s.showBubble,
-    bubbleAutoHide: s.bubbleAutoHide,
-    bubblePosition: s.bubblePosition,
-    size: s.size,
-    quality: s.quality,
-    interval: s.interval,
-    updateCheck: s.updateCheck,
-    screenAwake: s.screenAwake,
-  };
 }
 
 /** Fastest speed kept while quality is Low. Saved speeds above it come back with the level. */

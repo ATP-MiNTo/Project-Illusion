@@ -26,19 +26,31 @@ import {
   effectiveObjectColourSpeed,
   effectiveObjectSpeed,
 } from '../store/state.ts';
-import type { Thumbnails } from '../viewport/thumbnails.ts';
+import type { AppMode } from './app-client.ts';
 import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import type { IconName } from './dom.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
+import type { ThumbSource } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
 import { createUpdateDialog, createWhatsNewDialog, percentOf } from './update-dialog.ts';
 import type { UpdateActions } from '../update/update-controller.ts';
 import type { SliderHandle } from './sliders.ts';
 
+/** What the app-mode controls call. Only the desktop app has them. */
+export interface AppControl {
+  setMode(mode: AppMode): void;
+  /** Opens the settings window; absent in the settings window itself. */
+  readonly openSettings: (() => void) | null;
+}
+
 export interface PanelContext {
   readonly store: AppStore;
-  readonly thumbs: Thumbnails;
+  readonly thumbs: ThumbSource;
+  /** Where the app-mode controls go; null in the browser build. */
+  readonly app: AppControl | null;
+  /** True in the settings window: the Menu group is titled General. */
+  readonly settingsWindow: boolean;
   readonly version: string;
   /** Sets state and saves it. For buttons, and for sliders at the end of a drag. */
   commit(patch: Partial<Settings>): void;
@@ -52,7 +64,28 @@ export interface PanelContext {
   readonly updates: UpdateActions;
 }
 
+/** The panel's parts, so the settings window can lay them out as pages. */
+export interface PanelSections {
+  /** Object and Background groups: the shapes and colour page. */
+  readonly look: readonly HTMLElement[];
+  /** Object motion, Background motion and Reactions. */
+  readonly motion: readonly HTMLElement[];
+  readonly music: HTMLElement;
+  /** The section and its separator; both stay hidden until notices are available. */
+  readonly notifications: readonly HTMLElement[];
+  readonly performance: HTMLElement;
+  /** App mode (when available), All settings (panel only), auto-hide and the daily check. */
+  readonly menu: HTMLElement;
+  /** The three background mode switches. */
+  readonly background: HTMLElement;
+  /** Screen awake, the update pill and the version. */
+  readonly footer: HTMLElement;
+  /** The update dialogs, which the page that shows the pill must hold too. */
+  readonly dialogs: readonly HTMLElement[];
+}
+
 export interface PanelHandle {
+  readonly sections: PanelSections;
   readonly menu: HTMLElement;
   readonly burger: HTMLButtonElement;
   readonly panel: HTMLElement;
@@ -245,6 +278,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'notifications'
     | 'notificationReactions'
     | 'updateCheck'
+    | 'bgPauseFullscreen'
+    | 'bgPauseBattery'
+    | 'bgSlowCovered'
     | 'cubeSpin'
     | 'floating'
     | 'whiteDwarf'
@@ -722,7 +758,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'soundSensitivityBackground',
     'Sound sensitivity background colour',
   );
-  const soundStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  const soundStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
 
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
   const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
@@ -754,7 +790,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ctx.commit({ bubblePosition: id });
     },
   });
-  const mediaStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  const mediaStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
   // Notifications: from HomeBase, shown as a toast at the top right.
   const notificationsRow = createSwitch(
     'notifications',
@@ -768,7 +804,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'Notification reactions',
     'notificationReactions',
   );
-  const notifyStatus = el('p', { class: 'note', attrs: { role: 'status' } });
+  const notifyStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
   const notifyCollapse = el(
     'div',
     { class: 'collapse' },
@@ -810,6 +846,42 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // daily check. The pill's manual check works whatever the switch says.
   const updateCheckRow = createSwitch('update-check', 'Check for updates daily', 'updateCheck');
   updateCheckRow.root.hidden = !state.updateSupported;
+  // App mode (the desktop app only): the window, or the wallpaper behind the desktop icons.
+  const appModeRow = createSegmented<AppMode>({
+    label: 'App mode',
+    items: [
+      { id: 'window', label: 'Window' },
+      { id: 'background', label: 'Background' },
+    ],
+    value: state.appMode,
+    onChange: (mode) => {
+      ctx.app?.setMode(mode);
+    },
+  });
+  appModeRow.root.hidden = !state.appAvailable;
+  const openSettings = ctx.app?.openSettings ?? null;
+  const allSettingsButton = el('button', {
+    class: 'wide-btn',
+    text: 'All settings',
+    attrs: { type: 'button' },
+  });
+  allSettingsButton.hidden = !state.appAvailable || openSettings === null;
+  allSettingsButton.addEventListener('click', () => {
+    openSettings?.();
+  });
+  // Background mode switches (shown in the settings window).
+  const bgPauseFullscreenRow = createSwitch(
+    'bg-pause-fullscreen',
+    'Pause while a full-screen app or game runs',
+    'bgPauseFullscreen',
+  );
+  const bgPauseBatteryRow = createSwitch('bg-pause-battery', 'Pause on battery', 'bgPauseBattery');
+  const bgSlowCoveredRow = createSwitch(
+    'bg-slow-covered',
+    'Slow down when windows cover the desktop',
+    'bgSlowCovered',
+  );
+  const bgNote = el('p', { class: 'note', text: 'Always paused while the screen is locked.' });
   const updatePillLabel = el('span', { class: 'update-pill-label' });
   const updatePill = el(
     'button',
@@ -872,17 +944,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ...children,
     );
 
+  const objectSection = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
+    objectHead,
+    objectCollapse,
+  );
+  const lookSeparator = el('hr', { class: 'separator' });
+  const backgroundGroup = group('Background', 'background-heading', backgroundPicker.root, colour);
   const shapesPage = el(
     'div',
     { class: 'page page-from-left', attrs: { id: 'page-shapes' } },
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
-      objectHead,
-      objectCollapse,
-    ),
-    el('hr', { class: 'separator' }),
-    group('Background', 'background-heading', backgroundPicker.root, colour),
+    objectSection,
+    lookSeparator,
+    backgroundGroup,
   );
   // The Object group and its separator are hidden while the object is hidden.
   const objectMotionGroup = group(
@@ -902,52 +977,83 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     objectColourMotion,
   );
   const objectMotionSeparator = el('hr', { class: 'separator' });
+  const backgroundMotionGroup = group(
+    'Background',
+    'background-motion-heading',
+    backgroundMotion,
+    direction,
+    breatheBackgroundRow.root,
+    rainbowBackgroundRow.root,
+    soundPulseBackgroundRow.root,
+    soundHueBackgroundRow.root,
+    soundSensitivityBackground.root,
+    backgroundColourMotion,
+  );
+  const motionSeparator = el('hr', { class: 'separator' });
+  const reactionsGroup = group(
+    'Reactions',
+    'reactions-heading',
+    cursorRow.root,
+    keyboardRow.root,
+    soundLevelRow.root,
+    soundFrequencyRow.root,
+    soundSensitivity.root,
+    soundStatus,
+  );
+  const reactionsSeparator = el('hr', { class: 'separator' });
+  const musicSection = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
+    el(
+      'div',
+      { class: 'section-head' },
+      el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
+      showBubbleRow.root,
+    ),
+    musicCollapse,
+  );
+  const musicSeparator = el('hr', { class: 'separator' });
+  const performanceGroup = group(
+    'Performance',
+    'performance-heading',
+    quality.root,
+    qualityNote,
+    interval.root,
+    figures,
+  );
+  const performanceSeparator = el('hr', { class: 'separator' });
+  const menuGroup = group(
+    ctx.settingsWindow ? 'General' : 'Menu',
+    'menu-heading',
+    appModeRow.root,
+    allSettingsButton,
+    autoHideRow.root,
+    updateCheckRow.root,
+  );
+  const backgroundModeGroup = group(
+    'Background mode',
+    'background-mode-heading',
+    bgPauseFullscreenRow.root,
+    bgPauseBatteryRow.root,
+    bgSlowCoveredRow.root,
+    bgNote,
+  );
   const motionPage = el(
     'div',
     { class: 'page page-from-right', attrs: { id: 'page-motion' } },
     objectMotionGroup,
     objectMotionSeparator,
-    group(
-      'Background',
-      'background-motion-heading',
-      backgroundMotion,
-      direction,
-      breatheBackgroundRow.root,
-      rainbowBackgroundRow.root,
-      soundPulseBackgroundRow.root,
-      soundHueBackgroundRow.root,
-      soundSensitivityBackground.root,
-      backgroundColourMotion,
-    ),
-    el('hr', { class: 'separator' }),
-    group(
-      'Reactions',
-      'reactions-heading',
-      cursorRow.root,
-      keyboardRow.root,
-      soundLevelRow.root,
-      soundFrequencyRow.root,
-      soundSensitivity.root,
-      soundStatus,
-    ),
-    el('hr', { class: 'separator' }),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
-        showBubbleRow.root,
-      ),
-      musicCollapse,
-    ),
-    el('hr', { class: 'separator' }),
+    backgroundMotionGroup,
+    motionSeparator,
+    reactionsGroup,
+    reactionsSeparator,
+    musicSection,
+    musicSeparator,
     notificationsSection,
     notificationsSeparator,
-    group('Performance', 'performance-heading', quality.root, qualityNote, interval.root, figures),
-    el('hr', { class: 'separator' }),
-    group('Menu', 'menu-heading', autoHideRow.root, updateCheckRow.root),
+    performanceGroup,
+    performanceSeparator,
+    menuGroup,
   );
   motionPage.hidden = true;
 
@@ -1421,6 +1527,19 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       updateCheckRow.root.hidden = !supported;
     },
   );
+  store.subscribe(
+    (s) => s.appAvailable,
+    (available) => {
+      appModeRow.root.hidden = !available;
+      allSettingsButton.hidden = !available || openSettings === null;
+    },
+  );
+  store.subscribe(
+    (s) => s.appMode,
+    (mode) => {
+      appModeRow.setValue(mode);
+    },
+  );
   type PillKind =
     | 'check'
     | 'checking'
@@ -1549,6 +1668,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
 
   return {
+    sections: {
+      look: [objectSection, lookSeparator, backgroundGroup],
+      motion: [
+        objectMotionGroup,
+        objectMotionSeparator,
+        backgroundMotionGroup,
+        motionSeparator,
+        reactionsGroup,
+      ],
+      music: musicSection,
+      notifications: [notificationsSection, notificationsSeparator],
+      performance: performanceGroup,
+      menu: menuGroup,
+      background: backgroundModeGroup,
+      footer,
+      dialogs: [updateDialog.root, whatsNewDialog.root],
+    },
     menu,
     burger,
     panel,

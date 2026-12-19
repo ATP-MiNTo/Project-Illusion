@@ -61,6 +61,8 @@ label.
 
 ## Rules and invariants
 
+Background mode (0.21.0, see [background-mode.md](background-mode.md)): the wallpaper page calls `governor.setCapHigh(true)`, so Auto never goes above High (the ladder's Max step is skipped); a manual Max or Ultra is left alone. It is runtime only and never saved. The frame loop has a second cap (`setSlowCap`, 10 fps) that the wallpaper sets while a window covers the desktop; the loop uses the lower of it and the level's cap. The wallpaper also stops the loop (and the sound capture) while paused. Neither changes any saved setting.
+
 See TECH_SPEC section 6. A frame sample is sent only for a frame the loop actually drew while
 something animated: a motion speed above 0 (reduced motion counts as speed 0), a colour or effect
 animation (breathe, rainbow, sound colour), the star look or a background slant still settling, or

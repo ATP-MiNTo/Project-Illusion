@@ -31,6 +31,8 @@ desktop app's path on Windows, macOS and Linux, which HomeBase 0.14.0 or later s
 pnpm 10 or later, and the `notifications` block described in [notifications.md](notifications.md). Never
 change the id: the address, and with it the saved settings, changes with it.
 
+The page runs as one of three views, chosen in [main.ts](../../apps/web/src/main.ts) from the address, once, with exact values: the window page (no query, as before), the wallpaper (`?mode=background`: the same scene with no burger, panel, music bubble, update dialog or fullscreen control, the cursor and keyboard ignored, driven by the app's stream) and the settings window (`?view=settings`, no scene). The panel (`createPanel`) returns its parts in `sections` so the settings window can lay them out as pages, and its Menu group has an "App mode" row and an "All settings" button when `GET /api/app` says background mode is available. See [background-mode.md](background-mode.md).
+
 ## Code map
 
 - [app.ts](../../apps/web/src/app/app.ts): wires store, renderer, loop, panel and services; Esc and

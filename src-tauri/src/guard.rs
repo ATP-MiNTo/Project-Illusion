@@ -19,6 +19,11 @@ pub const UPDATE_DEFER_PATH: &str = "/api/update/defer";
 pub const UPDATE_SEEN_PATH: &str = "/api/update/seen";
 pub const NOTIFY_API_PATH: &str = "/api/notify";
 pub const NOTIFY_STREAM_PATH: &str = "/api/notify/stream";
+pub const APP_PATH: &str = "/api/app";
+pub const APP_STREAM_PATH: &str = "/api/app/stream";
+pub const APP_MODE_WINDOW_PATH: &str = "/api/app/mode/window";
+pub const APP_MODE_BACKGROUND_PATH: &str = "/api/app/mode/background";
+pub const APP_SETTINGS_PATH: &str = "/api/app/settings";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
 /// The only commands the helper will ever send to a media player.
@@ -82,6 +87,16 @@ pub enum Route {
     UpdateSeen,
     Notify,
     NotifyStream,
+    /// `GET /api/app`: the mode and what the desktop code detects.
+    App,
+    /// `GET /api/app/stream`: state changes and tray commands.
+    AppStream,
+    /// `POST /api/app/mode/window`.
+    AppModeWindow,
+    /// `POST /api/app/mode/background`.
+    AppModeBackground,
+    /// `POST /api/app/settings`: show the settings window.
+    AppSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +140,10 @@ pub fn is_update_path(target: &str) -> bool {
     under(target, UPDATE_PATH)
 }
 
+pub fn is_app_path(target: &str) -> bool {
+    under(target, APP_PATH)
+}
+
 pub fn is_notify_api_path(target: &str) -> bool {
     under(target, NOTIFY_API_PATH)
 }
@@ -160,7 +179,7 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
-/// Zero-trust checks for the media, audio, wake, update and notice routes, in a fixed order: path, Host,
+/// Zero-trust checks for the media, audio, wake, update, notice and app routes, in a fixed order: path, Host,
 /// method, query, client header, Origin, Sec-Fetch-Site, body.
 pub fn check_request(req: &GuardInput<'_>) -> Verdict {
     let query_at = req.target.find('?');
@@ -200,6 +219,16 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::Notify
     } else if path == NOTIFY_STREAM_PATH {
         Route::NotifyStream
+    } else if path == APP_PATH {
+        Route::App
+    } else if path == APP_STREAM_PATH {
+        Route::AppStream
+    } else if path == APP_MODE_WINDOW_PATH {
+        Route::AppModeWindow
+    } else if path == APP_MODE_BACKGROUND_PATH {
+        Route::AppModeBackground
+    } else if path == APP_SETTINGS_PATH {
+        Route::AppSettings
     } else {
         return Err(deny(404));
     };
@@ -213,6 +242,9 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
             | Route::UpdateDownload
             | Route::UpdateDefer
             | Route::UpdateSeen
+            | Route::AppModeWindow
+            | Route::AppModeBackground
+            | Route::AppSettings
     );
 
     // 2. Host: this machine's loopback name with the served port. One Host header only.
@@ -381,6 +413,8 @@ mod tests {
             run("GET", "/api/notify/stream", &good()),
             Ok(Route::NotifyStream)
         );
+        assert_eq!(run("GET", "/api/app", &good()), Ok(Route::App));
+        assert_eq!(run("GET", "/api/app/stream", &good()), Ok(Route::AppStream));
     }
 
     #[test]
@@ -601,7 +635,10 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    const POSTS: [(&str, Route); 8] = [
+    const POSTS: [(&str, Route); 11] = [
+        ("/api/app/mode/window", Route::AppModeWindow),
+        ("/api/app/mode/background", Route::AppModeBackground),
+        ("/api/app/settings", Route::AppSettings),
         ("/api/wake/on", Route::WakeOn),
         ("/api/wake/off", Route::WakeOff),
         ("/api/update/check", Route::UpdateCheck),
@@ -817,7 +854,73 @@ mod tests {
         assert!(is_wake_path("/api/wake/off"));
         assert!(is_update_path("/api/update/seen"));
         assert!(!is_wake_path("/api/wakex"));
+        assert!(is_app_path("/api/app?x=1"));
+        assert!(is_app_path("/api/app/mode/window"));
+        assert!(!is_app_path("/api/apps"));
+        assert!(!is_app_path("/api/application"));
         assert!(is_notify_api_path("/api/notify/stream"));
         assert!(!is_notify_api_path("/homebase/notify"));
+    }
+
+    #[test]
+    fn the_app_reads_are_gets_and_check_everything_in_order() {
+        let get = Err(Deny {
+            status: 405,
+            allow: Some("GET"),
+        });
+        for path in ["/api/app", "/api/app/stream"] {
+            assert!(run("GET", path, &good()).is_ok(), "{path}");
+            assert_eq!(run("POST", path, &page_post()), get, "{path}");
+            assert_eq!(run("OPTIONS", path, &good()), get, "{path}");
+            assert_eq!(run("GET", &format!("{path}?x=1"), &good()), Err(deny(400)));
+            assert_eq!(
+                run(
+                    "GET",
+                    path,
+                    &[("host", "evil.test:5173"), ("x-illusion-client", "1")]
+                ),
+                Err(deny(403)),
+                "{path}: host"
+            );
+            assert_eq!(
+                run("GET", path, &[("host", "127.0.0.1:5173")]),
+                Err(deny(403)),
+                "{path}: client header"
+            );
+            let mut p = good();
+            p.push(("origin", "http://evil.test"));
+            assert_eq!(run("GET", path, &p), Err(deny(403)), "{path}: origin");
+            let mut p = good();
+            p.push(("sec-fetch-site", "cross-site"));
+            assert_eq!(run("GET", path, &p), Err(deny(403)), "{path}: site");
+            let mut p = good();
+            p.push(("content-length", "2"));
+            assert_eq!(run("GET", path, &p), Err(deny(400)), "{path}: body");
+            let mut p = good();
+            p.push(("sec-fetch-site", "none"));
+            assert!(run("GET", path, &p).is_ok(), "{path}: direct read");
+        }
+    }
+
+    #[test]
+    fn the_app_paths_are_exact() {
+        for path in [
+            "/api/app/",
+            "/api/app/Stream",
+            "/api/app/stream/",
+            "/api/app/stream/x",
+            "/api/app/mode",
+            "/api/app/mode/",
+            "/api/app/mode/Window",
+            "/api/app/mode/window/",
+            "/api/app/mode/other",
+            "/api/app/settings/",
+            "/api/app/settingsx",
+            "/api/app/other",
+            "/api/App",
+        ] {
+            assert_eq!(run("POST", path, &page_post()), Err(deny(404)), "{path}");
+            assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");
+        }
     }
 }

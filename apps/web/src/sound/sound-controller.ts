@@ -32,7 +32,8 @@ export function wantsSound(s: Readonly<AppState>): boolean {
 
 /**
  * Owns the one audio stream. It runs only while something needs it, the tab is visible, the
- * helper says audio is available and the quality level in use is not Low. Otherwise the fetch is
+ * helper says audio is available, the quality level in use is not Low and the wallpaper is not
+ * paused. Otherwise the fetch is
  * aborted, which stops the capture in the helper. A failed stream is retried after 2, 4, 8 s and
  * so on up to 30 s.
  */
@@ -75,7 +76,8 @@ export class SoundController {
 
   start(): void {
     this.store.subscribe(
-      (s) => `${String(wantsSound(s))}|${String(s.soundAvailable)}|${s.level}`,
+      (s) =>
+        `${String(wantsSound(s))}|${String(s.soundAvailable)}|${s.level}|${String(s.wallPaused)}`,
       () => {
         this.sync();
       },
@@ -105,6 +107,7 @@ export class SoundController {
       wantsSound(s) &&
       s.soundAvailable &&
       s.level !== 'low' &&
+      !s.wallPaused &&
       document.visibilityState === 'visible'
     );
   }

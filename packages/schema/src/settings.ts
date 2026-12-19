@@ -92,6 +92,12 @@ export interface Settings {
   updateCheck: boolean;
   /** Keep the screen awake while the page shows. */
   screenAwake: boolean;
+  /** Background mode: pause while a full-screen app or game runs. */
+  bgPauseFullscreen: boolean;
+  /** Background mode: pause while the device runs on battery. */
+  bgPauseBattery: boolean;
+  /** Background mode: slow down while a window covers the desktop. */
+  bgSlowCovered: boolean;
 }
 
 export const SIZE_MIN = 0.5;
@@ -148,6 +154,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   interval: 15,
   updateCheck: true,
   screenAwake: true,
+  bgPauseFullscreen: true,
+  bgPauseBattery: true,
+  bgSlowCovered: true,
 };
 
 const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
@@ -198,6 +207,9 @@ const fieldSchemas = {
   interval: z.union([z.literal(5), z.literal(15), z.literal(25), z.literal(50), z.literal(100)]),
   updateCheck: z.boolean(),
   screenAwake: z.boolean(),
+  bgPauseFullscreen: z.boolean(),
+  bgPauseBattery: z.boolean(),
+  bgSlowCovered: z.boolean(),
 } as const;
 
 function field<K extends keyof Settings>(
@@ -300,5 +312,8 @@ export function parseSettings(raw: unknown): Settings {
     interval: field(source, 'interval', d.interval),
     updateCheck: field(source, 'updateCheck', d.updateCheck),
     screenAwake: field(source, 'screenAwake', d.screenAwake),
+    bgPauseFullscreen: field(source, 'bgPauseFullscreen', d.bgPauseFullscreen),
+    bgPauseBattery: field(source, 'bgPauseBattery', d.bgPauseBattery),
+    bgSlowCovered: field(source, 'bgSlowCovered', d.bgSlowCovered),
   };
 }

@@ -27,7 +27,9 @@ answer the state JSON of [updates.md](updates.md) here and `{"supported":false}`
 `POST /api/wake/on` and `/off` pass the page's "Screen awake" setting to the assertion (below).
 The app keeps four small files in its data folder, `<app data>/update/`: `pending.bin` and
 `pending.json` (an update saved for the next start, with its release signature), `whatsnew.json`
-and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)).
+and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)). A fifth, `<app data>/app.json` (`{"mode":"window"|"background"}`, at most 4 KiB, written by temp file and rename), keeps the app mode (see [background-mode.md](background-mode.md)).
+
+From 0.21.0 the app has a tray icon (menu bar icon on macOS), a settings window and two modes; the `/api/app` routes (`GET /api/app`, `GET /api/app/stream`, `POST /api/app/mode/window`, `/background` and `POST /api/app/settings`) are answered here and by a stub in the Node helper.
 
 `Project Illusion --install-update` is install mode: no window, server or port; it installs the
 saved update and exits (0, 1, 75 or 76, see [updates.md](updates.md)). HomeBase runs it after it
@@ -59,6 +61,7 @@ stopped the app, on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`).
   product name, so a later product name change cannot stop the MSI upgrading older installs. The
   identifier `com.atpminto.illusion` and the upgrade code must never change: they tie installs,
   upgrades and app data together.
+- [desktop/](../../src-tauri/src/desktop/mod.rs) and [appmode.rs](../../src-tauri/src/appmode.rs): the windows of both modes, the settings window, the tray, the Ctrl+Alt+I shortcut (`tauri-plugin-global-shortcut`, Rust only, no capability), the wallpaper attach and the polling (see [background-mode.md](background-mode.md)). The `tray-icon` Tauri feature and the `Win32_System_StationsAndDesktops`, `Win32_UI_Shell` and `Win32_UI_WindowsAndMessaging` features of the `windows` crate are enabled for them.
 - [lib.rs](../../src-tauri/src/lib.rs): `--port`, the single instance plugin, binding the port
   (a native error dialog and exit when busy), the runtime, the saved update applied before the
   window (`apply_pending`), the updater plugin (only with a complete config), the window with the
@@ -107,9 +110,10 @@ stopped the app, on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`).
 
 ## Key flows
 
-HomeBase: it runs the app with `--port N` and `HOMEBASE=1`. Closing the main window quits the whole
-app (`CloseRequested` calls `exit(0)`; Windows `WM_CLOSE` and the macOS close button too); there is
-no tray and nothing hides. On macOS and Linux one task on the server's runtime waits for SIGTERM or
+HomeBase: it runs the app with `--port N` and `HOMEBASE=1`. In window mode closing the main window quits the whole
+app (`CloseRequested` calls `exit(0)`; Windows `WM_CLOSE` and the macOS close button too). The tray's
+Quit does too; the settings window only hides, and an exit request without a code (the last window
+gone) is prevented only during a mode switch; otherwise it quits normally (Cmd+Q, Dock Quit). On macOS and Linux one task on the server's runtime waits for SIGTERM or
 SIGINT and calls `exit(0)`, so `RunEvent::Exit` disposes the server. Under HomeBase the app never
 installs an update by itself (see [updates.md](updates.md)); on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`)
 it asks HomeBase through the loopback hub (never again once HomeBase has accepted) to stop it and
@@ -120,7 +124,7 @@ run `--install-update`.
    `HOMEBASE_HUB_TOKEN` once, then removes the token from the process environment so no child
    inherits it. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
    copy may still be exiting after an update); if that fails, show a dialog and exit.
-   Start the server, then open the window on the server's URL. Only same-origin navigation is allowed.
+   Start the server, then open the window for the saved mode on the server's URL (`/` or `/?mode=background`). Only same-origin navigation is allowed (the query is allowed).
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
    bundle is served from memory with `Content-Type`, `X-Content-Type-Options: nosniff` and
    `Cache-Control` `no-store` for `index.html`, immutable for the hashed files under `assets/` and
@@ -206,7 +210,8 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
 - Streams: the audio stream is one at a time, a new one ends the old one, a frame that the socket
   cannot take is dropped, never queued, and frames come at least 12 ms apart. The notice stream is
   one at a time with at most 20 lines waiting (the oldest is dropped) and a `{}` heartbeat every 25 s
-  only while it is open.
+  only while it is open. The app stream (`GET /api/app/stream`) follows the same rules.
+- One thread polls the desktop state, only in background mode, and no window title is read or logged.
 - The capture runs only while a stream is open. Time and the clock are passed in; no sleeps in the
   hot loops; the sample loop allocates nothing.
 - The unsigned installer triggers Windows SmartScreen ("More info", then "Run anyway").

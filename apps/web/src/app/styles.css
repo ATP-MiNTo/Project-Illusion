@@ -1659,3 +1659,126 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
     transition: none;
   }
 }
+
+/* The wallpaper (background mode): the scene only, and no cursor to see. */
+html.wallpaper,
+html.wallpaper body,
+html.wallpaper canvas.stage {
+  cursor: none;
+}
+
+/*
+ * The settings window (`/?view=settings`): a sidebar and one page at a time. The controls are the
+ * panel's own, so they keep the panel's look; this only lays them out.
+ */
+html.settings-window,
+html.settings-window body,
+html.settings-window #app {
+  overflow: auto;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  background: #101010;
+}
+
+.settings-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 12px;
+  border-right: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  overflow-y: auto;
+}
+
+.settings-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.settings-brand-sub {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav-item {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-nav-item[aria-current='page'] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.settings-content {
+  min-width: 0;
+  padding: 18px 28px 32px;
+  overflow-y: auto;
+}
+
+.settings-title {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.settings-page {
+  max-width: 560px;
+}
+
+.about-name {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+/* Runtime status lines of services the settings window does not run. */
+.settings-window .live-status {
+  display: none;
+}
+
+/* The renderer behind the picker tiles: kept off screen, never shown. */
+.thumb-host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.thumb-host canvas.stage {
+  position: static;
+  width: 1px;
+  height: 1px;
+}

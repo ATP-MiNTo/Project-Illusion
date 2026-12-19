@@ -270,6 +270,8 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
     `AddrInUse`, every 100 ms for at most 3 s, then takes the normal "port in use" failure path. Other
     errors are not retried.
 
+The tray's "Check for updates" (0.21.0, see [background-mode.md](background-mode.md)) starts the same single-flight check from Rust (`UpdateService::check`, which shares a fetch already running and answers from the cache under 60 s) and opens the settings window, whose About page has the update pill. It is not a new kind of call, and like the pill it runs whatever `updateCheck` says.
+
 ## Outside calls
 
 The one exception to "no external calls", and only in the desktop app's Rust backend: the update

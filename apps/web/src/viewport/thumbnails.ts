@@ -107,17 +107,27 @@ export class Thumbnails {
     private readonly viewport: Viewport,
     private readonly stage: Stage,
     private readonly theme: RenderTheme,
+    /** Where a tile's canvas comes from; the settings window keeps them across a dispose. */
+    private readonly makeCanvas: (kind: ThumbKind, id: string) => HTMLCanvasElement = () =>
+      document.createElement('canvas'),
   ) {
     this.camera.position.z = 5;
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.warmActive && this.warmHandle === 0) {
-        this.scheduleWarm();
-      }
-    });
+    document.addEventListener('visibilitychange', this.onVisibility);
   }
+
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState === 'visible' && this.warmActive && this.warmHandle === 0) {
+      this.scheduleWarm();
+    }
+  };
 
   get previewing(): boolean {
     return this.preview !== null;
+  }
+
+  /** Whether a tile waits to be drawn. */
+  get pending(): boolean {
+    return this.head < this.queue.length;
   }
 
   /**
@@ -166,7 +176,7 @@ export class Thumbnails {
     const key = `${kind}:${id}`;
     let entry = this.entries.get(key);
     if (!entry) {
-      const canvas = document.createElement('canvas');
+      const canvas = this.makeCanvas(kind, id);
       canvas.width = THUMB_WIDTH;
       canvas.height = THUMB_HEIGHT;
       entry = {
@@ -405,6 +415,7 @@ export class Thumbnails {
   }
 
   dispose(): void {
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.warmEpoch += 1;
     this.warmBusy = false;
     this.warmActive = false;

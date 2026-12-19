@@ -3,11 +3,13 @@
 //! ever sent, no request data reaches a command line, and nothing about the media, the audio or
 //! the notices is logged.
 
+use crate::appmode::{AppService, Mode, Switch};
 use crate::assets;
 use crate::audio::{AudioFrame, AudioService, AudioSink, AudioSource};
 use crate::guard::{
-    check_request, deny_text, host_ok, is_audio_path, is_media_path, is_notify_api_path,
-    is_update_path, is_wake_path, path_of, ActionLimiter, GuardInput, Route, SYSTEM_PATH,
+    check_request, deny_text, host_ok, is_app_path, is_audio_path, is_media_path,
+    is_notify_api_path, is_update_path, is_wake_path, path_of, ActionLimiter, GuardInput, Route,
+    SYSTEM_PATH,
 };
 use crate::http::{self, full, json, json_error, no_content, stream, Body, Overflow, StreamWriter};
 use crate::media::MediaBackend;
@@ -49,6 +51,7 @@ pub struct Ctx {
     update: Arc<UpdateService>,
     notify: Arc<NotifyStreams>,
     webhook: Webhook,
+    app: Arc<AppService>,
 }
 
 /// Where the platform pieces come from. Tests pass fakes.
@@ -66,6 +69,8 @@ pub struct Backends {
     pub update: Arc<dyn UpdateBackend>,
     /// The way to ask HomeBase to install an update; set only on a managed HomeBase run.
     pub update_hub: Option<Arc<dyn HubClient>>,
+    /// The app mode, what the wallpaper detects and the tray's commands.
+    pub app: Arc<AppService>,
 }
 
 impl Backends {
@@ -76,6 +81,7 @@ impl Backends {
         update: Arc<dyn UpdateBackend>,
         update_hub: Option<Arc<dyn HubClient>>,
         update_dir: Option<std::path::PathBuf>,
+        app: Arc<AppService>,
     ) -> Self {
         Self {
             system: crate::system::platform_source(),
@@ -86,6 +92,7 @@ impl Backends {
             update_dir,
             update,
             update_hub,
+            app,
         }
     }
 }
@@ -120,6 +127,7 @@ impl Ctx {
             ),
             webhook: Webhook::new(token, hub, Arc::clone(&clock)),
             notify,
+            app: backends.app,
             clock,
         })
     }
@@ -134,6 +142,7 @@ impl Ctx {
         self.media.dispose();
         self.audio.dispose();
         self.notify.dispose();
+        self.app.dispose();
     }
 }
 
@@ -280,6 +289,24 @@ fn notify_route(ctx: &Ctx, route: Route) -> Response<Body> {
     }
 }
 
+/// `GET /api/app` and its stream, the two mode switches (`202`, `429` when one happened under
+/// 2 s ago, `409` when background mode is not available) and the settings opener (`202`).
+fn app_route(ctx: &Ctx, route: Route) -> Response<Body> {
+    let mode = match route {
+        Route::App => return json(200, ctx.app.body(), None),
+        Route::AppStream => return ctx.app.open(),
+        Route::AppSettings => return started(ctx.app.open_settings()),
+        Route::AppModeWindow => Mode::Window,
+        Route::AppModeBackground => Mode::Background,
+        _ => return json_error(404, "not found", None),
+    };
+    match ctx.app.switch(mode) {
+        Switch::Started | Switch::Same => started(true),
+        Switch::TooSoon => json(429, "{\"ok\":false}", None),
+        Switch::Unavailable => started(false),
+    }
+}
+
 fn static_route(
     ctx: &Ctx,
     method: &str,
@@ -328,7 +355,8 @@ where
         || is_audio_path(&target)
         || is_wake_path(&target)
         || is_update_path(&target)
-        || is_notify_api_path(&target);
+        || is_notify_api_path(&target)
+        || is_app_path(&target);
     if guarded {
         let input = GuardInput {
             method: &method,
@@ -348,6 +376,8 @@ where
             wake_route(&ctx, route)
         } else if is_update_path(&target) {
             update_route(&ctx, route).await
+        } else if is_app_path(&target) {
+            app_route(&ctx, route)
         } else {
             notify_route(&ctx, route)
         });
@@ -505,6 +535,7 @@ mod tests {
             update_dir: None,
             update: Arc::new(crate::update::Unsupported),
             update_hub: None,
+            app: AppService::new(Arc::clone(&clock), false, Mode::Window),
         };
         (Ctx::new(PORT, token, false, backends, clock), media)
     }
@@ -572,6 +603,7 @@ mod tests {
             update_dir,
             update: fake.clone(),
             update_hub: None,
+            app: AppService::new(Arc::clone(&clock), false, Mode::Window),
         };
         (Ctx::new(PORT, Some(TOKEN), homebase, backends, clock), fake)
     }
@@ -775,6 +807,7 @@ mod tests {
             update_dir: None,
             update: Arc::new(Slow(Arc::clone(&gate))),
             update_hub: None,
+            app: AppService::new(Arc::clone(&clock), false, Mode::Window),
         };
         let c = Ctx::new(PORT, Some(TOKEN), false, backends, clock);
         send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
@@ -1420,6 +1453,99 @@ mod tests {
         String::from_utf8_lossy(&out).into_owned()
     }
 
+    struct FakeApp(AtomicUsize);
+    impl crate::appmode::AppActions for FakeApp {
+        fn switch_mode(&self, _: Mode) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            true
+        }
+        fn open_settings(&self) {
+            self.0.fetch_add(10, Ordering::SeqCst);
+        }
+    }
+
+    fn ctx_with_app(available: bool) -> (Arc<Ctx>, Arc<FakeApp>, Arc<AppService>) {
+        let (wake, wake_control) = wake_backend();
+        let clock: Clock = Arc::new(|| NOW);
+        let app = AppService::new(Arc::clone(&clock), available, Mode::Window);
+        let fake = Arc::new(FakeApp(AtomicUsize::new(0)));
+        app.set_actions(fake.clone());
+        let backends = Backends {
+            system: Arc::new(FakeSystem),
+            media: Arc::new(FakeMedia {
+                commands: AtomicUsize::new(0),
+                ok: true,
+            }),
+            audio: Arc::new(NoAudio),
+            wake,
+            wake_control,
+            update_dir: None,
+            update: Arc::new(crate::update::Unsupported),
+            update_hub: None,
+            app: Arc::clone(&app),
+        };
+        (Ctx::new(PORT, None, false, backends, clock), fake, app)
+    }
+
+    #[tokio::test]
+    async fn the_app_routes_answer_state_modes_and_settings() {
+        let (c, fake, app) = ctx_with_app(true);
+        let r = send(&c, page("GET", "/api/app", &[])).await;
+        assert_eq!(r.status(), 200);
+        assert_no_cors(&r);
+        assert!(text(r)
+            .await
+            .contains("\"available\":true,\"mode\":\"window\""));
+        // The guard comes first: no Origin on a POST, a query, a wrong method.
+        for (m, uri, extra, status) in [
+            ("POST", "/api/app/mode/background", &[][..], 403),
+            ("POST", "/api/app/settings?x=1", &ORIGIN[..], 400),
+            ("GET", "/api/app/mode/background", &[][..], 405),
+            ("POST", "/api/app", &ORIGIN[..], 405),
+        ] {
+            let r = send(&c, page(m, uri, extra)).await;
+            assert_eq!(r.status(), status, "{m} {uri}");
+        }
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+        let r = send(&c, page("POST", "/api/app/mode/background", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 1);
+        // Another switch inside 2 s (the clock is fixed here) is refused.
+        app.set_mode(Mode::Background);
+        let r = send(&c, page("POST", "/api/app/mode/window", &ORIGIN)).await;
+        assert_eq!(r.status(), 429);
+        // Same mode again is a no-op answer.
+        let r = send(&c, page("POST", "/api/app/mode/background", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 1);
+        let r = send(&c, page("POST", "/api/app/settings", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 11);
+    }
+
+    #[tokio::test]
+    async fn the_app_mode_is_refused_when_unavailable_and_the_stream_works() {
+        let (c, fake, app) = ctx_with_app(false);
+        let r = send(&c, page("POST", "/api/app/mode/background", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+        let mut stream = send(&c, page("GET", "/api/app/stream", &[])).await;
+        assert_eq!(stream.status(), 200);
+        let f = stream.body_mut().frame().await.unwrap().unwrap();
+        let first = String::from_utf8(f.into_data().unwrap().to_vec()).unwrap();
+        assert!(
+            first.starts_with("{\"type\":\"state\",\"available\":false"),
+            "{first}"
+        );
+        app.command(crate::appmode::Command::NextObject);
+        let f = stream.body_mut().frame().await.unwrap().unwrap();
+        let second = String::from_utf8(f.into_data().unwrap().to_vec()).unwrap();
+        assert!(second.contains("next-object"), "{second}");
+        // Closing the server ends it.
+        c.dispose();
+        assert!(stream.body_mut().frame().await.is_none());
+    }
+
     #[tokio::test]
     async fn serves_over_a_real_loopback_socket() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1438,6 +1564,7 @@ mod tests {
             update_dir: None,
             update: Arc::new(crate::update::Unsupported),
             update_hub: None,
+            app: AppService::new(Arc::clone(&clock), false, Mode::Window),
         };
         let c = Ctx::new(port, None, false, backends, clock);
         let (stop, stopped) = watch::channel(false);

@@ -46,6 +46,10 @@ export class FrameLoop {
   private lastRaf = 0;
   private lastRender = 0;
   private accumulated = 0;
+  /** The quality level's cap, as milliseconds per frame (0 for none). */
+  private baseInterval = 1000 / 60;
+  /** A lower cap held by the wallpaper while a window covers the desktop (0 for none). */
+  private slowInterval = 0;
   private interval = 1000 / 60;
   private dirty = true;
   private running = false;
@@ -81,7 +85,20 @@ export class FrameLoop {
 
   /** 0 for no cap. */
   setFrameCap(fps: number): void {
-    this.interval = fps > 0 ? 1000 / fps : 0;
+    this.baseInterval = fps > 0 ? 1000 / fps : 0;
+    this.applyCaps();
+  }
+
+  /** A second, lower cap on top of the quality level's one (0 lifts it). */
+  setSlowCap(fps: number): void {
+    const next = fps > 0 ? 1000 / fps : 0;
+    if (next === this.slowInterval) return;
+    this.slowInterval = next;
+    this.applyCaps();
+  }
+
+  private applyCaps(): void {
+    this.interval = Math.max(this.baseInterval, this.slowInterval);
     this.accumulated = 0;
   }
 
