@@ -1,0 +1,26 @@
+import { expect, seedSettings, test } from './fixtures.ts';
+
+const OBJECTS = ['triangle', 'cube', 'mobius', 'square', 'pentagon', 'rhombus'] as const;
+
+test('White dwarf and Gravity switch on and off for every object', async ({ page }) => {
+  await seedSettings(page);
+  await page.goto('/');
+  await page.locator('button.burger').click();
+  const toggle = page.locator('button.page-toggle');
+
+  for (const id of OBJECTS) {
+    await expect(page.locator('#page-shapes')).toBeVisible();
+    await page.locator(`button.tile[data-id="${id}"]`).click();
+    await toggle.click();
+    for (const name of ['white-dwarf', 'gravity']) {
+      const row = page.locator(`label:has(#${name})`);
+      const input = page.locator(`#${name}`);
+      await expect(input).not.toBeChecked();
+      await row.click();
+      await expect(input).toBeChecked();
+      await row.click();
+      await expect(input).not.toBeChecked();
+    }
+    await toggle.click();
+  }
+});

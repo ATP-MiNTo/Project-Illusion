@@ -6,6 +6,23 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.26.1] - 2026-12-19
+
+### Added
+
+- A first set of Playwright acceptance checks in `e2e/` (`pnpm e2e`): start-up and the menu, the
+  pickers and the Spin switch, White dwarf and Gravity on every object, the welcome, the settings
+  window, the helper guard's answers, and a fake helper for the music bubble and the greyed Max on
+  battery.
+- A CI `e2e` job that installs Chromium, runs the checks and keeps the report only on failure.
+- `PLAYWRIGHT_CHROMIUM_EXECUTABLE`, an optional variable that points the checks at an installed
+  Chromium.
+
+### Changed
+
+- The testing, tech spec, architecture and CLAUDE.md notes say the Playwright checks exist; the
+  Vitest version in the tech spec now matches `package.json` (5.1.2).
+
 ## [0.26.0] - 2026-12-19
 
 ### Added

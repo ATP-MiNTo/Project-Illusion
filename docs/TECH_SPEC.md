@@ -19,7 +19,7 @@ unsupported there). The same server is also built in Rust inside a Tauri 2 deskt
 | TypeScript | 5.9.3 |
 | Vite | 8.3.8 |
 | Three.js | 0.186.1 |
-| Vitest | 5.1.1 |
+| Vitest | 5.1.2 |
 | Playwright | 1.64.1 |
 | ESLint | 10.15.0 |
 | Prettier | 3.10.1 |
@@ -643,9 +643,12 @@ and may press the background's key reaction (see [notifications.md](features/not
   needed and aborts at Low, beats start the reaction, the per-layer Sound pulse and Sound hue
   colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
-- Deferred by the owner: no TypeScript tests are in the repo yet (`package.json` has no `test`,
-  `test:coverage`, `test:scripts` or `e2e` script). The Rust desktop app has unit tests (`cargo test`
-  in `src-tauri`). This section is the plan.
+- Present since 0.26.1: a first set of Playwright checks in `e2e/` (`pnpm e2e`): start-up, the menu
+  and page toggle, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
+  settings window, the helper guard answers and a fake helper for the music bubble and Max on battery.
+  The rest of the Playwright list above is still the plan. `test:scripts` does not exist yet and the
+  e2e build with test hooks is not made. The Rust desktop app has unit tests (`cargo test` in
+  `src-tauri`).
 - Manual: White dwarf, Gravity and the Rainbow by eye (no flashing), illusion alignment, Fraser spiral and cafe wall by eye, wake lock and helper on both
   systems, the media bubble with Spotify and Music on macOS and with Spotify, the Windows media
   player and a browser tab on Windows (including the macOS Automation prompt), sound on both
@@ -674,8 +677,8 @@ placeholder or the secret is missing), then a `release` job writes `latest.json`
 `scripts/release-manifest.mjs` and creates the GitHub release with the installers, the updater
 archives, the signatures and `latest.json`. A manual run stays unsigned and makes no release.
 
-Today CI has `checks`, `docs`, `rust` and `desktop.yml`. The `e2e` and `helper` jobs, and the
-`test:coverage` and script test steps, wait for the tests.
+Today CI has `checks`, `docs`, `e2e` (installs Chromium, runs `pnpm e2e`, uploads the report only on
+failure), `rust` and `desktop.yml`. The `helper` job and the script test steps wait for the tests.
 
 ## 13. Versioning and changelog
 

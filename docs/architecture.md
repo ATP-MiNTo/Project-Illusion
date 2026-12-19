@@ -212,9 +212,8 @@ sequenceDiagram
 
 Rust unit tests in `src-tauri` run in CI (`cargo test`), and so do the Vitest unit tests of the
 pure packages (`pnpm test:coverage`, with a 90% line gate on `packages/*`). Planned: unit tests for
-parsers in the app, component-level tests for the menu, and Playwright for acceptance checks (not
-written yet, deferred by the owner, see
-[features/testing.md](features/testing.md)).
+parsers in the app and component-level tests for the menu. A first set of Playwright acceptance
+checks runs in the CI `e2e` job (see [features/testing.md](features/testing.md)).
 
 ## Feature index
 

@@ -22,14 +22,18 @@ None.
 - [vitest.config.ts](../../vitest.config.ts): finds `packages/*/src/**/*.test.ts`, v8 coverage over
   `packages/*/src/**` with the line gate. Unit tests sit next to the code
   (`packages/<name>/src/*.test.ts`).
-- Planned, not yet present: `e2e/`, `*.test.mjs` next to each script.
+- [playwright.config.ts](../../playwright.config.ts) and [e2e](../../e2e): the Playwright checks.
+  `fixtures.ts` fails a test on any console error or page error and seeds saved settings.
+- Planned, not yet present: `*.test.mjs` next to each script.
 
 ## Key flows
 
 `pnpm check` locally runs, in CI order: paths-check, typecheck, lint, test:coverage, format:check,
-build, bundle-check, docs-check, version-check. It does not run the Rust checks. CI jobs in `ci.yml`:
+build, bundle-check, docs-check, version-check. It does not run the Rust checks or `pnpm e2e` (that
+needs a browser). CI jobs in `ci.yml`:
 `checks` (paths-check, typecheck, lint, test:coverage, format:check, build, bundle-check), `docs` (docs-check,
-`version-check --base origin/<base>`) and `rust` (`cargo fmt --check`, `cargo clippy` with
+`version-check --base origin/<base>`), `e2e` (installs Chromium with `pnpm exec playwright install
+--with-deps chromium`, runs `pnpm e2e`, uploads `playwright-report` only on failure) and `rust` (`cargo fmt --check`, `cargo clippy` with
 `-D warnings` for the host and for `aarch64-apple-darwin`, then `cargo test` in `src-tauri`).
 `desktop.yml` runs on a manual start and on a `v*` tag: it builds the installers for Windows, macOS
 (Apple Silicon) and Linux and checks their contents. On a tag it also writes the updater manifest
@@ -44,7 +48,8 @@ None.
 No hard-coded browser paths. `docs-check` requires the eight template headings, a valid status
 line, working relative links (including heading anchors) and a matching index.
 `bundle-check` limits the gzipped entry script to 800 kB and fails on test hooks. Test hooks exist
-only in the e2e build, and there is no e2e build yet.
+only in the e2e build, and there is no e2e build yet: the Playwright checks run against the normal
+build and add no hook to the app.
 
 ## Tests
 
@@ -58,9 +63,26 @@ pass time in and use no clock, random numbers, files or network, so they run unc
 macOS and Windows. They are type-checked by `pnpm typecheck` and linted like the rest, and the web
 build never imports them. The strict settings import check ([import.test.ts](../../packages/schema/src/import.test.ts)) is among them. The CI `checks` job runs `pnpm test:coverage` on Linux.
 
-Planned: Playwright acceptance checks; each check script with its own `*.test.mjs`; system helper
+Present: Playwright acceptance checks in `e2e/` (`pnpm e2e`), DOM assertions only, no pixel checks.
+Run by `node scripts/start.mjs --port 5174 --no-browser` (the config starts it, or reuses a server
+already on that port when not in CI), in one Chromium project with software WebGL (ANGLE and
+SwiftShader), reduced motion and one retry in CI. Each spec seeds `localStorage` with an init
+script and fails on any console or page error. The specs: `app-shell` (canvas, burger, close, page
+toggle), `pickers` (object tile, saved across a reload, Spin only for the cube), `effects` (White
+dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settings), `settings-window`
+(nav, `aria-current`, desktop-only pages hidden), `helper-guard` (the guard's status codes, with
+the request fixture and no page) and `fake-helper` (`page.route` on `/api/media` for the music
+bubble, and on `/api/system` for the greyed Max on battery).
+
+Run them with `pnpm exec playwright install chromium` once, then `pnpm e2e`. To use a Chromium
+that is already installed, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its binary; the config reads it
+and no browser path is written in the repository. They run on Linux, macOS and Windows; CI runs
+them on Linux.
+
+Planned: the rest of the Playwright list in the spec (sliders, colour, sound, per-background
+checks and the e2e build with hooks); each check script with its own `*.test.mjs`; system helper
 tests on macOS and Windows runners. These are not written yet (deferred by the owner), so the
-`e2e`, `helper` jobs and the `test:scripts` and `e2e` commands do not exist.
+`helper` job and the `test:scripts` command do not exist.
 
 ## Known gaps and decisions
 
