@@ -5,14 +5,14 @@ import { checkRequest, isAppPath } from '../media/guard.ts';
 /**
  * `GET /api/app` and the routes under it. Only the desktop app has a background mode, a tray and
  * a settings window, so here the state is always `{"available":false,"mode":"window",...}` with
- * every flag false, and the stream, the two mode switches, the settings opener and the start-up and
- * delete-data routes answer 404. The
+ * every flag false, and the stream, the two mode switches, the settings opener and the start-up,
+ * screen and delete-data routes answer 404. The
  * routes exist so the page uses one contract in development and in the app, and the page shows no
  * app-mode control when `available` is false. They pass the same zero-trust checks as every
  * media request first, send no CORS headers, answer no preflight, read nothing and keep nothing.
  */
 const STATE =
-  '{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"autostart":false,"startIn":"last","startHidden":false,"desktop":false}';
+  '{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"autostart":false,"startIn":"last","startHidden":false,"screens":[],"span":false,"canSpan":false,"desktop":false}';
 
 export function createAppHandler() {
   return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {

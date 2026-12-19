@@ -1,21 +1,22 @@
 # Background mode
 
-Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_SPEC.md#3-repository-layout), [8](../TECH_SPEC.md#8-security). Related: [desktop-app.md](desktop-app.md), [app-shell.md](app-shell.md), [settings.md](settings.md), [input.md](input.md), [quality.md](quality.md), [system-helper.md](system-helper.md), [updates.md](updates.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_SPEC.md#3-repository-layout), [8](../TECH_SPEC.md#8-security). Related: [screens.md](screens.md), [desktop-app.md](desktop-app.md), [app-shell.md](app-shell.md), [settings.md](settings.md), [input.md](input.md), [quality.md](quality.md), [system-helper.md](system-helper.md), [updates.md](updates.md).
 
 ## Purpose
 
 The desktop app runs in one of two modes. Window (the default) is the app as it always was.
-Background draws the illusion as a live wallpaper behind the desktop icons, with a tray icon (the
+Background draws the illusion as a live wallpaper behind the desktop icons (on every screen since 0.25.0, see [screens.md](screens.md)), with a tray icon (the
 menu bar icon on macOS) that opens a separate settings window. The tray exists in both modes. The
 mode is saved and comes back at the next start. Linux has no background mode: it is always window
 mode there (the tray, the shortcut and the settings window still work).
 
 ## Data model
 
-- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`.
+- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`.
   Read once at start before any window exists; a missing, unreadable, non-object or over-4 KiB file
   means the defaults, and each field is read on its own (`mode` window, `startIn` `last`,
-  `startHidden` false), so a file from 0.22 with only `mode` keeps working. Written, as a whole file
+  `startHidden` false, `screens` empty, `span` false), so a file from 0.22 with only `mode` keeps
+  working. `screens` and `span` are described in [screens.md](screens.md). Written, as a whole file
   in one read-modify-write under a lock (a temp file, then a rename), when the mode or a start choice
   changes. Never logged. It is the fifth file the app writes (see [desktop-app.md](desktop-app.md)).
 - Start choices (0.23.0, Windows and macOS): `startIn` (where the app starts: the last mode, always
@@ -34,12 +35,15 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Code map
 
-- [appmode.rs](../../src-tauri/src/appmode.rs): `Mode`, `read_mode` and `write_mode`, `AppService`
+- [appmode.rs](../../src-tauri/src/appmode.rs): `Mode`, `Prefs`, `read_prefs` and `write_prefs`, `AppService`
   (the state, the one stream, the mode switch with its 2 s gap, the settings opener), the
   `AppActions` trait the desktop code implements.
-- [desktop/mod.rs](../../src-tauri/src/desktop/mod.rs): `Desktop`: builds the main window for
-  either mode, the settings window, the tray and its menu, the Ctrl+Alt+I shortcut, the mode switch
-  and the one polling thread.
+- [desktop/mod.rs](../../src-tauri/src/desktop/mod.rs): `Desktop`: builds the main window in window
+  mode, the wallpaper windows (one for each screen that shows something) in background mode, the
+  settings window, the tray and its menu, the Ctrl+Alt+I shortcut, the mode switch and the one
+  polling thread.
+- [screens.rs](../../src-tauri/src/screens.rs): the pure screen logic (keys, order, choices, the
+  window plan), see [screens.md](screens.md).
 - [desktop/layout.rs](../../src-tauri/src/desktop/layout.rs): the pure decisions, tested everywhere:
   the rectangle in the parent's coordinates, the desktop layout from the windows that exist, what
   the full-screen, locked and covered readings mean.
@@ -49,7 +53,7 @@ mode there (the tray, the shortcut and the settings window still work).
   readings.
 - [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the
   `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`, `start-in/last|window|background`,
-  `start-hidden/on|off` and `delete-data`). The Node helper answers the state in
+  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`). The Node helper answers the state in
   [app/handler.ts](../../services/system-helper/src/app/handler.ts) and 404 for the rest.
 - Page: [app-client.ts](../../apps/web/src/app/app-client.ts) (requests and the stream),
   [wallpaper.ts](../../apps/web/src/app/wallpaper.ts) (the plan, `WallpaperController`, `AppLink`),
@@ -77,12 +81,12 @@ mode there (the tray, the shortcut and the settings window still work).
    `Progman`: the parent is `Progman` and the window goes just below `SHELLDLL_DefView` and above
    that `WorkerW`. The layout is decided from which windows exist, not from a build number
    (`decide_attach`). The window loses `WS_POPUP` and `WS_CAPTION`, gains `WS_CHILD`, and is sized to
-   the primary monitor's rectangle moved into the parent's client coordinates (the parent spans the
-   virtual screen, so its origin can be negative). The icons stay above it, so clicks reach them
+   its own monitor's rectangle (the primary one for the main window) moved into the parent's client coordinates (the parent spans the
+   virtual screen, so its origin can be negative). Every wallpaper window attaches to the same parent. The icons stay above it, so clicks reach them
    and the window does not ignore the cursor itself.
 3. macOS wallpaper: the window level is `CGWindowLevelForKey(kCGDesktopWindowLevelKey)` (below the
    icons), the collection behaviour is can join all Spaces, stationary and ignores cycle, mouse
-   events are ignored, the frame is the primary display, and the activation policy is Accessory (no
+   events are ignored, the frame is the window's own display, and the activation policy is Accessory (no
    Dock icon). Window mode sets it back to Regular.
 4. Polling (background mode only, one thread, every 2 s, the next wait starts after a reading ends):
    `fullscreenApp` (Windows: `SHQueryUserNotificationState` is busy, a full-screen Direct3D app or
@@ -92,6 +96,8 @@ mode there (the tray, the shortcut and the settings window still work).
    minimised and covers the primary work area; macOS: a layer-0 window of another process fills at
    least 85% of the main display). Window titles are never read. On Windows each poll also checks
    the parent is still valid and attaches again if Explorer restarted. A change goes to the stream.
+   Each tick also reads the monitor list once and compares a fingerprint with the one the windows
+   were built for; a change queues one rebuild of the wallpaper windows (see [screens.md](screens.md)).
    The thread stops when the mode leaves background and when the app exits.
 5. The main window opens `GET /api/app/stream` in both modes (since 0.24.0; before that only the
    wallpaper did, so the tray's Next object and Next background did nothing in window mode; the
@@ -102,7 +108,9 @@ mode there (the tray, the shortcut and the settings window still work).
    clock and one redraw. While a window covers the desktop with `bgSlowCovered` on (and not paused)
    the frame rate is held at 10 fps on top of the quality cap. Sound capture stops while paused.
    Cursor and keyboard reactions are off (the saved settings are not changed). Auto quality never
-   goes above High (Max and Ultra are for a window you watch).
+   goes above High, or Medium with three or more wallpaper windows (Max and Ultra are for a window
+   you watch). While the main wallpaper is paused, locked or has a full-screen app over it, the
+   other screens' windows are hidden, and shown again after.
 6. Tray: left click (Windows) opens settings, right click shows the menu: Show Illusion (window mode
    only; disabled in background mode), Open settings, Pause or
    Resume animation, Next object, Next background, Check for updates, Switch to background or window
@@ -114,10 +122,10 @@ mode there (the tray, the shortcut and the settings window still work).
    also opens settings. A second launch focuses the window in window mode and opens settings in
    background mode.
 7. Switch: `POST /api/app/mode/<mode>` (at most one in 2 s) writes `app.json`, stops the polling,
-   destroys the main window (`destroy` does not send a close request, so the app does not quit),
-   waits for it to go (2 s at most), sets the mode and builds the other window, on a short-lived
-   thread. An exit request without a code (the last window gone) is prevented only while a switch
-   runs (`Desktop::is_switching`); at any other time it is a normal quit (Cmd+Q, Dock Quit). The
+   destroys every wallpaper or main window (`destroy` does not send a close request, so the app
+   does not quit), waits for them to go (2 s at most), sets the mode and builds the other window(s),
+   on a short-lived thread. An exit request without a code (the last window gone) is prevented only
+   while a switch or a wallpaper window rebuild runs (`Desktop::is_switching`); at any other time it is a normal quit (Cmd+Q, Dock Quit). The
    hidden settings window keeps the app alive, and Quit and the window-mode window's close call
    `exit(0)`. A reading that outlasts a switch is dropped: the poller checks its stop flag again
    after reading and writes nothing.
@@ -156,7 +164,7 @@ read-modify-write), the start decision table, the start choices (rate limit per 
 no data folder), delete-data's path rule, the `--autostart` flag, the state body, the switch rules (unavailable, same
 mode, the 2 s gap), the stream (state first, changes only, commands, 20 lines, one at a time,
 heartbeat, dispose), the router for the `/api/app` routes, the guard (every route, methods, order,
-exact paths), and the pure layout decisions. The Windows code compiles with
+exact paths), and the pure layout decisions. The screens are in [screens.md](screens.md). The Windows code compiles with
 `cargo clippy --target x86_64-pc-windows-msvc` from Linux; the macOS code is not checked there. The
 TypeScript side has no tests yet (deferred).
 
@@ -164,7 +172,7 @@ TypeScript side has no tests yet (deferred).
 
 - The Windows attach, the detection and the macOS window level are not verified on a real machine.
   Windows 11 24H2 is the layout most likely to need a fix.
-- The wallpaper covers the primary monitor only.
+- The wallpaper covers every screen since 0.25.0; `covered` and the pause readings still look at the primary screen only (see [screens.md](screens.md)).
 - On Windows the window does not ignore the cursor itself: it sits below the icons, which cover the
   desktop, so the icons receive the clicks.
 - A second `GET /api/app/stream` ends the first (like the notice stream) instead of being refused.

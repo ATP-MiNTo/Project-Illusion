@@ -248,7 +248,7 @@ const START_IN_LABELS: Readonly<Record<StartIn, string>> = {
   background: 'Background',
 };
 
-function switchRow(
+export function switchRow(
   id: string,
   label: string,
   onChange: (on: boolean) => void,
@@ -286,6 +286,9 @@ export function createStartupGroup(): {
     autostart: false,
     startIn: 'last',
     startHidden: false,
+    screens: [],
+    span: false,
+    canSpan: false,
   };
   const draw = (): void => {
     autostart.input.checked = current.autostart;

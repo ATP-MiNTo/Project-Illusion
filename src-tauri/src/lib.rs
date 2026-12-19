@@ -19,6 +19,7 @@ mod macos_exec;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod media;
 mod notify;
+mod screens;
 mod server;
 mod system;
 mod text;

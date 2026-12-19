@@ -27,11 +27,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
     SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW,
     GWL_STYLE, HWND_TOP, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_CAPTION, WS_CHILD,
-    WS_POPUP, WS_VISIBLE,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    WS_CAPTION, WS_CHILD, WS_POPUP, WS_VISIBLE,
 };
 
-/// The parent the window was last attached to, so a poll can tell it has gone (Explorer restarted).
+/// The parent the windows were last attached to (one for all of them), so a poll can tell it has
+/// gone (Explorer restarted).
 static PARENT: AtomicIsize = AtomicIsize::new(0);
 
 /// How far a maximised window's frame reaches past the work area.
@@ -121,17 +122,23 @@ fn find_desktop() -> DesktopWindows {
     }
 }
 
-/// The primary monitor's rectangle. Its top-left is always the screen's origin.
-fn primary_rect() -> Rect {
+/// The primary monitor's rectangle. Its top-left is always the screen's origin. Only the
+/// fallback for when the monitor list cannot be read.
+pub fn primary_rect() -> Rect {
     // SAFETY: plain metric reads.
     let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     Rect::new(0, 0, w, h)
 }
 
-/// Makes `window` a child of the desktop layer and sizes it to the primary monitor. Returns
-/// whether it worked (it does not while Explorer is restarting).
-pub fn attach(window: isize) -> bool {
-    let window = hwnd(window);
+/// Makes every window a child of the desktop layer and sizes each to its rectangle (screen
+/// coordinates, moved into the parent's). The desktop is looked at once for all of them. The flag
+/// says whether to show the window: when false it stays hidden (parent, style and position are
+/// still set, so a later show is right). Returns whether it worked (it does not while Explorer is
+/// restarting).
+pub fn attach_all(windows: &[(isize, Rect, bool)]) -> bool {
+    if windows.is_empty() {
+        return true;
+    }
     let (parent, insert_after) = match layout::decide_attach(&find_desktop()) {
         Attach::Missing => return false,
         Attach::WorkerW { parent } => (hwnd(parent), HWND_TOP),
@@ -140,30 +147,46 @@ pub fn attach(window: isize) -> bool {
     let Some(parent_rect) = window_rect(parent) else {
         return false;
     };
-    let target = layout::rect_in_parent(primary_rect(), (parent_rect.left, parent_rect.top));
-    // SAFETY: calls on this app's window and on the desktop's windows found just above.
-    unsafe {
-        if SetParent(window, Some(parent)).is_err() {
-            return false;
-        }
-        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
-        let style = (style & !(WS_POPUP.0 | WS_CAPTION.0)) | WS_CHILD.0 | WS_VISIBLE.0;
-        SetWindowLongPtrW(window, GWL_STYLE, style as isize);
-        let placed = SetWindowPos(
-            window,
-            Some(insert_after),
-            target.left,
-            target.top,
-            target.width(),
-            target.height(),
-            SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
-        if placed.is_err() {
-            return false;
+    let mut all = true;
+    for (window, screen, show) in windows {
+        let window = hwnd(*window);
+        let target = layout::rect_in_parent(*screen, (parent_rect.left, parent_rect.top));
+        // SAFETY: calls on this app's window and on the desktop's windows found just above.
+        unsafe {
+            if SetParent(window, Some(parent)).is_err() {
+                all = false;
+                continue;
+            }
+            let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+            let style = (style & !(WS_POPUP.0 | WS_CAPTION.0)) | WS_CHILD.0;
+            let style = if *show {
+                style | WS_VISIBLE.0
+            } else {
+                style & !WS_VISIBLE.0
+            };
+            SetWindowLongPtrW(window, GWL_STYLE, style as isize);
+            let visibility = if *show {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW
+            };
+            let placed = SetWindowPos(
+                window,
+                Some(insert_after),
+                target.left,
+                target.top,
+                target.width(),
+                target.height(),
+                SWP_FRAMECHANGED | SWP_NOACTIVATE | visibility,
+            );
+            if placed.is_err() {
+                all = false;
+            }
         }
     }
+    // Every window shares this one parent, so one value tells whether any has lost it.
     PARENT.store(raw(parent), Ordering::SeqCst);
-    true
+    all
 }
 
 /// Whether `window` still sits in the parent it was attached to.

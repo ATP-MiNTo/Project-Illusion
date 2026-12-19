@@ -2,6 +2,7 @@
 //! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
 
 use crate::appmode::{Pref, StartIn};
+use crate::screens::{Choice, LookId};
 use hyper::header::{HeaderMap, HeaderName};
 use std::collections::VecDeque;
 
@@ -32,6 +33,10 @@ pub const APP_START_IN_WINDOW_PATH: &str = "/api/app/start-in/window";
 pub const APP_START_IN_BACKGROUND_PATH: &str = "/api/app/start-in/background";
 pub const APP_START_HIDDEN_ON_PATH: &str = "/api/app/start-hidden/on";
 pub const APP_START_HIDDEN_OFF_PATH: &str = "/api/app/start-hidden/off";
+pub const APP_SPAN_ON_PATH: &str = "/api/app/span/on";
+pub const APP_SPAN_OFF_PATH: &str = "/api/app/span/off";
+/// `POST /api/app/screen/<n>/same`, `/nothing` and `/look/<id>`.
+pub const APP_SCREEN_PREFIX: &str = "/api/app/screen/";
 pub const APP_DELETE_DATA_PATH: &str = "/api/app/delete-data";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
@@ -106,7 +111,8 @@ pub enum Route {
     AppModeBackground,
     /// `POST /api/app/settings`: show the settings window.
     AppSettings,
-    /// `POST /api/app/autostart/...`, `/start-in/...` and `/start-hidden/...`.
+    /// `POST /api/app/autostart/...`, `/start-in/...`, `/start-hidden/...`, `/screen/<n>/...` and
+    /// `/span/...`.
     AppPref(Pref),
     /// `POST /api/app/delete-data`: remove the app's data and quit.
     AppDeleteData,
@@ -192,9 +198,32 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
-/// The start-up choices by their exact paths.
+/// `<n>/same`, `<n>/nothing` or `<n>/look/<id>` (the part after `/api/app/screen/`): `n` is one
+/// digit from 1 to 7 (no sign, no leading zero) and `id` matches `^[a-z0-9-]{1,40}$`. Anything
+/// else, including an empty or extra segment, is not a route.
+fn app_screen(rest: &str) -> Option<Pref> {
+    let mut parts = rest.split('/');
+    let index = match parts.next()?.as_bytes() {
+        [digit @ b'1'..=b'7'] => digit - b'0',
+        _ => return None,
+    };
+    let choice = match (parts.next()?, parts.next(), parts.next()) {
+        ("same", None, None) => Choice::Same,
+        ("nothing", None, None) => Choice::Nothing,
+        ("look", Some(id), None) => Choice::Look(LookId::parse(id)?),
+        _ => return None,
+    };
+    Some(Pref::Screen(index, choice))
+}
+
+/// The start-up and screen choices by their exact paths.
 fn app_pref(path: &str) -> Option<Pref> {
+    if let Some(rest) = path.strip_prefix(APP_SCREEN_PREFIX) {
+        return app_screen(rest);
+    }
     Some(match path {
+        APP_SPAN_ON_PATH => Pref::Span(true),
+        APP_SPAN_OFF_PATH => Pref::Span(false),
         APP_AUTOSTART_ON_PATH => Pref::Autostart(true),
         APP_AUTOSTART_OFF_PATH => Pref::Autostart(false),
         APP_START_IN_LAST_PATH => Pref::StartIn(StartIn::Last),
@@ -668,48 +697,80 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    const POSTS: [(&str, Route); 19] = [
-        (
-            "/api/app/autostart/on",
-            Route::AppPref(Pref::Autostart(true)),
-        ),
-        (
-            "/api/app/autostart/off",
-            Route::AppPref(Pref::Autostart(false)),
-        ),
-        (
-            "/api/app/start-in/last",
-            Route::AppPref(Pref::StartIn(StartIn::Last)),
-        ),
-        (
-            "/api/app/start-in/window",
-            Route::AppPref(Pref::StartIn(StartIn::Window)),
-        ),
-        (
-            "/api/app/start-in/background",
-            Route::AppPref(Pref::StartIn(StartIn::Background)),
-        ),
-        (
-            "/api/app/start-hidden/on",
-            Route::AppPref(Pref::StartHidden(true)),
-        ),
-        (
-            "/api/app/start-hidden/off",
-            Route::AppPref(Pref::StartHidden(false)),
-        ),
-        ("/api/app/delete-data", Route::AppDeleteData),
-        ("/api/app/mode/window", Route::AppModeWindow),
-        ("/api/app/mode/background", Route::AppModeBackground),
-        ("/api/app/settings", Route::AppSettings),
-        ("/api/wake/on", Route::WakeOn),
-        ("/api/wake/off", Route::WakeOff),
-        ("/api/update/check", Route::UpdateCheck),
-        ("/api/update/install", Route::UpdateInstall),
-        ("/api/update/download", Route::UpdateDownload),
-        ("/api/update/defer", Route::UpdateDefer),
-        ("/api/update/seen", Route::UpdateSeen),
-        ("/api/media/play", Route::Action(MediaAction::Play)),
-    ];
+    fn posts() -> [(&'static str, Route); 26] {
+        [
+            (
+                "/api/app/autostart/on",
+                Route::AppPref(Pref::Autostart(true)),
+            ),
+            (
+                "/api/app/autostart/off",
+                Route::AppPref(Pref::Autostart(false)),
+            ),
+            (
+                "/api/app/start-in/last",
+                Route::AppPref(Pref::StartIn(StartIn::Last)),
+            ),
+            (
+                "/api/app/start-in/window",
+                Route::AppPref(Pref::StartIn(StartIn::Window)),
+            ),
+            (
+                "/api/app/start-in/background",
+                Route::AppPref(Pref::StartIn(StartIn::Background)),
+            ),
+            (
+                "/api/app/start-hidden/on",
+                Route::AppPref(Pref::StartHidden(true)),
+            ),
+            (
+                "/api/app/start-hidden/off",
+                Route::AppPref(Pref::StartHidden(false)),
+            ),
+            ("/api/app/span/on", Route::AppPref(Pref::Span(true))),
+            ("/api/app/span/off", Route::AppPref(Pref::Span(false))),
+            (
+                "/api/app/screen/1/same",
+                Route::AppPref(Pref::Screen(1, Choice::Same)),
+            ),
+            (
+                "/api/app/screen/7/nothing",
+                Route::AppPref(Pref::Screen(7, Choice::Nothing)),
+            ),
+            (
+                "/api/app/screen/2/look/night-calm",
+                Route::AppPref(Pref::Screen(
+                    2,
+                    Choice::Look(LookId::parse("night-calm").unwrap()),
+                )),
+            ),
+            (
+                "/api/app/screen/3/look/a",
+                Route::AppPref(Pref::Screen(3, Choice::Look(LookId::parse("a").unwrap()))),
+            ),
+            (
+                "/api/app/screen/6/look/0123456789012345678901234567890123456789",
+                Route::AppPref(Pref::Screen(
+                    6,
+                    Choice::Look(
+                        LookId::parse("0123456789012345678901234567890123456789").unwrap(),
+                    ),
+                )),
+            ),
+            ("/api/app/delete-data", Route::AppDeleteData),
+            ("/api/app/mode/window", Route::AppModeWindow),
+            ("/api/app/mode/background", Route::AppModeBackground),
+            ("/api/app/settings", Route::AppSettings),
+            ("/api/wake/on", Route::WakeOn),
+            ("/api/wake/off", Route::WakeOff),
+            ("/api/update/check", Route::UpdateCheck),
+            ("/api/update/install", Route::UpdateInstall),
+            ("/api/update/download", Route::UpdateDownload),
+            ("/api/update/defer", Route::UpdateDefer),
+            ("/api/update/seen", Route::UpdateSeen),
+            ("/api/media/play", Route::Action(MediaAction::Play)),
+        ]
+    }
 
     #[test]
     fn the_new_routes_are_posts_with_their_own_methods() {
@@ -717,7 +778,7 @@ mod tests {
             status: 405,
             allow: Some("POST"),
         });
-        for (path, route) in POSTS {
+        for (path, route) in posts() {
             assert_eq!(run("POST", path, &page_post()), Ok(route), "{path}");
             assert_eq!(run("GET", path, &good()), post, "{path}");
             assert_eq!(run("OPTIONS", path, &good()), post, "{path}");
@@ -735,7 +796,7 @@ mod tests {
 
     #[test]
     fn the_new_routes_use_every_page_check_in_order() {
-        for (path, _) in POSTS {
+        for (path, _) in posts() {
             // Host, then client header, then Origin (required), then fetch site.
             assert_eq!(
                 run(
@@ -995,6 +1056,41 @@ mod tests {
             "/api/app/delete",
             "/api/app/delete-data/now",
             "/api/app/Delete-data",
+            "/api/app/span",
+            "/api/app/span/",
+            "/api/app/span/On",
+            "/api/app/span/on/",
+            "/api/app/span/toggle",
+            "/api/app/screen",
+            "/api/app/screen/",
+            "/api/app/screen/1",
+            "/api/app/screen/1/",
+            "/api/app/screen/0/same",
+            "/api/app/screen/8/same",
+            "/api/app/screen/9/nothing",
+            "/api/app/screen/01/same",
+            "/api/app/screen/10/same",
+            "/api/app/screen/+1/same",
+            "/api/app/screen/-1/same",
+            "/api/app/screen/x/same",
+            "/api/app/screen//same",
+            "/api/app/screen/1/Same",
+            "/api/app/screen/1/same/",
+            "/api/app/screen/1/same/extra",
+            "/api/app/screen/1/nothing/",
+            "/api/app/screen/1/look",
+            "/api/app/screen/1/look/",
+            "/api/app/screen/1/look//",
+            "/api/app/screen/1/look/Graphite",
+            "/api/app/screen/1/look/a_b",
+            "/api/app/screen/1/look/a.b",
+            "/api/app/screen/1/look/a%20b",
+            "/api/app/screen/1/look/a/",
+            "/api/app/screen/1/look/a/b",
+            "/api/app/screen/1/look/01234567890123456789012345678901234567890",
+            "/api/app/screen/1/looks/a",
+            "/api/app/screen/1/other",
+            "/api/app/Screen/1/same",
         ] {
             assert_eq!(run("POST", path, &page_post()), Err(deny(404)), "{path}");
             assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");

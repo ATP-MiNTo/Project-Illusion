@@ -6,6 +6,32 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.25.0] - 2026-12-19
+
+### Added
+
+- Background mode now draws on every screen. The main screen keeps the wallpaper as before; each
+  other screen shows the same look (the default), the look of one of your presets, or nothing. A
+  preset's look is only shown there, and never changes your settings.
+- A "Screens" group on the Background page of the settings window: a picture of your screens, a
+  "Screen N shows" choice for each one but the main screen, and, on Windows with more than one
+  screen, "Span one scene across all screens".
+- The choices are kept per screen (told apart by the monitor's name and size) in the app's one small
+  file, so a screen that is unplugged and plugged back in keeps its choice. Plugging in or removing
+  a monitor puts the wallpaper windows right within a couple of seconds.
+- New app routes: `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, and
+  `POST /api/app/span/on` and `/off`. `GET /api/app` lists the screens, `span` and `canSpan`.
+
+### Changed
+
+- The other screens' windows only draw: they open no app stream, update check, notice stream, sound
+  capture or system reading, and they hide while the main wallpaper is paused, locked or covered by
+  a full-screen app.
+- Auto quality on the wallpaper stops at High with one or two screens drawn and at Medium with three
+  or more. The quality governor takes a level to stop at (`setCap`) instead of a yes or no.
+- `app.json` gains `screens` and `span` (each with its own default, so an older file keeps working).
+- The background mode doc names the saved-choices functions correctly (`read_prefs` and `write_prefs`).
+
 ## [0.24.0] - 2026-12-19
 
 ### Added

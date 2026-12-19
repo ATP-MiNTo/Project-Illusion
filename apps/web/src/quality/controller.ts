@@ -1,5 +1,5 @@
 import { LEVELS, QualityGovernor } from '@pi/quality';
-import type { PressureState } from '@pi/quality';
+import type { Level, PressureState } from '@pi/quality';
 import type { Power } from '@pi/quality';
 import type { AppStore } from '../store/state.ts';
 import type { FrameLoop } from '../viewport/loop.ts';
@@ -48,9 +48,9 @@ export class QualityController {
     this.watchPressure();
   }
 
-  /** Background mode: Auto stops at High. Runtime only, never saved. */
-  capAtHigh(on: boolean): void {
-    if (this.governor.setCapHigh(on)) this.apply();
+  /** Background mode: Auto stops at this level (null: no cap). Runtime only, never saved. */
+  capAt(level: Level | null): void {
+    if (this.governor.setCap(level)) this.apply();
   }
 
   /** A reading from the system helper, or nulls when the helper cannot be reached. */

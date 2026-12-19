@@ -68,8 +68,9 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install` and
   `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
   `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
-  `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off` and
-  `POST /api/app/delete-data`) and `/api/notify` request is
+  `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`,
+  `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`
+  and `POST /api/app/delete-data`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
   send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
@@ -102,7 +103,7 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
   in install mode only, `install.exe` (the verified installer, removed by the next start). The
-  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`,
+  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`,
   at most 4 KiB, a temp file then a rename; read once at start, each field with its own default).
   On Windows and macOS the start at sign-in is the system's own entry, made and removed by the
   app on request (Windows: the HKCU Run value `Project Illusion`; macOS: a LaunchAgent plist

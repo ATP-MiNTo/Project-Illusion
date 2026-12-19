@@ -169,38 +169,59 @@ describe('manual modes', () => {
   });
 });
 
-describe('setCapHigh', () => {
+describe('setCap', () => {
   it('keeps Auto from going above High', () => {
     const g = onMains();
     expect(g.level).toBe('max');
-    expect(g.setCapHigh(true)).toBe(true);
+    expect(g.setCap('high')).toBe(true);
     expect(g.level).toBe('high');
     expect(g.setReading(5, 5, 'mains')).toBe(false);
     expect(g.level).toBe('high');
   });
 
-  it('restores Max when switched off again', () => {
+  it('keeps Auto from going above Medium', () => {
     const g = onMains();
-    g.setCapHigh(true);
-    expect(g.setCapHigh(false)).toBe(true);
+    expect(g.setCap('medium')).toBe(true);
+    expect(g.level).toBe('medium');
+    expect(g.setReading(5, 5, 'mains')).toBe(false);
+    expect(g.level).toBe('medium');
+  });
+
+  it('moves between caps and restores Max when switched off again', () => {
+    const g = onMains();
+    g.setCap('medium');
+    expect(g.setCap('high')).toBe(true);
+    expect(g.level).toBe('high');
+    expect(g.setCap(null)).toBe(true);
     expect(g.level).toBe('max');
   });
 
   it('still lets Auto go down', () => {
     const g = onMains();
-    g.setCapHigh(true);
+    g.setCap('high');
     g.setReading(70, 30, 'mains');
     expect(g.level).toBe('medium');
+    g.setCap('medium');
+    expect(g.level).toBe('medium');
+    g.setReading(95, 30, 'mains');
+    expect(g.level).toBe('low');
   });
 
-  it('reports no change when already at High', () => {
+  it('reports no change when already at the cap', () => {
     const g = new QualityGovernor();
-    expect(g.setCapHigh(true)).toBe(false);
+    expect(g.setCap('high')).toBe(false);
+    expect(g.setCap(null)).toBe(false);
+  });
+
+  it('treats Ultra as no cap', () => {
+    const g = onMains();
+    expect(g.setCap('ultra')).toBe(false);
+    expect(g.level).toBe('max');
   });
 
   it('leaves a manual Max or Ultra alone', () => {
     const g = onMains();
-    g.setCapHigh(true);
+    g.setCap('medium');
     g.setMode('ultra');
     expect(g.level).toBe('ultra');
     g.setMode('max');

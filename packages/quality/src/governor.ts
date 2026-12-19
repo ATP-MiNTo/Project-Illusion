@@ -50,7 +50,8 @@ export class QualityGovernor {
   private liftedAt = -Infinity;
   private current: Level = 'high';
   private degraded = false;
-  private capHigh = false;
+  /** The place on the Auto ladder Auto may not go above, or -1 for no cap. */
+  private capIndex = -1;
 
   constructor() {
     this.recompute();
@@ -76,11 +77,12 @@ export class QualityGovernor {
   }
 
   /**
-   * On: Auto never goes above High (the wallpaper, where Max and Ultra would only spend power).
-   * A manual Max or Ultra is left alone. Returns true when the level in use changed.
+   * A level Auto never goes above (the wallpaper, where Max and Ultra would only spend power), or
+   * null for no cap. Ultra is not on the Auto ladder, so it is no cap. A manual Max or Ultra is
+   * left alone. Returns true when the level in use changed.
    */
-  setCapHigh(on: boolean): boolean {
-    this.capHigh = on;
+  setCap(level: Level | null): boolean {
+    this.capIndex = level === null ? -1 : AUTO_ORDER.indexOf(level);
     return this.recompute();
   }
 
@@ -175,7 +177,7 @@ export class QualityGovernor {
     let index = this.readingIndex;
     if (!this.cpuKnown) index = Math.max(index, HIGH);
     if (index === AUTO_ORDER.indexOf('max') && this.power !== 'mains') index = HIGH;
-    if (this.capHigh) index = Math.max(index, HIGH);
+    if (this.capIndex >= 0) index = Math.max(index, this.capIndex);
     return index;
   }
 

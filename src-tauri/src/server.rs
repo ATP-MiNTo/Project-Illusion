@@ -1483,6 +1483,10 @@ mod tests {
             self.0.fetch_add(1000, Ordering::SeqCst);
             true
         }
+        fn screens_changed(&self) {
+            self.0.fetch_add(10_000, Ordering::SeqCst);
+        }
+        fn set_secondary_hidden(&self, _: bool) {}
     }
 
     fn ctx_with_app(available: bool) -> (Arc<Ctx>, Arc<FakeApp>, Arc<AppService>) {
@@ -1549,7 +1553,7 @@ mod tests {
         let (c, fake, _app) = ctx_with_app(true);
         let r = send(&c, page("GET", "/api/app", &[])).await;
         assert!(text(r).await.ends_with(
-            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"desktop\":true}"
+            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
         ));
         // The guard comes first, for every one of them.
         for path in [
@@ -1585,6 +1589,76 @@ mod tests {
         let r = send(&c, page("POST", "/api/app/delete-data", &ORIGIN)).await;
         assert_eq!(r.status(), 202);
         assert_eq!(fake.0.load(Ordering::SeqCst), 1100);
+    }
+
+    #[tokio::test]
+    async fn the_screen_routes_check_first_and_are_refused_without_screens() {
+        let (c, fake, app) = ctx_with_app(true);
+        for path in [
+            "/api/app/screen/1/nothing",
+            "/api/app/screen/2/look/focus",
+            "/api/app/span/on",
+        ] {
+            for (m, uri, extra, status) in [
+                ("POST", path.to_string(), &[][..], 403),
+                ("POST", format!("{path}?x=1"), &ORIGIN[..], 400),
+                ("GET", path.to_string(), &[][..], 405),
+            ] {
+                let r = send(&c, page(m, &uri, extra)).await;
+                assert_eq!(r.status(), status, "{m} {uri}");
+            }
+        }
+        // Not in the allow-list: 404, before anything else.
+        for path in [
+            "/api/app/screen/0/same",
+            "/api/app/screen/8/same",
+            "/api/app/screen/1/look/Bad",
+            "/api/app/screen/1/same/",
+        ] {
+            let r = send(&c, page("POST", path, &ORIGIN)).await;
+            assert_eq!(r.status(), 404, "{path}");
+        }
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0, "nothing ran");
+        // Window mode has no screens to choose from: 409, and nothing is rebuilt.
+        let r = send(&c, page("POST", "/api/app/screen/1/nothing", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        let r = send(&c, page("POST", "/api/app/span/on", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+        // Background mode with two screens (no data folder, so the choice cannot be saved yet).
+        app.set_mode(Mode::Background);
+        app.set_screens(two_screens(), true);
+        let r = send(&c, page("GET", "/api/app", &[])).await;
+        let body = text(r).await;
+        assert!(
+            body.contains("\"screens\":[{\"index\":0,\"primary\":true,"),
+            "{body}"
+        );
+        assert!(body.contains("\"canSpan\":true"), "{body}");
+        let r = send(&c, page("POST", "/api/app/screen/1/nothing", &ORIGIN)).await;
+        assert_eq!(r.status(), 409, "nowhere to save");
+        // The next screen along does not exist.
+        let r = send(&c, page("POST", "/api/app/screen/2/nothing", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+    }
+
+    fn two_screens() -> Vec<crate::screens::Screen> {
+        use crate::desktop::layout::Rect;
+        use crate::screens::{arrange, RawMonitor};
+        arrange(
+            vec![
+                RawMonitor {
+                    name: "A".into(),
+                    rect: Rect::new(0, 0, 1920, 1080),
+                },
+                RawMonitor {
+                    name: "B".into(),
+                    rect: Rect::new(1920, 0, 3840, 1080),
+                },
+            ],
+            None,
+        )
     }
 
     #[tokio::test]
