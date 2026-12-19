@@ -7,8 +7,8 @@ Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [8](../TECH_
 The desktop app (Windows and macOS Apple Silicon) tells the user when a newer release exists, shows
 what changed, downloads it with a progress bar, and installs it and restarts, now or at the next
 start. After an update installed itself, a "what's new" dialog shows the merged notes once. The
-browser build (`pnpm dev`,
-`pnpm start`) has no update feature and shows nothing. GitHub Releases are the one source of truth.
+browser build (`pnpm dev`, `pnpm start`) has no installer; its pill instead pulls the latest `main`
+into the local checkout (see below). GitHub Releases are the one source of truth.
 
 ## Data model
 
@@ -16,11 +16,30 @@ Settings (saved, see [settings.md](settings.md)): `updateCheck` (boolean, defaul
 controls the automatic check (daily at 03:00 local time); the footer pill can always check by hand. The old `updateSkipped`
 setting is gone (a saved value is dropped when the settings are read), and so is "Skip this version".
 
-In the browser build (`updateSupported` false) the pill and the daily-check switch are hidden and
-Customise > Advanced shows the note "The desktop app updates itself. To update this version, pull the latest code and run pnpm start." (`#update-note`), hidden by
-the same `updateSupported` subscription (0.27.1).
+When `updateSupported` is false (the browser build, or a desktop build without the updater such as
+`desktop:dev`) the daily-check switch is hidden but the pill stays, labelled "Check for updates". A click
+makes no backend call, except in the browser build with a git checkout (below): it shows a `role="status"` line (`#update-notice`, in the footer under the pills,
+cleared after 10 s, when the menu closes and when updates become supported). In the browser it reads
+"To update, pull the latest code and run pnpm start."; in the desktop app (`appAvailable`) "This build
+doesn't update itself. Install a release to get updates." (0.27.1).
 
-Runtime state in the app store (never saved): `updateSupported`, `updateInstallable`, `updateState`,
+**Browser build, update from main.** `GET /api/update` answers `{"supported":false}` and adds
+`"source":true` when the helper's repository root (resolved from its own module path) is a git
+checkout, found once at start and cached (no git call per poll). The page keeps it as `updateSource`
+(default false). With `updateSource` true and no desktop app, a pill click calls `POST /api/update/pull`
+(75 s timeout; the pill shows "Updating…", is `aria-busy` and disabled while it runs). The helper
+(Node only; the Rust server has no such route and answers 404) passes the usual page checks, then, in
+the repository root with no shell and fixed arguments, failing closed: `git rev-parse --show-toplevel`
+must equal the root (else `not-repo`); `git symbolic-ref --short HEAD` must be `main` (`not-main`);
+`git status --porcelain --untracked-files=no` must be empty (`dirty`); `git fetch --no-tags origin main`
+(60 s); `git rev-list --count HEAD..FETCH_HEAD` of 0 is `up-to-date`; `git merge --ff-only FETCH_HEAD`
+is `updated`, else `failed`. It answers 200 `{"result":"..."}`; a second request while one runs is 409
+and more than one in 30 s is 429. The notice reads: updated "Updated to the latest main. Restart pnpm
+start to use it." (kept until the menu closes); up-to-date "Already on the latest main."; not-main
+"Switch to the main branch to update."; dirty "Commit or stash your changes to update."; anything else
+"Couldn't update. Pull the latest code and run pnpm start." The others clear after 10 s.
+
+Runtime state in the app store (never saved): `updateSupported`, `updateSource`, `updateInstallable`, `updateState`,
 `updateLatest`, `updateEntries`, `updateMessage` (a short error of the last start, download or
 install try, or `''`), `updateMode` (`now`, `next` or `null`), `updateProgress` (`{done, total}` while downloading,
 `total` is `null` when unknown), `updateSpeed` (bytes per second, a moving average of the bytes

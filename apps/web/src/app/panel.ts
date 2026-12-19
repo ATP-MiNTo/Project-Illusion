@@ -49,6 +49,8 @@ import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
 import { createUpdateDialog, createWhatsNewDialog, percentOf } from './update-dialog.ts';
 import type { UpdateActions } from '../update/update-controller.ts';
+import { pullSource } from '../update/update-client.ts';
+import type { PullResult } from '../update/update-client.ts';
 import type { SliderHandle } from './sliders.ts';
 
 /** What the app-mode controls call. Only the desktop app has them. */
@@ -609,7 +611,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const backButton = el('button', {
     class: 'back-btn',
     attrs: { type: 'button', 'aria-label': 'Back to presets' },
+    text: 'Back',
   });
+  // The title of the Customise header (plain text, not a button).
+  const studioTitle = el('h2', { class: 'studio-title', text: 'Customise' });
+  studioTitle.hidden = true;
   // The eye button lives in the Shape section (heading row), in the studio and the settings window.
   const visibilityButtons: HTMLButtonElement[] = [];
   const createVisibilityButton = (): HTMLButtonElement => {
@@ -643,8 +649,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { class: 'panel-header' },
     closeButton,
     brand,
-    backButton,
+    studioTitle,
     headerActions,
+    backButton,
     saveOpenButton,
   );
 
@@ -1125,12 +1132,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // daily check. The pill's manual check works whatever the switch says.
   const updateCheckRow = createSwitch('update-check', 'Check for updates daily', 'updateCheck');
   updateCheckRow.root.hidden = !state.updateSupported;
-  const updateNote = el('p', {
-    class: 'note',
-    attrs: { id: 'update-note' },
-    text: 'The desktop app updates itself. To update this version, pull the latest code and run pnpm start.',
-  });
-  updateNote.hidden = state.updateSupported;
   // App mode (the desktop app only): the window, or the wallpaper behind the desktop icons.
   const appModeRow = createSegmented<AppMode>({
     label: 'App mode',
@@ -1173,7 +1174,18 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { class: 'update-pill', attrs: { type: 'button', 'aria-haspopup': 'dialog' } },
     updatePillLabel,
   );
-  updatePill.hidden = true;
+  // Shown instead of a check when this build cannot update itself (no backend call is made).
+  const updateNotice = el('p', {
+    class: 'update-notice',
+    attrs: { role: 'status', id: 'update-notice' },
+  });
+  updateNotice.hidden = true;
+  let updateNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearUpdateNotice = (): void => {
+    clearTimeout(updateNoticeTimer);
+    updateNotice.hidden = true;
+    updateNotice.textContent = '';
+  };
   const updateDialog = createUpdateDialog({
     store,
     actions: ctx.updates,
@@ -1210,6 +1222,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       updatePill,
       el('span', { class: 'footer-version', text: `v${ctx.version}` }),
     ),
+    updateNotice,
   );
 
   const group = (title: string, headingId: string, ...children: Node[]): HTMLElement =>
@@ -1336,7 +1349,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     appModeRow.root,
     autoHideRow.root,
     updateCheckRow.root,
-    updateNote,
     allSettingsButton,
   );
   const backgroundModeGroup = group(
@@ -1837,6 +1849,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.panelOpen,
     (open) => {
       panel.classList.toggle('is-open', open);
+      if (!open) clearUpdateNotice();
       menu.classList.toggle('is-open', open);
       panel.toggleAttribute('inert', !open);
       burger.setAttribute('aria-expanded', String(open));
@@ -1864,12 +1877,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       homeView.hidden = view !== 'home';
       studioView.hidden = view !== 'studio';
       brand.hidden = view !== 'home';
+      studioTitle.hidden = view === 'home';
       headerActions.hidden = view !== 'home';
       saveOpenButton.hidden = view !== 'studio';
       // The save field closes and its status clears when the view changes.
       if (view !== 'studio') closeSave(false);
       backButton.hidden = view === 'home';
-      backButton.textContent = '‹ Customise';
       showSection();
       // A preset saved in Customise shows its card when Home shows again (nothing changes if not).
       if (view === 'home' && !ctx.settingsWindow) renderLooks(homeEntries);
@@ -2332,7 +2345,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.updateSupported,
     (supported) => {
       updateCheckRow.root.hidden = !supported;
-      updateNote.hidden = supported;
+      if (supported) clearUpdateNotice();
     },
   );
   store.subscribe(
@@ -2405,7 +2418,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     () => {
       const s = store.get();
       const kind = pillKind(s);
-      updatePill.hidden = !s.updateSupported;
       updatePill.className = `update-pill is-${kind}`;
       updatePill.querySelector('svg')?.remove();
       const name = PILL_ICONS[kind];
@@ -2444,8 +2456,54 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
+  const PULL_NOTICES: Readonly<Record<PullResult, string>> = {
+    updated: 'Updated to the latest main. Restart pnpm start to use it.',
+    'up-to-date': 'Already on the latest main.',
+    'not-main': 'Switch to the main branch to update.',
+    dirty: 'Commit or stash your changes to update.',
+    'not-repo': "Couldn't update. Pull the latest code and run pnpm start.",
+    failed: "Couldn't update. Pull the latest code and run pnpm start.",
+  };
+  const showUpdateNotice = (text: string, timed: boolean): void => {
+    updateNotice.textContent = text;
+    updateNotice.hidden = false;
+    updateNotice.scrollIntoView({ block: 'nearest' });
+    clearTimeout(updateNoticeTimer);
+    if (timed) updateNoticeTimer = setTimeout(clearUpdateNotice, 10000);
+  };
+  let pulling = false;
+  // The browser build: the helper pulls the latest main into this checkout (one click, one pull).
+  const pullLatest = async (): Promise<void> => {
+    if (pulling) return;
+    pulling = true;
+    updatePill.disabled = true;
+    updatePill.setAttribute('aria-busy', 'true');
+    updatePillLabel.textContent = 'Updating…';
+    try {
+      const result = await pullSource();
+      showUpdateNotice(PULL_NOTICES[result ?? 'failed'], result !== 'updated');
+    } finally {
+      pulling = false;
+      updatePill.disabled = false;
+      updatePill.removeAttribute('aria-busy');
+      updatePillLabel.textContent = PILL_LABELS[pillKind(store.get())];
+    }
+  };
   updatePill.addEventListener('click', () => {
     const s = store.get();
+    if (!s.updateSupported) {
+      if (!s.appAvailable && s.updateSource) {
+        void pullLatest();
+        return;
+      }
+      showUpdateNotice(
+        s.appAvailable
+          ? "This build doesn't update itself. Install a release to get updates."
+          : 'To update, pull the latest code and run pnpm start.',
+        true,
+      );
+      return;
+    }
     switch (s.updateState) {
       case 'idle':
       case 'none':

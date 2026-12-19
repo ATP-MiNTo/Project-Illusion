@@ -68,6 +68,8 @@ export interface AppState extends Settings {
   notifyConnected: boolean;
   /** Whether this app can update itself (the desktop app only). Everything below is hidden if not. */
   updateSupported: boolean;
+  /** True when the browser build's helper can pull the latest main into its own checkout. */
+  updateSource: boolean;
   /** Whether it may install an update. False under HomeBase unless it is a managed run. */
   updateInstallable: boolean;
   /** True on a managed HomeBase run: HomeBase stops and restarts the app to install. */
@@ -146,6 +148,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     notifyAvailable: false,
     notifyConnected: false,
     updateSupported: false,
+    updateSource: false,
     updateInstallable: false,
     updateManaged: false,
     updateState: 'idle',

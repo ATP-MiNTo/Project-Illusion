@@ -526,6 +526,16 @@ mod tests {
     }
 
     #[test]
+    fn the_source_pull_route_is_not_here() {
+        // `POST /api/update/pull` is the Node helper's only; the desktop app has no such route.
+        let mut pairs = good();
+        pairs.push(("origin", "http://127.0.0.1:5173"));
+        pairs.push(("sec-fetch-site", "same-origin"));
+        assert_eq!(run("POST", "/api/update/pull", &pairs), Err(deny(404)));
+        assert_eq!(run("GET", "/api/update/pull", &good()), Err(deny(404)));
+    }
+
+    #[test]
     fn host_comes_before_method() {
         assert_eq!(
             run("PUT", "/api/media", &[("host", "evil.test:5173")]),

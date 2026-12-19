@@ -274,13 +274,14 @@ them while Low holds, and show a note when the saved speed is above 2.
   1. Path: `/api/media` or `/api/media/<action>` with the action in a fixed list (`play`, `pause`,
      `toggle`, `next`, `previous`, `restart`), `/api/audio`, `/api/audio/stream`, `/api/wake`,
      `/api/wake/on`, `/api/wake/off`, `/api/update`, `/api/update/check`, `/api/update/download`,
-     `/api/update/defer`, `/api/update/install`, `/api/update/seen`, `/api/notify` or
+     `/api/update/defer`, `/api/update/install`, `/api/update/seen`, `/api/update/pull` (Node helper only;
+     the Rust server answers 404), `/api/notify` or
      `/api/notify/stream`; anything else under `/api/media`, `/api/audio`, `/api/wake`, `/api/update`
      or `/api/notify` is 404.
   2. Host: `127.0.0.1:<port>` or `localhost:<port>`, one Host header only; else 403.
   3. Method: `GET` for the state, both audio paths, `/api/wake`, `/api/update`, `/api/notify` and
      `/api/notify/stream`; `POST` for an action, `/api/wake/on`, `/api/wake/off` and the update
-     actions (`/check`, `/download`, `/defer`, `/install`, `/seen`); else 405 with `Allow`. `OPTIONS`
+     actions (`/check`, `/download`, `/defer`, `/install`, `/seen`, `/pull`); else 405 with `Allow`. `OPTIONS`
      is 405, so a CORS preflight fails.
   4. No query string; else 400.
   5. Header `X-Illusion-Client: 1`; else 403. A page on another origin cannot send this header

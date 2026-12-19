@@ -52,6 +52,8 @@ export interface UpdateSnapshot {
   readonly whatsNew: UpdateWhatsNew | null;
   /** True when HomeBase installs the update for this copy (a managed HomeBase run). */
   readonly homebase: boolean;
+  /** True when the helper can pull the latest main into its own git checkout (browser build only). */
+  readonly source: boolean;
 }
 
 /** The snapshot of a helper that does not update itself (the browser build). */
@@ -65,12 +67,15 @@ export const UNSUPPORTED: UpdateSnapshot = {
   progress: null,
   whatsNew: null,
   homebase: false,
+  source: false,
 };
 
 export const GET_TIMEOUT_MS = 4000;
 /** The backend gives a fetch 20 s; the page waits a little longer than that. */
 export const CHECK_TIMEOUT_MS = 25000;
 const POST_TIMEOUT_MS = 4000;
+/** The helper gives the fetch 60 s; the page waits a little longer. */
+export const PULL_TIMEOUT_MS = 75000;
 
 const STATES: ReadonlySet<string> = new Set<UpdateStateName>([
   'idle',
@@ -94,6 +99,7 @@ const KEYS: ReadonlySet<string> = new Set([
   'progress',
   'whatsNew',
   'homebase',
+  'source',
 ]);
 const PROGRESS_KEYS: ReadonlySet<string> = new Set(['done', 'total']);
 const WHATS_NEW_KEYS: ReadonlySet<string> = new Set(['from', 'entries']);
@@ -188,7 +194,7 @@ function parseWhatsNew(value: unknown): UpdateWhatsNew | null | undefined {
  */
 export function parseUpdate(body: unknown): UpdateSnapshot | null {
   if (!isRecord(body) || typeof body.supported !== 'boolean') return null;
-  if (!body.supported) return UNSUPPORTED;
+  if (!body.supported) return body.source === true ? { ...UNSUPPORTED, source: true } : UNSUPPORTED;
   if (Object.keys(body).some((k) => !KEYS.has(k))) return null;
   if (typeof body.installable !== 'boolean' || typeof body.homebase !== 'boolean') return null;
   if (typeof body.state !== 'string' || !STATES.has(body.state)) return null;
@@ -212,6 +218,7 @@ export function parseUpdate(body: unknown): UpdateSnapshot | null {
     progress,
     whatsNew,
     homebase: body.homebase,
+    source: false,
   };
 }
 
@@ -282,4 +289,34 @@ export function installUpdate(): Promise<boolean> {
 /** `POST /api/update/seen`: true when the app cleared the what's-new notes (204). */
 export function markSeen(): Promise<boolean> {
   return post('/api/update/seen', 204);
+}
+
+export type PullResult = 'updated' | 'up-to-date' | 'not-repo' | 'not-main' | 'dirty' | 'failed';
+
+const PULL_RESULTS: ReadonlySet<string> = new Set<PullResult>([
+  'updated',
+  'up-to-date',
+  'not-repo',
+  'not-main',
+  'dirty',
+  'failed',
+]);
+
+/**
+ * `POST /api/update/pull` (browser build only): the helper fast-forwards its own `main` checkout.
+ * Anything unknown or malformed is `failed`; `null` when there was no answer.
+ */
+export async function pullSource(): Promise<PullResult | null> {
+  const response = await request('/api/update/pull', 'POST', PULL_TIMEOUT_MS);
+  if (!response) return null;
+  if (!response.ok) return 'failed';
+  try {
+    const body = (await response.json()) as unknown;
+    if (isRecord(body) && typeof body.result === 'string' && PULL_RESULTS.has(body.result)) {
+      return body.result as PullResult;
+    }
+  } catch {
+    // fall through
+  }
+  return 'failed';
 }

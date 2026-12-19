@@ -150,7 +150,6 @@ export function startSettings(root: HTMLElement): void {
     'about',
     el('div', { class: 'about-name', text: 'Project Illusion' }),
     el('p', { class: 'note', text: `Version ${__APP_VERSION__}` }),
-    s.footer,
     welcomeAgain,
     deleteData.root,
   );
@@ -211,11 +210,16 @@ export function startSettings(root: HTMLElement): void {
   const brand = el(
     'div',
     { class: 'settings-brand' },
-    glitchText('Illusion'),
+    glitchText('Project Illusion'),
     el('span', { class: 'settings-brand-sub', text: 'Settings' }),
   );
   root.append(
-    el('div', { class: 'settings' }, el('aside', { class: 'settings-side' }, brand, nav), content),
+    el(
+      'div',
+      { class: 'settings' },
+      el('aside', { class: 'settings-side' }, brand, nav, s.footer),
+      content,
+    ),
     thumbHost,
     ...s.dialogs,
   );

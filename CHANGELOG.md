@@ -29,7 +29,16 @@ a dated entry for that version. There is no "Unreleased" section.
   "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
 - The music bubble Position is now a screen as wide as the pane with six squares to pick from (arrow
   keys, Home and End work too). "Playing from ..." moved to the right of the "Position" label.
-- Customise header: close is on the left, then "‹ Customise", then "Save as new preset".
+- Customise header: close on the left, the plain title "Customise", then a "Back" button and
+  "Save as new preset" at the right (no "‹").
+- The update pill is back in every build. In the browser build (`pnpm start`) a click updates the
+  checkout from the latest main (`POST /api/update/pull`: a fast-forward only, on a clean `main`, with
+  fixed `git` commands) and says what happened; restart `pnpm start` to use it. If the checkout is not
+  on `main` or has changes it says so and does nothing. Without a git checkout the note reads "To
+  update, pull the latest code and run pnpm start."; the desktop app without the updater says "This
+  build doesn't update itself. Install a release to get updates." The Advanced note is gone.
+- Settings window: the brand reads "Project Illusion" (window title "Project Illusion settings") and
+  the footer (Screen awake; update pill and version) sits at the bottom of the side column.
 - The hide-object eye left the Home header; it sits on the "Shape" heading row in Customise.
 - The "Sound" section is named "Music bubble". The Effects and Reactions texts are shorter.
 - The global "Sound sensitivity" slider, and the "Off" status under it, show only while Sound level
@@ -42,6 +51,8 @@ a dated entry for that version. There is no "Unreleased" section.
 
 ### Fixed
 
+- After a reload with no update check due, the page now still reads the update state once, so the
+  update pill and its options are right from the start.
 - The "Show music bubble" switch no longer floats alone under the Sound text: it is a normal row
   with its label, in the menu and in the settings window.
 

@@ -11,6 +11,14 @@ export const test = base.extend<{ page: Page }>({
     page.on('pageerror', (error) => {
       problems.push(`page error: ${error.message}`);
     });
+    // No e2e test may update the checkout: the source pull and the checkout flag are always stubbed.
+    // A test that needs them registers its own route, which wins over these.
+    await page.route('**/api/update/pull', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"result":"failed"}' }),
+    );
+    await page.route(/\/api\/update(\/check)?$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"supported":false}' }),
+    );
     await use(page);
     expect(problems, 'console and page errors').toEqual([]);
   },

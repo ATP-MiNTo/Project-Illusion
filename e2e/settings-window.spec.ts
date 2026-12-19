@@ -29,3 +29,13 @@ test('every visible settings page opens from the nav, and desktop-only pages sta
     await expect(page.locator(`section#settings-${id}`)).toBeHidden();
   }
 });
+
+test('the brand reads Project Illusion and the footer sits in the side column', async ({
+  page,
+}) => {
+  await seedSettings(page);
+  await page.goto('/?view=settings');
+  await expect(page.locator('.settings-side .settings-brand')).toContainText('Project Illusion');
+  await expect(page.locator('.settings-side .panel-footer')).toBeVisible();
+  await expect(page.locator('.settings-content .panel-footer')).toHaveCount(0);
+});

@@ -183,7 +183,7 @@ button {
 
 .panel-header {
   display: grid;
-  grid-template-columns: 36px 1fr auto;
+  grid-template-columns: 36px 1fr auto auto;
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
@@ -201,13 +201,13 @@ button {
   grid-row: 1;
 }
 
-.panel.is-sub .back-btn {
+.panel.is-sub .studio-title {
   grid-column: 2;
   grid-row: 1;
 }
 
-.save-look-btn {
-  grid-column: 3;
+.panel.is-sub .save-look-btn {
+  grid-column: 4;
   grid-row: 1;
   padding: 6px 12px;
   border: 1px solid var(--line);
@@ -238,19 +238,25 @@ button {
 }
 
 .back-btn {
-  justify-self: start;
-  padding: 6px 10px 6px 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  justify-self: end;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.back-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .back-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .back-btn[hidden],
@@ -1024,6 +1030,43 @@ button {
 .footer-version {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Shown when this build cannot update itself: one short line under the pills. */
+.update-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.update-notice[hidden] {
+  display: none;
+}
+
+/* The settings window keeps the footer at the bottom of its side column, in two rows. */
+.settings-side .panel-footer {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: auto;
+  padding: 0 4px;
+}
+
+.settings-side .wake-pill {
+  align-self: flex-start;
+}
+
+.settings-side .footer-right {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-left: 0;
 }
 
 .reduce-motion .panel,
@@ -1913,7 +1956,7 @@ html.settings-window #app {
 
 .settings {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   min-width: 0;

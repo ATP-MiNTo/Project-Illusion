@@ -55,7 +55,7 @@ a slash hides it, a plain eye reveals it) and fullscreen (four rounded corner br
    together), "Colour" (one hue for both) and "Size" (50% to 150%)
 3. "Customise…", which opens the studio
 
-Customise (600 px wide, narrower in a narrow window). Header: "‹ Customise" (back to Home) and close.
+Customise (600 px wide, narrower in a narrow window). Header: close, "Customise", "Back" (to Home) and "Save as new preset".
 A side list: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced; one section shows at a time, each
 with a line of text. In a narrow window the list sits on top. Under every section, at the bottom, a "Save as new preset" button
 opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it only adds a preset from the

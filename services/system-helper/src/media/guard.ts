@@ -14,6 +14,7 @@ export const UPDATE_INSTALL_PATH = '/api/update/install';
 export const UPDATE_DOWNLOAD_PATH = '/api/update/download';
 export const UPDATE_DEFER_PATH = '/api/update/defer';
 export const UPDATE_SEEN_PATH = '/api/update/seen';
+export const UPDATE_PULL_PATH = '/api/update/pull';
 export const NOTIFY_API_PATH = '/api/notify';
 export const NOTIFY_STREAM_PATH = '/api/notify/stream';
 export const APP_PATH = '/api/app';
@@ -70,6 +71,7 @@ export type Route =
   | { readonly kind: 'update-download' }
   | { readonly kind: 'update-defer' }
   | { readonly kind: 'update-seen' }
+  | { readonly kind: 'update-pull' }
   | { readonly kind: 'notify' }
   | { readonly kind: 'notify-stream' }
   | { readonly kind: 'app' }
@@ -132,6 +134,7 @@ const POST_KINDS: ReadonlySet<Route['kind']> = new Set([
   'update-download',
   'update-defer',
   'update-seen',
+  'update-pull',
   'app-mode-window',
   'app-mode-background',
   'app-settings',
@@ -184,6 +187,8 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'update-defer' };
   } else if (path === UPDATE_SEEN_PATH) {
     route = { kind: 'update-seen' };
+  } else if (path === UPDATE_PULL_PATH) {
+    route = { kind: 'update-pull' };
   } else if (path === NOTIFY_API_PATH) {
     route = { kind: 'notify' };
   } else if (path === NOTIFY_STREAM_PATH) {

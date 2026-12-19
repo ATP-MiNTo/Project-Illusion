@@ -881,7 +881,7 @@ impl Desktop {
             };
             let built =
                 WebviewWindowBuilder::new(&this.handle, "settings", WebviewUrl::External(url))
-                    .title("Illusion settings")
+                    .title("Project Illusion settings")
                     .inner_size(980.0, 680.0)
                     .min_inner_size(760.0, 520.0)
                     .theme(Some(tauri::Theme::Dark))

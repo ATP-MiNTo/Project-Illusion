@@ -35,3 +35,11 @@ test('/api/system refuses a query and answers numbers without one', async ({ req
 test('/api/system refuses POST', async ({ request }) => {
   expect((await request.post('/api/system')).status()).toBe(405);
 });
+
+test('/api/update/pull refuses GET, a missing client header and a query before any git call', async ({
+  request,
+}) => {
+  expect((await request.get('/api/update/pull', { headers: CLIENT })).status()).toBe(405);
+  expect((await request.post('/api/update/pull')).status()).toBe(403);
+  expect((await request.post('/api/update/pull?x=1', { headers: CLIENT })).status()).toBe(400);
+});

@@ -78,6 +78,7 @@ The settings window's General page has a "Settings" group:
 - Reset asks "Reset all settings?" (Cancel, Export first, Reset) with an unticked box "Also delete my
   presets", and writes the defaults with `resetSettings`; ticked, it also removes the saved presets
   (the starters come back). The update check time and the welcome marker are not touched.
+- The settings window's footer (Screen awake pill; update pill and version, plus the update note) sits at the bottom of the side column (224 px wide since 0.27.1) in two rows; the brand reads "Project Illusion", the window title "Project Illusion settings".
 - Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
   the app to remove its own files and quit.
 
