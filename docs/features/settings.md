@@ -40,6 +40,17 @@ holds set (the motion and the colour of each layer) without changing the saved `
 `backgroundSpeed`, `objectColourSpeed` and `backgroundColourSpeed`: the holds are runtime state and
 the loop uses the effective speed.
 
+### Pages and the menu's sections (0.27.0)
+
+The settings window builds its pages from the same `createPanel` parts as the window-mode menu
+(`PanelSections`), never from the menu's Home, Customise or App chrome. The Look page shows the
+Shape, Scene and Colour groups; Motion shows the Motion, Effects and Reactions groups (both halves
+of Motion and Effects, Object and Background, one under the other, with the picture tiles but no
+hover try, because the window has no scene); Music shows the Music group; Notifications the
+Notifications group (hidden until available); Performance the Performance group; General the Menu
+group, which the menu shows in its App view. The hide-object eye is in the Shape group heading, so
+the Look page still has it. Every control of the menu is on a settings page.
+
 ### Import, export and reset (0.23.0)
 
 The settings window's General page has a "Settings" group:
@@ -89,7 +100,7 @@ colour (`objectPreset`, `objectHue`, `objectStrength` and the three `background`
 on its own. An entry from before 0.5.0 holds one `preset`, `hue` and `strength`: each, when valid,
 is the fallback of both layers (so the old colour keeps showing on both), and they are never
 written again. The old `starLook` and `colourMode` are ignored. The Low quality hold changes only the effective speed,
-never the saved one. The panel page is runtime state and is never saved. A missing hue or
+never the saved one. The panel view and studio section are runtime state and are never saved. A missing hue or
 strength falls back to the old single value, then to the layer's saved preset's values. Saving another setting never writes the
 reduced-motion stop over a saved speed. No writes in the frame loop. Subscribers fire only when the
 slice they select changed. An ESLint rule bans `localStorage` outside `persistence/`.

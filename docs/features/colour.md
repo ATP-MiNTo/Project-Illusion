@@ -13,7 +13,7 @@ move the colour away from the base. The panel itself never takes these colours.
 Per layer: `objectPreset`, `objectHue`, `objectStrength` and `backgroundPreset`, `backgroundHue`,
 `backgroundStrength`. Animation: `breatheObject`, `breatheBackground`, `rainbowObject`,
 `rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` (the per-layer sound switches, from 0.7.0), `soundSensitivityObject` and `soundSensitivityBackground` (0.10.0, 0.25 to 2, default 1, see below), `objectColourSpeed` and `backgroundColourSpeed` (each one of `SPEEDS`; a legacy `colourSpeed` is the fallback of both). Runtime: `objectColourHeld`, `backgroundColourHeld` and `colourLayer`
-(`object`, `background` or `both`, which layer the page 1 controls edit; not saved, starts on `both`).
+(`object`, `background` or `both`, which layer the Colour section's controls edit; not saved, starts on `both`).
 Saves from before 0.5.0 hold one `preset`, `hue` and `strength`: they become the starting value of
 both layers and are not written again.
 
@@ -27,8 +27,8 @@ both layers and are not written again.
   eight shared uniforms (strength, hue, rainbow and sound hue per layer).
   [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts): the `fxApply` GLSL helper.
   [loop.ts](../../apps/web/src/viewport/loop.ts) steps it.
-- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (page 1) and the
-  Breathe and Rainbow switches and a Colour speed per layer (page 2). While a layer's Rainbow is on
+- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (the Colour section of the studio; Home has a second "Colour" slider, one hue for both layers through `layerPatch('both', ...)`) and the
+  Breathe and Rainbow tiles (Effects section) and a Colour speed per layer (Motion section). While a layer's Rainbow is on
   (0.10.0) the Colour for control, the swatches and the Hue slider follow the rules in
   [app-shell.md](app-shell.md): the selector moves a layer with Rainbow on to the other single layer (Both is never chosen for
   it), and the swatches and Hue grey out when the selected
@@ -37,7 +37,7 @@ both layers and are not written again.
 
 ## Key flows
 
-1. Page 1 has an Object | Background | Both selector, in the Colour group under the background
+1. The Colour section (Customise, 0.27.0) has an Object | Background | Both selector, in the Colour group, above the
    picker. The presets, Hue and Strength edit the selected layer and show its values; a preset
    shows as pressed while that layer's hue and strength equal its values. With Both, the controls
    show the object's values, any change writes the same values to both layers, and a preset is
@@ -98,7 +98,7 @@ or rings of each background and never steps from block to block ([backgrounds.md
 Object rainbow offsets: along `vPath` (0.8 of a turn) where the shape has a route,
 around the centre (one turn) otherwise, along the position in the box for the cube (0.35 of a turn per unit), and along the strip (one turn) for the Mobius strip.
 Background offsets are 0.08 of a turn per element index plus the clock. Each Colour speed slider
-(page 2, in its layer's group) shows only while that layer's Breathe or Rainbow switch is on.
+(Motion section, in its layer's half) shows only while that layer's Breathe or Rainbow switch is on.
 
 The panel never follows the colours. Its accent, text, panel background and face tones are fixed CSS
 values in `styles.css` (the Graphite preset at strength 0), and nothing at run time writes a CSS
@@ -107,7 +107,7 @@ keeps its rainbow track and the Strength slider a fixed grey track. Only the sce
 thumbnails show the real colours. Nothing is allocated per frame and nothing is written to storage
 in the frame loop.
 
-Each layer's Sound sensitivity slider (page 2, right after its Sound hue switch) shows only while
+Each layer's Sound sensitivity slider (Effects section, under its tiles) shows only while
 that layer's Sound pulse or Sound hue is on and affects only those two, not the beats, Sound level
 or Sound frequency; the layer's colour reads the shared `ColourSettings` copy the loop refills each
 frame (`sensitivityObject`, `sensitivityBackground`), so nothing is allocated. `softCurve` lives in

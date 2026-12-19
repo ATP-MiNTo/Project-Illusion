@@ -49,8 +49,8 @@ sine of its angle.
 - [stage.ts](../../apps/web/src/viewport/stage.ts): owns `StarFx` and the live `GravityField`, steps
   the effects, hands the silhouette texture to the backgrounds and places the field every drawn
   frame. [base.ts](../../apps/web/src/backgrounds/base.ts): the Gravity uniforms and `bendPos()`.
-- [panel.ts](../../apps/web/src/app/panel.ts): the "White dwarf" and "Gravity" switches in the
-  Object group on page 2.
+- [panel.ts](../../apps/web/src/app/panel.ts): the "White dwarf" and "Gravity" tiles (ids `white-dwarf` and `gravity`) in the
+  Object half of the Effects section of the studio (0.27.0). Pointing at a tile tries the switch on the scene; a click keeps it (see [app-shell.md](app-shell.md)).
 
 ## Key flows
 

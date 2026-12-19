@@ -277,6 +277,13 @@ export function startApp(
         if (open) settleTimer = window.setTimeout(settlePanel, SETTLE_FALLBACK_MS);
       },
     );
+    // The studio is wider than Home: the object moves to the free part of the screen again.
+    store.subscribe(
+      (s) => s.view,
+      () => {
+        if (store.get().panelOpen) updatePlacement(true);
+      },
+    );
     // The app-mode controls need to know whether this is the desktop app. In the desktop app the
     // window also opens the app stream (the tray's Next object and Next background).
     void getAppSetup().then((setup) => {

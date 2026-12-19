@@ -53,7 +53,8 @@ as `objectPreset`).
 
 ## Key flows
 
-1. The Presets page (settings window only; the window-mode panel has none) shows "Save current look
+1. Home (0.27.0): the window-mode menu's Home view shows the same looks (the starters while none is saved) as a grid of cards, read once per menu open and after a save. A card applies the look as one commit and the active card has `aria-pressed`. "Save as a look" asks for a name inline and saves the current look through the same rules as below (`app/looks.ts`, shared with this page: the list, apply, unique name and id, the 24 limit); it never renames, updates, duplicates or deletes (those stay here). "Surprise me" is one commit of a random object, background and hues, and is not saved as a look.
+   The Presets page (settings window) shows "Save current look
    as" (a name field and Save, disabled while the name is empty or 24 are saved, with "n of 24
    presets") and the grid of cards. A card is a tile, the name and a "…" button. The active card has a
    check and `aria-current`; it follows the settings live (a slider, a tray command, another window).
@@ -100,7 +101,7 @@ the app code are deferred.
 
 ## Known gaps and decisions
 
-- The window-mode panel has no presets UI; its menu has an "All settings" link.
+- The window-mode menu's Home shows the looks, applies them and saves the current one; renaming, updating, duplicating and deleting are on this page (the App view has an "All settings" button).
 - A preset has no thumbnail until the settings window shows the Presets page.
 - Applying a preset does not change quality or any other global setting, by design.
 - Decision (owner): no tray Presets submenu. It would need the page to send the names to the app,

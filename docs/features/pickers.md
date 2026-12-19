@@ -15,12 +15,13 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
 
 - [pickers.ts](../../apps/web/src/app/pickers.ts): the object row (arrows, drag, wheel) and the
   background grid.
+- Placement (0.27.0): the object picker is in the Shape section and the background picker in the Scene section of the Customise studio ([app-shell.md](app-shell.md)); the object row keeps its radiogroup name "Object" and the tile `data-id`. The row's arrows are measured when its section shows. The Home look cards use the `look` tile kind of the same `Thumbnails`, asked for only while Home shows.
 - [thumbnails.ts](../../apps/web/src/viewport/thumbnails.ts): thumbnail render, cache and the one
   live preview.
 
 ## Key flows
 
-1. Thumbnails render when the panel first opens, then again after a colour change ends (a slider
+1. Thumbnails render when the panel first opens and the Shape (objects) or Scene (backgrounds) section of the Customise studio first shows (0.27.0: the picker tiles are no longer asked for on Home), then again after a colour change ends (a slider
    release or a preset click). A colour change only marks tiles due: each joins a queue once, keeps
    its old image, and is drawn one per animation frame while the panel is open (the frame loop's
    preview hook runs the queue; nothing else runs a timer or a frame). Each finished tile updates its

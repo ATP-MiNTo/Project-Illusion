@@ -10,8 +10,12 @@ import type {
 import type { AppMode } from '../app/app-client.ts';
 import { Store } from './store.ts';
 
-/** The two panel pages. Runtime only; the panel always starts on the first. */
-export type PanelPage = 'shapes' | 'motion';
+/** The three panel views. Runtime only; opening the menu always lands on Home. */
+export type PanelView = 'home' | 'studio' | 'app';
+
+/** The sections of the Customise studio. Runtime only; Customise opens on the last one used. */
+export type StudioSection =
+  'shape' | 'scene' | 'colour' | 'motion' | 'effects' | 'reactions' | 'sound';
 
 /** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
 export type ColourLayer = 'object' | 'background' | 'both';
@@ -24,7 +28,8 @@ export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 /** Settings plus runtime state. Only the settings part is ever saved. */
 export interface AppState extends Settings {
   panelOpen: boolean;
-  page: PanelPage;
+  view: PanelView;
+  studioSection: StudioSection;
   colourLayer: ColourLayer;
   /** Reduced motion stops a layer for the session without touching its saved speed. */
   reducedMotion: boolean;
@@ -108,7 +113,8 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
   return new Store<AppState>({
     ...settings,
     panelOpen: false,
-    page: 'shapes',
+    view: 'home',
+    studioSection: 'shape',
     colourLayer: 'both',
     reducedMotion,
     objectHeld: reducedMotion,

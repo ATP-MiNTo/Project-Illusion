@@ -117,7 +117,7 @@ pub fn idle_ms() -> Option<u64> {
     let seconds =
         unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION_STATE, ANY_INPUT_EVENT) };
     // A negative or NaN reading is not a reading. Milliseconds fit `u64` for any real value.
-    (seconds.is_finite() && seconds >= 0.0).then(|| (seconds * 1000.0) as u64)
+    (seconds.is_finite() && seconds >= 0.0).then_some((seconds * 1000.0) as u64)
 }
 
 /// A full-screen app or a locked session: the screensaver does not open then.

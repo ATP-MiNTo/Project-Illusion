@@ -65,7 +65,7 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    "App", else the part before it; then a package publisher suffix (`_<13 characters>`), a
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".
-10. The Music group on page 2 has the Show switch at the right end of its heading (no visible label;
+10. The Music group (the Sound section of the Customise studio, since 0.27.0) has the Show switch at the right end of its heading (no visible label;
    the accessible name is "Show music bubble"). Below it, in a collapsing block, are the "Auto-hide music
    bubble" switch, the Position control (two rows) and the status line: "Not available on this system",
    "Nothing playing", "Playing from <app>" or "Playing" when no app name is known. While Show is off the block folds away (the same

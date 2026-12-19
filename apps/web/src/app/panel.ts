@@ -3,6 +3,8 @@ import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
 import {
   INTERVALS,
+  LOOKS_MAX,
+  LOOK_NAME_MAX,
   QUALITY_IDS,
   SIZE_MAX,
   SIZE_MIN,
@@ -11,14 +13,16 @@ import {
   SOUND_SENSITIVITY_MIN,
   SOUND_SENSITIVITY_STEP,
   SPEEDS,
+  lookKey,
+  lookOf,
 } from '@pi/schema';
-import type { BubblePosition } from '@pi/schema';
+import type { BubblePosition, Look, LookEntry } from '@pi/schema';
 import type { Settings } from '@pi/schema';
-import { findBackground } from '../backgrounds/registry.ts';
+import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import { wantsSound } from '../sound/sound-controller.ts';
-import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
+import type { AppState, AppStore, ColourLayer, StudioSection } from '../store/state.ts';
 import {
   LOW_SPEED_CAP,
   effectiveBackgroundSpeed,
@@ -29,6 +33,7 @@ import {
 import type { AppMode } from './app-client.ts';
 import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import type { IconName } from './dom.ts';
+import { applyLook, createLookVersion, currentLookId, listLooks, saveLook } from './looks.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
 import { createSegmented } from './segmented.ts';
@@ -44,9 +49,15 @@ export interface AppControl {
   readonly openSettings: (() => void) | null;
 }
 
+/** What the panel asks of whatever draws its tiles: the pickers' tiles and the Home look cards. */
+export interface PanelThumbs extends ThumbSource {
+  requestLook(id: string, look: Look): void;
+  forgetLook(id: string): void;
+}
+
 export interface PanelContext {
   readonly store: AppStore;
-  readonly thumbs: ThumbSource;
+  readonly thumbs: PanelThumbs;
   /** Where the app-mode controls go; null in the browser build. */
   readonly app: AppControl | null;
   /** True in the settings window: the Menu group is titled General. */
@@ -258,6 +269,84 @@ function iconButton(
   return b;
 }
 
+type PictureName =
+  | 'breathe'
+  | 'rainbow'
+  | 'white-dwarf'
+  | 'gravity'
+  | 'sound-pulse'
+  | 'sound-hue'
+  | 'cursor'
+  | 'keyboard'
+  | 'sound-level'
+  | 'sound-frequency';
+
+/** The strokes and fills of each tile picture, in a 48 by 32 box. Static: nothing moves. */
+const PICTURES: Readonly<
+  Record<PictureName, readonly (readonly [string, Record<string, string>])[]>
+> = {
+  breathe: [
+    ['circle', { cx: '24', cy: '16', r: '12', opacity: '0.3' }],
+    ['circle', { cx: '24', cy: '16', r: '8', opacity: '0.6' }],
+    ['circle', { cx: '24', cy: '16', r: '4', fill: 'currentColor' }],
+  ],
+  rainbow: [
+    ['path', { d: 'M6 26a18 18 0 0 1 36 0', stroke: '#e5534b' }],
+    ['path', { d: 'M11 26a13 13 0 0 1 26 0', stroke: '#e3b341' }],
+    ['path', { d: 'M16 26a8 8 0 0 1 16 0', stroke: '#4c9be8' }],
+  ],
+  'white-dwarf': [
+    ['circle', { cx: '24', cy: '16', r: '4', fill: '#fff', stroke: 'none' }],
+    ['path', { d: 'M24 3v6M24 23v6M11 16h6M31 16h6M15 7l4 4M29 21l4 4M33 7l-4 4M19 21l-4 4' }],
+  ],
+  gravity: [
+    ['circle', { cx: '24', cy: '16', r: '4', fill: 'currentColor' }],
+    ['path', { d: 'M4 8c14 0 12 8 20 8s6-8 20-8', opacity: '0.7' }],
+    ['path', { d: 'M4 24c14 0 12-8 20-8s6 8 20 8', opacity: '0.7' }],
+  ],
+  'sound-pulse': [['path', { d: 'M8 20v-8M16 25V7M24 28V4M32 25V7M40 20v-8' }]],
+  'sound-hue': [
+    ['path', { d: 'M4 16c4-10 8-10 12 0s8 10 12 0 8-10 12 0', stroke: '#4c9be8' }],
+    ['path', { d: 'M4 22c4-10 8-10 12 0s8 10 12 0 8-10 12 0', stroke: '#e5534b', opacity: '0.6' }],
+  ],
+  cursor: [['path', { d: 'M17 5l0 20 5-5 4 8 4-2-4-8 7 0z', fill: 'currentColor' }]],
+  keyboard: [
+    ['rect', { x: '5', y: '7', width: '38', height: '18', rx: '3' }],
+    ['path', { d: 'M10 13h3M17 13h3M24 13h3M31 13h3M38 13h1M13 19h22' }],
+  ],
+  'sound-level': [
+    ['path', { d: 'M9 25v-6M17 25v-12M25 25V8M33 25v-10M41 25v-4', 'stroke-width': '4' }],
+  ],
+  'sound-frequency': [
+    ['path', { d: 'M8 25V8M14 25V14M20 25V10M26 25V18M32 25V12M38 25V20', 'stroke-width': '3' }],
+  ],
+};
+
+/** A tile picture: a small inline SVG made with the DOM (never from markup), hidden from AT. */
+function createPicture(name: PictureName): SVGSVGElement {
+  const svg = svgEl('svg', {
+    viewBox: '0 0 48 32',
+    class: 'effect-pic',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  });
+  for (const [tag, attrs] of PICTURES[name]) {
+    svg.append(svgEl(tag as 'path' | 'circle' | 'rect', attrs));
+  }
+  return svg;
+}
+
+/** The options of one speed slider: the setting it writes and the flag that holds it at rest. */
+interface SpeedKeys {
+  readonly key: 'objectSpeed' | 'backgroundSpeed' | 'objectColourSpeed' | 'backgroundColourSpeed';
+  readonly held: 'objectHeld' | 'backgroundHeld' | 'objectColourHeld' | 'backgroundColourHeld';
+}
+
 /** Builds the burger button and the panel, in the exact order of the product requirements. */
 export function createPanel(ctx: PanelContext): PanelHandle {
   const { store } = ctx;
@@ -322,22 +411,134 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     return { root, input };
   }
 
+  // The effect tiles. Each keeps the switch input and id of the switch it replaces: a picture, a
+  // name, and the same saved setting. Hovering one with a mouse or pen, or focusing it with the
+  // keyboard, tries the other value on the scene; leaving restores it, a click keeps it. One try
+  // at a time. A touch tap only toggles. The settings window has no scene, so it never tries, and
+  // the sound tiles never try either (a try would open the audio capture just for a hover).
+  interface EffectTile {
+    readonly root: HTMLLabelElement;
+    readonly input: HTMLInputElement;
+    readonly key: SwitchKey;
+    readonly name: string;
+    /** Puts the checkbox and the look of the tile on the saved value. */
+    sync(): void;
+  }
+  let trying: { readonly tile: EffectTile; readonly saved: boolean } | null = null;
+  const tryNote = el('p', {
+    class: 'note try-note',
+    attrs: { role: 'status', 'aria-live': 'polite' },
+  });
+
+  /** Ends the open try. `restore` puts the saved value back on the scene; a click keeps the new one. */
+  function endTry(restore: boolean): void {
+    const open = trying;
+    if (!open) return;
+    trying = null;
+    open.tile.root.classList.remove('is-trying');
+    tryNote.textContent = '';
+    // Only if the scene still holds the tried value: another window or the tray may have moved on.
+    if (restore && store.get()[open.tile.key] === !open.saved) {
+      ctx.preview({ [open.tile.key]: open.saved });
+    }
+    open.tile.sync();
+  }
+
+  function startTry(tile: EffectTile): void {
+    if (ctx.settingsWindow || tile.key.startsWith('sound') || tile.input.disabled) return;
+    if (trying?.tile === tile) return;
+    endTry(true);
+    const saved = store.get()[tile.key];
+    trying = { tile, saved };
+    tile.root.classList.add('is-trying');
+    ctx.preview({ [tile.key]: !saved });
+    tryNote.textContent = `Trying ${tile.name}. Click to keep it.`;
+  }
+
+  function createTile(
+    id: string,
+    label: string,
+    key: SwitchKey,
+    picture: PictureName,
+    accessibleName?: string,
+  ): EffectTile {
+    const input = el('input', {
+      class: 'tile-input',
+      attrs: { type: 'checkbox', role: 'switch', id },
+    });
+    if (accessibleName) input.setAttribute('aria-label', accessibleName);
+    const root = el(
+      'label',
+      { class: 'effect-tile', attrs: { for: id } },
+      input,
+      createPicture(picture),
+      el('span', { class: 'effect-name', text: label }),
+    );
+    const sync = (): void => {
+      const on = store.get()[key];
+      input.checked = on;
+      root.classList.toggle('is-on', on);
+    };
+    const tile: EffectTile = { root, input, key, name: label, sync };
+    sync();
+    input.addEventListener('change', () => {
+      const next = input.checked;
+      if (trying?.tile === tile) endTry(false);
+      ctx.commit({ [key]: next });
+      sync();
+    });
+    // While this tile is being tried the store holds the tried value; the tile keeps the saved one.
+    store.subscribe(
+      (s) => s[key],
+      () => {
+        if (trying?.tile !== tile) sync();
+      },
+    );
+    root.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') startTry(tile);
+    });
+    root.addEventListener('pointerleave', () => {
+      if (trying?.tile === tile && !input.matches(':focus-visible')) endTry(true);
+    });
+    input.addEventListener('focus', () => {
+      if (input.matches(':focus-visible')) startTry(tile);
+    });
+    input.addEventListener('blur', () => {
+      if (trying?.tile === tile) endTry(true);
+    });
+    return tile;
+  }
+
+  /**
+   * One speed slider over the eleven `SPEEDS` steps, with 4x and 8x held back while quality is Low.
+   * It writes every setting in `keys` (the Home slider writes both layers), and shows `effective`.
+   */
   function createMotion(
     label: string,
-    key: 'objectSpeed' | 'backgroundSpeed' | 'objectColourSpeed' | 'backgroundColourSpeed',
-    heldKey: 'objectHeld' | 'backgroundHeld' | 'objectColourHeld' | 'backgroundColourHeld',
+    keys: readonly SpeedKeys[],
     effective: (s: Readonly<AppState>) => number,
+    options: { readonly stops?: readonly string[]; readonly className?: string } = {},
   ): HTMLElement {
     const lowCap = (index: number): number =>
       store.get().level === 'low' ? Math.min(index, LOW_SPEED_INDEX) : index;
+    const savedPatch = (speed: number): Partial<Settings> => {
+      const patch: Partial<Settings> = {};
+      for (const k of keys) patch[k.key] = speed;
+      return patch;
+    };
+    const previewPatch = (speed: number): Partial<AppState> => {
+      const patch: Partial<AppState> = savedPatch(speed);
+      for (const k of keys) patch[k.held] = false;
+      return patch;
+    };
     const slider = createSlider({
       label,
-      className: 'slider-stops',
+      className: options.className ?? 'slider-stops',
       min: 0,
       max: SPEEDS.length - 1,
       step: 1,
       value: speedIndex(effective(state)),
-      stops: SPEED_STOPS,
+      stops: options.stops ?? SPEED_STOPS,
       format: (i) => speedText(SPEEDS[i] ?? 1),
       onInput: (v) => {
         const index = lowCap(v);
@@ -347,7 +548,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           slider.setValue(index);
           if (speed === effective(store.get())) return;
         }
-        ctx.preview({ [heldKey]: false, [key]: speed });
+        ctx.preview(previewPatch(speed));
       },
       onChange: (v) => {
         const index = lowCap(v);
@@ -356,7 +557,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           slider.setValue(index);
           if (speed === effective(store.get())) return;
         }
-        ctx.commit({ [key]: speed });
+        ctx.commit(savedPatch(speed));
       },
     });
     const note = el('p', {
@@ -366,49 +567,78 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     });
     note.hidden = true;
     const root = el('div', { class: 'motion' }, slider.root, note);
+    // The stops carry a label each only on the full slider; the Home one has two end labels.
+    const perStop = slider.stopLabels.length === SPEEDS.length;
     store.subscribe(
-      (s) => `${String(effective(s))}|${s.level}|${String(s[key])}`,
+      (s) => `${String(effective(s))}|${s.level}|${keys.map((k) => String(s[k.key])).join(',')}`,
       () => {
         const s = store.get();
         const speed = effective(s);
         const low = s.level === 'low';
         slider.setValue(speedIndex(speed));
         slider.setValueText(speedText(speed));
-        slider.stopLabels.forEach((stop, i) => {
-          const off = low && i > LOW_SPEED_INDEX;
-          stop.classList.toggle('is-disabled', off);
-          stop.title = off ? `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low` : '';
-        });
-        note.hidden = !(low && s[key] > LOW_SPEED_CAP);
+        if (perStop) {
+          slider.stopLabels.forEach((stop, i) => {
+            const off = low && i > LOW_SPEED_INDEX;
+            stop.classList.toggle('is-disabled', off);
+            stop.title = off ? `Held at ${speedText(LOW_SPEED_CAP)} while quality is Low` : '';
+          });
+        }
+        note.hidden = !(low && keys.some((k) => s[k.key] > LOW_SPEED_CAP));
       },
       { immediate: true },
     );
     return root;
   }
 
-  // 1. Header row: close, logo and name, fullscreen.
+  // 1. Header row. One row for the three views: close and the name on Home (with the eye,
+  // fullscreen and the app button), a back button and close in the other two.
   const closeButton = iconButton('Close menu', 'close', 'close-btn');
   const fullscreenButton = iconButton('Enter fullscreen', 'fullscreen');
+  const appButton = iconButton('App settings', 'settings', 'app-btn');
+  const backButton = el('button', {
+    class: 'back-btn',
+    attrs: { type: 'button', 'aria-label': 'Back to looks' },
+  });
+  // The eye button is on Home, and again in the Shape section (the settings window shows only that).
+  const visibilityButtons: HTMLButtonElement[] = [];
+  const createVisibilityButton = (): HTMLButtonElement => {
+    const b = iconButton('Hide object', 'eye-off');
+    b.addEventListener('click', () => {
+      ctx.commit({ hidden: !store.get().hidden });
+    });
+    visibilityButtons.push(b);
+    return b;
+  };
+  const visibilityButton = createVisibilityButton();
+  const headerActions = el(
+    'div',
+    { class: 'header-actions' },
+    visibilityButton,
+    fullscreenButton,
+    appButton,
+  );
+  const brand = el(
+    'div',
+    { class: 'brand' },
+    createLogo(),
+    el('span', { class: 'brand-name', text: 'Project Illusion' }),
+  );
   const header = el(
     'div',
     { class: 'panel-header' },
     closeButton,
-    el(
-      'div',
-      { class: 'brand' },
-      createLogo(),
-      el('span', { class: 'brand-name', text: 'Project Illusion' }),
-    ),
-    fullscreenButton,
+    brand,
+    backButton,
+    headerActions,
   );
 
-  // 3. "Object" heading with the show or hide button.
-  const visibilityButton = iconButton('Hide object', 'eye-off');
+  // 3. "Object" heading with the show or hide button (the Shape section's head).
   const objectHead = el(
     'div',
     { class: 'section-head' },
-    el('h2', { class: 'section-title', text: 'Object', attrs: { id: 'object-heading' } }),
-    visibilityButton,
+    el('h3', { class: 'section-title', text: 'Shape', attrs: { id: 'shape-heading' } }),
+    createVisibilityButton(),
   );
   // 4. Object picker.
   const objectPicker = createObjectPicker(ctx.thumbs, (id) => {
@@ -431,12 +661,21 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   });
 
-  // The picker and the Size slider collapse while the object is hidden.
-  const objectCollapse = el(
-    'div',
-    { class: 'collapse' },
-    el('div', { class: 'collapse-inner' }, objectPicker.root, size.root),
-  );
+  // Home's Size: a second slider on the same setting.
+  const homeSize = createSlider({
+    label: 'Size',
+    min: SIZE_MIN,
+    max: SIZE_MAX,
+    step: SIZE_STEP,
+    value: state.size,
+    format: (v) => `${String(Math.round(v * 100))}%`,
+    onInput: (v) => {
+      ctx.preview({ size: v });
+    },
+    onChange: (v) => {
+      ctx.commit({ size: v });
+    },
+  });
 
   // 6. Colour: presets, hue, strength.
   const presetButtons = new Map<PresetId, HTMLButtonElement>();
@@ -497,6 +736,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       settleColour(ctx, layer);
     },
   });
+  // Home's Colour: one hue for both layers, settled the way the Colour group settles it.
+  const homeHue = createSlider({
+    label: 'Colour',
+    className: 'slider-hue',
+    min: 0,
+    max: 360,
+    step: 1,
+    value: state.objectHue,
+    format: (v) => `${String(Math.round(v))}°`,
+    onInput: (v) => {
+      ctx.preview(layerPatch('both', { hue: v }));
+    },
+    onChange: (v) => {
+      ctx.commit(layerPatch('both', { hue: v }));
+      settleColour(ctx, 'both');
+    },
+  });
   // Which layer the presets, hue and strength edit. Runtime only: it always starts on Both.
   const colourLayer = createSegmented<ColourLayer>({
     label: 'Colour for',
@@ -514,82 +770,94 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   let layerBeforeHide: ColourLayer | null = null;
 
   // Motion sliders: eleven steps, with 4x and 8x held back while quality is Low.
-  const objectMotion = createMotion('Motion', 'objectSpeed', 'objectHeld', effectiveObjectSpeed);
-  const backgroundMotion = createMotion(
-    'Motion',
-    'backgroundSpeed',
-    'backgroundHeld',
-    effectiveBackgroundSpeed,
-  );
+  const OBJECT_SPEED: SpeedKeys = { key: 'objectSpeed', held: 'objectHeld' };
+  const BACKGROUND_SPEED: SpeedKeys = { key: 'backgroundSpeed', held: 'backgroundHeld' };
+  const objectMotion = createMotion('Motion', [OBJECT_SPEED], effectiveObjectSpeed);
+  const backgroundMotion = createMotion('Motion', [BACKGROUND_SPEED], effectiveBackgroundSpeed);
   // Colour speed per layer. Each shows only while that layer's Breathe or Rainbow is on.
   const objectColourMotion = createMotion(
     'Colour speed',
-    'objectColourSpeed',
-    'objectColourHeld',
+    [{ key: 'objectColourSpeed', held: 'objectColourHeld' }],
     effectiveObjectColourSpeed,
   );
   const backgroundColourMotion = createMotion(
     'Colour speed',
-    'backgroundColourSpeed',
-    'backgroundColourHeld',
+    [{ key: 'backgroundColourSpeed', held: 'backgroundColourHeld' }],
     effectiveBackgroundColourSpeed,
   );
-  // Breathe and Rainbow per layer. They live on the second page, with the object effects.
-  const breatheObjectRow = createSwitch(
+  // Home's Calm to Lively: both layers' motion on one index over the same steps.
+  const homeSpeed = createMotion(
+    'Calm ↔ Lively',
+    [OBJECT_SPEED, BACKGROUND_SPEED],
+    effectiveObjectSpeed,
+    {
+      stops: ['Calm', 'Lively'],
+      className: 'slider-stops',
+    },
+  );
+  // Breathe and Rainbow per layer: tiles of the Effects section.
+  const breatheObjectRow = createTile(
     'breathe-object',
     'Breathe',
     'breatheObject',
+    'breathe',
     'Breathe object colour',
   );
-  const rainbowObjectRow = createSwitch(
+  const rainbowObjectRow = createTile(
     'rainbow-object',
     'Rainbow',
     'rainbowObject',
+    'rainbow',
     'Rainbow object colour',
   );
-  const breatheBackgroundRow = createSwitch(
+  const breatheBackgroundRow = createTile(
     'breathe-background',
     'Breathe',
     'breatheBackground',
+    'breathe',
     'Breathe background colour',
   );
-  const rainbowBackgroundRow = createSwitch(
+  const rainbowBackgroundRow = createTile(
     'rainbow-background',
     'Rainbow',
     'rainbowBackground',
+    'rainbow',
     'Rainbow background colour',
   );
 
   // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
-  const soundPulseObjectRow = createSwitch(
+  const soundPulseObjectRow = createTile(
     'sound-pulse-object',
     'Sound pulse',
     'soundPulseObject',
+    'sound-pulse',
     'Sound pulse object colour',
   );
-  const soundHueObjectRow = createSwitch(
+  const soundHueObjectRow = createTile(
     'sound-hue-object',
     'Sound hue',
     'soundHueObject',
+    'sound-hue',
     'Sound hue object colour',
   );
-  const soundPulseBackgroundRow = createSwitch(
+  const soundPulseBackgroundRow = createTile(
     'sound-pulse-background',
     'Sound pulse',
     'soundPulseBackground',
+    'sound-pulse',
     'Sound pulse background colour',
   );
-  const soundHueBackgroundRow = createSwitch(
+  const soundHueBackgroundRow = createTile(
     'sound-hue-background',
     'Sound hue',
     'soundHueBackground',
+    'sound-hue',
     'Sound hue background colour',
   );
 
   const colour = el(
     'div',
-    { class: 'group', attrs: { role: 'group', 'aria-label': 'Colour' } },
-    el('div', { class: 'group-title', text: 'Colour' }),
+    { class: 'colour-controls' },
     colourLayer.root,
     presets,
     hue.root,
@@ -696,10 +964,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
   );
   const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
-  const cursorRow = createSwitch('cursor-reactions', 'Cursor', 'cursorReactions');
-  const keyboardRow = createSwitch('keyboard-reactions', 'Keyboard', 'keyboardReactions');
-  const soundLevelRow = createSwitch('sound-level', 'Sound level', 'soundLevel');
-  const soundFrequencyRow = createSwitch('sound-frequency', 'Sound frequency', 'soundFrequency');
+  const cursorRow = createTile('cursor-reactions', 'Cursor', 'cursorReactions', 'cursor');
+  const keyboardRow = createTile('keyboard-reactions', 'Keyboard', 'keyboardReactions', 'keyboard');
+  const soundLevelRow = createTile('sound-level', 'Sound level', 'soundLevel', 'sound-level');
+  const soundFrequencyRow = createTile(
+    'sound-frequency',
+    'Sound frequency',
+    'soundFrequency',
+    'sound-frequency',
+  );
   type SensitivityKey =
     'soundSensitivity' | 'soundSensitivityObject' | 'soundSensitivityBackground';
 
@@ -763,8 +1036,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
   const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
   const floatingRow = createSwitch('floating', 'Floating', 'floating');
-  const whiteDwarfRow = createSwitch('white-dwarf', 'White dwarf', 'whiteDwarf');
-  const gravityRow = createSwitch('gravity', 'Gravity', 'gravity');
+  const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
+  const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   // Music: the bubble's switches, its corner and what the helper reports.
   const showBubbleRow = createSwitch(
     'show-bubble',
@@ -927,11 +1200,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
   );
 
-  // Page row: the page title and the button that swaps pages. Header and bottom stay fixed.
-  const pageTitle = el('h2', { class: 'page-title', attrs: { id: 'page-title' } });
-  const pageToggle = iconButton('Show motion and effects', 'chevron-right', 'page-toggle');
-  const pageBar = el('div', { class: 'page-bar' }, pageTitle, pageToggle);
-
   const group = (title: string, headingId: string, ...children: Node[]): HTMLElement =>
     el(
       'section',
@@ -943,64 +1211,94 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ),
       ...children,
     );
+  const effectGrid = (label: string, columns: 2 | 3, ...tiles: EffectTile[]): HTMLElement =>
+    el(
+      'div',
+      {
+        class: columns === 2 ? 'effect-grid is-two' : 'effect-grid',
+        attrs: { role: 'group', 'aria-label': label },
+      },
+      ...tiles.map((t) => t.root),
+    );
+  const half = (target: 'object' | 'background', ...children: Node[]): HTMLElement =>
+    el(
+      'div',
+      { class: `half for-${target}` },
+      el('div', { class: 'group-title', text: target === 'object' ? 'Object' : 'Background' }),
+      ...children,
+    );
 
-  const objectSection = el(
+  // Shape: the object, its size, the cube's spin and the bob. They fold away while it is hidden.
+  const objectCollapse = el(
+    'div',
+    { class: 'collapse' },
+    el(
+      'div',
+      { class: 'collapse-inner' },
+      objectPicker.root,
+      size.root,
+      cubeSpinRow.root,
+      floatingRow.root,
+    ),
+  );
+  const objectHiddenNote = el('p', {
+    class: 'note',
+    text: 'The object is hidden. Use the eye button to show it.',
+  });
+  objectHiddenNote.hidden = true;
+  const shapeGroup = el(
     'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'object-heading' } },
+    { class: 'section', attrs: { 'aria-labelledby': 'shape-heading' } },
     objectHead,
     objectCollapse,
+    objectHiddenNote,
   );
-  const lookSeparator = el('hr', { class: 'separator' });
-  const backgroundGroup = group('Background', 'background-heading', backgroundPicker.root, colour);
-  const shapesPage = el(
-    'div',
-    { class: 'page page-from-left', attrs: { id: 'page-shapes' } },
-    objectSection,
-    lookSeparator,
-    backgroundGroup,
-  );
-  // The Object group and its separator are hidden while the object is hidden.
-  const objectMotionGroup = group(
-    'Object',
-    'object-motion-heading',
-    objectMotion,
-    rotation,
-    cubeSpinRow.root,
-    floatingRow.root,
-    whiteDwarfRow.root,
-    gravityRow.root,
-    breatheObjectRow.root,
-    rainbowObjectRow.root,
-    soundPulseObjectRow.root,
-    soundHueObjectRow.root,
+  const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root, rotation, direction);
+  const colourGroup = group('Colour', 'colour-heading', colour);
+  // Motion and Effects hold an Object half and a Background half. In the studio one switch shows
+  // one half (a class on the pane, so the halves show together once the settings window moves them).
+  const motionObjectHalf = half('object', objectMotion, objectColourMotion);
+  const motionBackgroundHalf = half('background', backgroundMotion, backgroundColourMotion);
+  const motionGroup = group('Motion', 'motion-heading', motionObjectHalf, motionBackgroundHalf);
+  const effectsObjectHalf = half(
+    'object',
+    effectGrid(
+      'Object effects',
+      3,
+      breatheObjectRow,
+      rainbowObjectRow,
+      whiteDwarfRow,
+      gravityRow,
+      soundPulseObjectRow,
+      soundHueObjectRow,
+    ),
     soundSensitivityObject.root,
-    objectColourMotion,
   );
-  const objectMotionSeparator = el('hr', { class: 'separator' });
-  const backgroundMotionGroup = group(
-    'Background',
-    'background-motion-heading',
-    backgroundMotion,
-    direction,
-    breatheBackgroundRow.root,
-    rainbowBackgroundRow.root,
-    soundPulseBackgroundRow.root,
-    soundHueBackgroundRow.root,
+  const effectsBackgroundHalf = half(
+    'background',
+    effectGrid(
+      'Background effects',
+      3,
+      breatheBackgroundRow,
+      rainbowBackgroundRow,
+      soundPulseBackgroundRow,
+      soundHueBackgroundRow,
+    ),
     soundSensitivityBackground.root,
-    backgroundColourMotion,
   );
-  const motionSeparator = el('hr', { class: 'separator' });
+  const effectsGroup = group(
+    'Effects',
+    'effects-heading',
+    effectsObjectHalf,
+    effectsBackgroundHalf,
+  );
   const reactionsGroup = group(
     'Reactions',
     'reactions-heading',
-    cursorRow.root,
-    keyboardRow.root,
-    soundLevelRow.root,
-    soundFrequencyRow.root,
+    effectGrid('Reactions', 2, cursorRow, keyboardRow, soundLevelRow, soundFrequencyRow),
     soundSensitivity.root,
     soundStatus,
   );
-  const reactionsSeparator = el('hr', { class: 'separator' });
   const musicSection = el(
     'section',
     { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
@@ -1012,7 +1310,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
     musicCollapse,
   );
-  const musicSeparator = el('hr', { class: 'separator' });
   const performanceGroup = group(
     'Performance',
     'performance-heading',
@@ -1021,14 +1318,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     interval.root,
     figures,
   );
-  const performanceSeparator = el('hr', { class: 'separator' });
   const menuGroup = group(
     ctx.settingsWindow ? 'General' : 'Menu',
     'menu-heading',
     appModeRow.root,
-    allSettingsButton,
     autoHideRow.root,
     updateCheckRow.root,
+    allSettingsButton,
   );
   const backgroundModeGroup = group(
     'Background mode',
@@ -1038,37 +1334,344 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     bgSlowCoveredRow.root,
     bgNote,
   );
-  const motionPage = el(
-    'div',
-    { class: 'page page-from-right', attrs: { id: 'page-motion' } },
-    objectMotionGroup,
-    objectMotionSeparator,
-    backgroundMotionGroup,
-    motionSeparator,
-    reactionsGroup,
-    reactionsSeparator,
-    musicSection,
-    musicSeparator,
-    notificationsSection,
-    notificationsSeparator,
-    performanceGroup,
-    performanceSeparator,
-    menuGroup,
-  );
-  motionPage.hidden = true;
 
+  // The studio: a side list of sections and one pane at a time. Each pane holds the group (or
+  // groups) the settings window also shows; the target switch of Motion and Effects belongs to the
+  // pane only.
+  const STUDIO: readonly {
+    readonly id: StudioSection;
+    readonly label: string;
+    readonly about: string;
+  }[] = [
+    { id: 'shape', label: 'Shape', about: 'Choose the object and how large it is.' },
+    { id: 'scene', label: 'Scene', about: 'Choose what stands behind the object.' },
+    { id: 'colour', label: 'Colour', about: 'Set the colours of the object and the background.' },
+    {
+      id: 'motion',
+      label: 'Motion',
+      about: 'How fast the object, the background and their colours move.',
+    },
+    {
+      id: 'effects',
+      label: 'Effects',
+      about: 'Effects for the object or the background. Point at one to try it, click to keep it.',
+    },
+    {
+      id: 'reactions',
+      label: 'Reactions',
+      about: 'What the picture reacts to. Point at one to try it.',
+    },
+    { id: 'sound', label: 'Sound', about: 'The music bubble.' },
+  ];
+  const panes = new Map<StudioSection, HTMLElement>();
+  const makePane = (id: StudioSection, ...children: Node[]): HTMLElement => {
+    const about = STUDIO.find((x) => x.id === id)?.about ?? '';
+    const pane = el(
+      'div',
+      { class: 'studio-pane', attrs: { id: `studio-${id}`, 'data-section': id } },
+      el('p', { class: 'studio-about', text: about }),
+      ...children,
+    );
+    pane.hidden = true;
+    panes.set(id, pane);
+    return pane;
+  };
+  type Target = 'object' | 'background';
+  /** The Object | Background switch of a pane. One half shows; the other waits behind a class. */
+  const createTargetSwitch = (
+    label: string,
+    pane: HTMLElement,
+  ): { readonly root: HTMLElement; setObjectOff(off: boolean): void } => {
+    let current: Target = 'object';
+    pane.dataset.target = current;
+    const set = (next: Target): void => {
+      if (next === current) return;
+      endTry(true);
+      current = next;
+      pane.dataset.target = next;
+      seg.setValue(next);
+    };
+    const seg = createSegmented<Target>({
+      label,
+      items: [
+        { id: 'object', label: 'Object' },
+        { id: 'background', label: 'Background' },
+      ],
+      value: current,
+      onChange: set,
+    });
+    return {
+      root: seg.root,
+      setObjectOff: (off) => {
+        seg.setDisabled('object', off, 'The object is hidden');
+        if (off) set('background');
+      },
+    };
+  };
+  const motionPane = makePane('motion');
+  const motionTarget = createTargetSwitch('Motion for', motionPane);
+  motionPane.append(motionTarget.root, motionGroup);
+  const effectsPane = makePane('effects');
+  const effectsTarget = createTargetSwitch('Effects for', effectsPane);
+  effectsPane.append(effectsTarget.root, effectsGroup);
+  const studioContent = el(
+    'div',
+    { class: 'studio-content' },
+    makePane('shape', shapeGroup),
+    makePane('scene', sceneGroup),
+    makePane('colour', colourGroup),
+    motionPane,
+    effectsPane,
+    makePane('reactions', reactionsGroup),
+    makePane('sound', musicSection),
+    tryNote,
+  );
+  const navButtons = new Map<StudioSection, HTMLButtonElement>();
+  const studioNav = el('nav', { class: 'studio-nav', attrs: { 'aria-label': 'Customise' } });
+  for (const item of STUDIO) {
+    const b = el('button', {
+      class: 'studio-nav-item',
+      text: item.label,
+      attrs: { type: 'button', 'data-section': item.id },
+    });
+    b.addEventListener('click', () => {
+      ctx.preview({ studioSection: item.id });
+    });
+    navButtons.set(item.id, b);
+    studioNav.append(b);
+  }
+  const studioView = el(
+    'section',
+    { class: 'view view-studio', attrs: { id: 'view-studio', 'aria-label': 'Customise' } },
+    el('div', { class: 'studio' }, studioNav, studioContent),
+  );
+  studioView.hidden = true;
+
+  // Home: the saved looks, Surprise me, Save as a look, three quick sliders and Customise.
+  let homeEntries: LookEntry[] = [];
+  let homeSignature = '';
+  const homeCards = new Map<string, { readonly card: HTMLElement; readonly button: HTMLElement }>();
+  const lookGrid = el('div', {
+    class: 'look-grid is-home',
+    attrs: { role: 'list', 'aria-label': 'Looks' },
+  });
+  const lookEmpty = el('p', { class: 'note', text: 'No looks yet. Save one below.' });
+  lookEmpty.hidden = true;
+  const lookNote = el('p', { class: 'note', attrs: { role: 'status' } });
+  const homeVisible = (): boolean => {
+    const s = store.get();
+    return s.panelOpen && s.view === 'home';
+  };
+  /** Thumbnails only for the cards that show. A card that shows these fields already stays as it is. */
+  const requestHomeLooks = (): void => {
+    if (ctx.settingsWindow || !homeVisible()) return;
+    for (const entry of homeEntries) ctx.thumbs.requestLook(entry.id, entry.look);
+  };
+  const markHomeActive = (): void => {
+    const active = currentLookId(homeEntries, store.get());
+    for (const [id, c] of homeCards) {
+      const on = id === active;
+      c.card.classList.toggle('is-active', on);
+      c.button.setAttribute('aria-pressed', String(on));
+    }
+  };
+  const makeHomeCard = (entry: LookEntry): HTMLElement => {
+    const canvas = ctx.thumbs.canvasFor('look', entry.id);
+    canvas.classList.add('tile-image');
+    canvas.setAttribute('aria-hidden', 'true');
+    const open = el(
+      'button',
+      { class: 'look-open', attrs: { type: 'button', 'aria-pressed': 'false' } },
+      el('span', { class: 'look-thumb' }, canvas),
+      el(
+        'span',
+        { class: 'look-label' },
+        el('span', { class: 'look-check', attrs: { 'aria-hidden': 'true' } }, icon('check', 14)),
+        el('span', { class: 'look-name', text: entry.name }),
+      ),
+    );
+    open.addEventListener('click', () => {
+      applyLook(ctx, entry);
+      // The picker tiles stand in the colours of the look: they are due again.
+      settleColour(ctx, 'both');
+      lookNote.textContent = `Applied ${entry.name}.`;
+    });
+    const card = el('div', { class: 'look-card', attrs: { role: 'listitem' } }, open);
+    homeCards.set(entry.id, { card, button: open });
+    return card;
+  };
+  /** Draws the grid for `entries`. The cards are rebuilt only when an id, a name or a look changed. */
+  const renderLooks = (entries: LookEntry[]): void => {
+    homeEntries = entries;
+    const signature = entries.map((e) => `${e.id}\n${e.name}\n${lookKey(e.look)}`).join('\n\n');
+    if (signature !== homeSignature) {
+      homeSignature = signature;
+      const keep = new Set(entries.map((e) => e.id));
+      for (const id of homeCards.keys()) {
+        if (!keep.has(id)) ctx.thumbs.forgetLook(id);
+      }
+      homeCards.clear();
+      lookGrid.replaceChildren(...entries.map(makeHomeCard));
+      lookEmpty.hidden = entries.length > 0;
+    }
+    markHomeActive();
+    requestHomeLooks();
+  };
+
+  const surpriseButton = el('button', {
+    class: 'wide-btn surprise-btn',
+    text: 'Surprise me',
+    attrs: { type: 'button' },
+  });
+  const pickOther = <T extends { readonly id: string }>(list: readonly T[], current: string): T => {
+    const others = list.filter((x) => x.id !== current);
+    const from = others.length > 0 ? others : list;
+    return from[Math.floor(Math.random() * from.length)] as T;
+  };
+  surpriseButton.addEventListener('click', () => {
+    const s = store.get();
+    ctx.commit({
+      object: pickOther(OBJECTS, s.object).id,
+      background: pickOther(BACKGROUNDS, s.background).id,
+      objectHue: Math.floor(Math.random() * 361),
+      backgroundHue: Math.floor(Math.random() * 361),
+    });
+    settleColour(ctx, 'both');
+    lookNote.textContent = 'Surprise!';
+  });
+
+  const saveOpenButton = el('button', {
+    class: 'wide-btn save-look-btn',
+    text: 'Save as a look',
+    attrs: { type: 'button', 'aria-expanded': 'false' },
+  });
+  const nameInput = el('input', {
+    class: 'text-input',
+    attrs: {
+      type: 'text',
+      id: 'look-name',
+      'aria-label': 'Look name',
+      maxlength: String(LOOK_NAME_MAX),
+      autocomplete: 'off',
+      placeholder: 'Name this look',
+    },
+  });
+  const nameSaveButton = el('button', {
+    class: 'wide-btn look-save-btn',
+    text: 'Save',
+    attrs: { type: 'button' },
+  });
+  const saveRow = el('div', { class: 'look-save' }, nameInput, nameSaveButton);
+  saveRow.hidden = true;
+  const closeSave = (focusOpen: boolean): void => {
+    saveRow.hidden = true;
+    nameInput.value = '';
+    saveOpenButton.setAttribute('aria-expanded', 'false');
+    if (focusOpen) saveOpenButton.focus({ preventScroll: true });
+  };
+  const fullText = `You can keep ${String(LOOKS_MAX)} looks. Delete one to save another.`;
+  saveOpenButton.addEventListener('click', () => {
+    if (homeEntries.length >= LOOKS_MAX) {
+      lookNote.textContent = fullText;
+      return;
+    }
+    lookNote.textContent = '';
+    saveRow.hidden = false;
+    saveOpenButton.setAttribute('aria-expanded', 'true');
+    nameInput.focus({ preventScroll: true });
+  });
+  const saveCurrentLook = (): void => {
+    const out = saveLook(homeEntries, nameInput.value, lookOf(store.get()));
+    switch (out.status) {
+      case 'saved':
+        renderLooks(out.entries);
+        lookNote.textContent = `Saved ${out.entry.name}.`;
+        closeSave(true);
+        break;
+      case 'name':
+        lookNote.textContent = 'Type a name first.';
+        break;
+      case 'full':
+        lookNote.textContent = fullText;
+        break;
+      case 'failed':
+        lookNote.textContent = "The look couldn't be saved.";
+        break;
+    }
+  };
+  nameSaveButton.addEventListener('click', saveCurrentLook);
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveCurrentLook();
+    } else if (e.key === 'Escape') {
+      // Cancels the name, not the menu.
+      e.preventDefault();
+      e.stopPropagation();
+      closeSave(true);
+    }
+  });
+
+  const customiseButton = el('button', {
+    class: 'wide-btn customise-btn',
+    text: 'Customise…',
+    attrs: { type: 'button' },
+  });
+  const homeView = el(
+    'section',
+    { class: 'view view-home', attrs: { id: 'view-home', 'aria-label': 'Home' } },
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'looks-heading' } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h2', { class: 'section-title', text: 'Looks', attrs: { id: 'looks-heading' } }),
+      ),
+      lookGrid,
+      lookEmpty,
+      el('div', { class: 'home-actions' }, surpriseButton, saveOpenButton),
+      saveRow,
+      lookNote,
+    ),
+    el('hr', { class: 'separator' }),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': 'quick-heading' } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h2', { class: 'section-title', text: 'Quick changes', attrs: { id: 'quick-heading' } }),
+      ),
+      homeSpeed,
+      homeHue.root,
+      homeSize.root,
+    ),
+    customiseButton,
+  );
+
+  // The App view: what is about the app and the helper, not the look.
+  const appView = el(
+    'section',
+    { class: 'view view-app', attrs: { id: 'view-app', 'aria-label': 'App' } },
+    menuGroup,
+    performanceGroup,
+    notificationsSection,
+  );
+  appView.hidden = true;
+
+  const panelScroll = el(
+    'div',
+    { class: 'panel-scroll' },
+    el('div', { class: 'views' }, homeView, studioView, appView),
+    el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
+  );
   const panel = el(
     'aside',
     { class: 'panel', attrs: { id: 'panel', 'aria-label': 'Menu', inert: '' } },
     header,
     el('hr', { class: 'separator' }),
-    pageBar,
-    el(
-      'div',
-      { class: 'panel-scroll' },
-      el('div', { class: 'pages' }, shapesPage, motionPage),
-      el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
-    ),
+    panelScroll,
   );
 
   const burger = iconButton('Open menu', 'burger', 'burger');
@@ -1093,14 +1696,43 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   fullscreenButton.addEventListener('click', () => {
     ctx.toggleFullscreen();
   });
-  pageToggle.addEventListener('click', () => {
-    ctx.preview({ page: store.get().page === 'shapes' ? 'motion' : 'shapes' });
+  appButton.addEventListener('click', () => {
+    ctx.preview({ view: 'app' });
   });
-  visibilityButton.addEventListener('click', () => {
-    ctx.commit({ hidden: !store.get().hidden });
+  customiseButton.addEventListener('click', () => {
+    ctx.preview({ view: 'studio' });
+  });
+  backButton.addEventListener('click', () => {
+    ctx.preview({ view: 'home' });
   });
 
+  // Images for the two pickers are asked for when their section shows, not when the menu opens.
+  let objectImagesStale = false;
+  let backgroundImagesStale = false;
+  /** Brings the studio to the section in the state: the pane, the nav and what the pane needs. */
+  const showSection = (): void => {
+    const s = store.get();
+    for (const [id, pane] of panes) pane.hidden = id !== s.studioSection;
+    for (const [id, b] of navButtons) {
+      if (id === s.studioSection) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    }
+    if (s.view !== 'studio') return;
+    if (s.studioSection === 'shape') {
+      // The picker measures its arrows, which needs the pane to be visible.
+      objectPicker.layout();
+      if (objectImagesStale && s.panelOpen) {
+        objectImagesStale = false;
+        objectPicker.refreshImages();
+      }
+    } else if (s.studioSection === 'scene' && backgroundImagesStale && s.panelOpen) {
+      backgroundImagesStale = false;
+      backgroundPicker.refreshImages();
+    }
+  };
+
   // State to the panel. Each subscription fires only when its slice changed.
+  let focusOnViewChange = true;
   store.subscribe(
     (s) => s.panelOpen,
     (open) => {
@@ -1108,25 +1740,65 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       menu.classList.toggle('is-open', open);
       panel.toggleAttribute('inert', !open);
       burger.setAttribute('aria-expanded', String(open));
-      if (open) objectPicker.layout();
+      if (open) {
+        // Opening always lands on Home, with the saved looks read once for this visit.
+        closeSave(false);
+        lookNote.textContent = '';
+        if (!ctx.settingsWindow) renderLooks(listLooks());
+        focusOnViewChange = false;
+        ctx.preview({ view: 'home' });
+        focusOnViewChange = true;
+        panelScroll.scrollTop = 0;
+      } else {
+        // A try that is still open goes back to the saved value.
+        endTry(true);
+      }
     },
   );
   store.subscribe(
-    (s) => s.page,
-    (page, previous) => {
-      const onShapes = page === 'shapes';
-      const label = onShapes ? 'Show motion and effects' : 'Show shapes and colour';
-      pageTitle.textContent = onShapes ? 'Shapes & colour' : 'Motion & effects';
-      pageToggle.setAttribute('aria-label', label);
-      pageToggle.title = label;
-      pageToggle.classList.toggle('is-flipped', !onShapes);
-      shapesPage.hidden = !onShapes;
-      motionPage.hidden = onShapes;
-      // The picker measures its arrows, which needs the page to be visible.
-      if (onShapes && page !== previous) objectPicker.layout();
+    (s) => s.view,
+    (view, previous) => {
+      endTry(true);
+      panel.classList.toggle('is-studio', view === 'studio');
+      panel.classList.toggle('is-sub', view !== 'home');
+      homeView.hidden = view !== 'home';
+      studioView.hidden = view !== 'studio';
+      appView.hidden = view !== 'app';
+      brand.hidden = view !== 'home';
+      headerActions.hidden = view !== 'home';
+      backButton.hidden = view === 'home';
+      backButton.textContent = view === 'app' ? '‹ App' : '‹ Customise';
+      showSection();
+      requestHomeLooks();
+      if (view === previous) return;
+      panelScroll.scrollTop = 0;
+      // The control that was pressed has gone: the focus goes to the one that took its place.
+      if (focusOnViewChange && store.get().panelOpen) {
+        const target =
+          view === 'studio'
+            ? navButtons.get(store.get().studioSection)
+            : view === 'app'
+              ? backButton
+              : previous === 'studio'
+                ? customiseButton
+                : appButton;
+        target?.focus({ preventScroll: true });
+      }
     },
     { immediate: true },
   );
+  store.subscribe(
+    (s) => s.studioSection,
+    () => {
+      endTry(true);
+      showSection();
+      panelScroll.scrollTop = 0;
+    },
+    { immediate: true },
+  );
+  // The saved looks: the card of the look the settings hold shows as pressed. The selector
+  // compares the look's fields and builds no text, so other changes cost a short loop.
+  store.subscribe(createLookVersion(), markHomeActive);
   store.subscribe(
     (s) => s.object,
     (id) => {
@@ -1312,14 +1984,19 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.hidden,
     (hidden) => {
       const label = hidden ? 'Show object' : 'Hide object';
-      visibilityButton.setAttribute('aria-label', label);
-      visibilityButton.title = label;
-      setIcon(visibilityButton, hidden ? 'eye' : 'eye-off');
+      for (const b of visibilityButtons) {
+        b.setAttribute('aria-label', label);
+        b.title = label;
+        setIcon(b, hidden ? 'eye' : 'eye-off');
+      }
       // Hidden controls leave the tab order; the collapse itself is a CSS transition.
       objectCollapse.classList.toggle('is-collapsed', hidden);
       objectCollapse.toggleAttribute('inert', hidden);
-      objectMotionGroup.hidden = hidden;
-      objectMotionSeparator.hidden = hidden;
+      objectHiddenNote.hidden = !hidden;
+      motionObjectHalf.hidden = hidden;
+      effectsObjectHalf.hidden = hidden;
+      motionTarget.setObjectOff(hidden);
+      effectsTarget.setObjectOff(hidden);
     },
     { immediate: true },
   );
@@ -1382,9 +2059,27 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   store.subscribe(
     (s) => s.size,
     (v) => {
-      size.setValue(v);
-      size.setValueText(`${String(Math.round(v * 100))}%`);
+      for (const slider of [size, homeSize]) {
+        slider.setValue(v);
+        slider.setValueText(`${String(Math.round(v * 100))}%`);
+      }
     },
+  );
+  // Home's Colour shows the object's hue (both layers move together) and waits for any Rainbow.
+  store.subscribe(
+    (s) => s.objectHue,
+    (v) => {
+      homeHue.setValue(v);
+      homeHue.setValueText(`${String(Math.round(v))}°`);
+    },
+  );
+  store.subscribe(
+    (s) => rainbowScope(s),
+    (scope) => {
+      homeHue.setDisabled(scope !== '');
+      homeHue.root.title = scope === '' ? '' : `Rainbow is on for ${scope}`;
+    },
+    { immediate: true },
   );
   // The colour controls show the layer that is selected.
   store.subscribe(
@@ -1667,16 +2362,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   );
 
+  const separator = (): HTMLElement => el('hr', { class: 'separator' });
   return {
     sections: {
-      look: [objectSection, lookSeparator, backgroundGroup],
-      motion: [
-        objectMotionGroup,
-        objectMotionSeparator,
-        backgroundMotionGroup,
-        motionSeparator,
-        reactionsGroup,
-      ],
+      look: [shapeGroup, separator(), sceneGroup, separator(), colourGroup],
+      motion: [motionGroup, separator(), effectsGroup, separator(), reactionsGroup],
       music: musicSection,
       notifications: [notificationsSection, notificationsSeparator],
       performance: performanceGroup,
@@ -1690,9 +2380,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     panel,
     closeButton,
     refreshThumbnails() {
-      objectPicker.refreshImages();
-      backgroundPicker.refreshImages();
-      objectPicker.layout();
+      if (ctx.settingsWindow) {
+        objectPicker.refreshImages();
+        backgroundPicker.refreshImages();
+        objectPicker.layout();
+        return;
+      }
+      objectImagesStale = true;
+      backgroundImagesStale = true;
+      showSection();
     },
   };
 }
