@@ -66,8 +66,10 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
   no parameters. Page requests: every `/api/media`, `/api/audio`, `/api/wake` (also `POST /api/wake/on`
   and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install` and
-  `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`
-  and `POST /api/app/settings`) and `/api/notify` request is
+  `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
+  `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
+  `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off` and
+  `POST /api/app/delete-data`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
   send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
@@ -96,12 +98,21 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   the audio tap runs in-process (no Swift, no `swiftc`, no child) and the media runs
   `/usr/bin/pgrep` and `/usr/bin/osascript` with compile-time constant scripts, by absolute path,
   no shell, one at a time. Nothing about them is logged.
-- The desktop app writes only five small files. Four are in `<app data>/update/`: a downloaded update saved
+- The desktop app writes only these small files. Four are in `<app data>/update/`: a downloaded update saved
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
   in install mode only, `install.exe` (the verified installer, removed by the next start). The
-  fifth is the app mode, `<app data>/app.json` (`{"mode":"window"|"background"}`, at most 4 KiB, a
-  temp file then a rename; read once at start, invalid means window).
+  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`,
+  at most 4 KiB, a temp file then a rename; read once at start, each field with its own default).
+  On Windows and macOS the start at sign-in is the system's own entry, made and removed by the
+  app on request (Windows: the HKCU Run value `Project Illusion`; macOS: a LaunchAgent plist
+  `Project Illusion.plist` in `~/Library/LaunchAgents`), never kept in a file of ours. The
+  webview saves the settings export (`illusion-settings.json`) in the person's Downloads folder,
+  only on their click: only a `blob:` link made by the app's own page is accepted, the name is
+  never overwritten and every other download is refused. "Delete data" (the page asks, then the
+  app) removes `app.json` and the `update` folder (fixed names, only inside the app's own data
+  folder, never a path from input), turns the start at sign-in off, clears the webview's data and
+  quits.
   Install mode (`--install-update`, run by HomeBase) has no window, server, network or hub call and
   starts one short-lived child, the installer (Windows), or swaps the `.app` bundle in process
   (macOS). The saved installer is verified again against the updater key before it is installed,

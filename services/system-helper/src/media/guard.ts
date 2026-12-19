@@ -21,6 +21,20 @@ export const APP_STREAM_PATH = '/api/app/stream';
 export const APP_MODE_WINDOW_PATH = '/api/app/mode/window';
 export const APP_MODE_BACKGROUND_PATH = '/api/app/mode/background';
 export const APP_SETTINGS_PATH = '/api/app/settings';
+/**
+ * The other `POST /api/app/...` routes the desktop app has (start at sign-in, where it starts,
+ * the hidden start, and deleting its data). Here they pass the same checks and answer 404.
+ */
+export const APP_PREF_PATHS: ReadonlySet<string> = new Set([
+  '/api/app/autostart/on',
+  '/api/app/autostart/off',
+  '/api/app/start-in/last',
+  '/api/app/start-in/window',
+  '/api/app/start-in/background',
+  '/api/app/start-hidden/on',
+  '/api/app/start-hidden/off',
+  '/api/app/delete-data',
+]);
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -52,7 +66,8 @@ export type Route =
   | { readonly kind: 'app-stream' }
   | { readonly kind: 'app-mode-window' }
   | { readonly kind: 'app-mode-background' }
-  | { readonly kind: 'app-settings' };
+  | { readonly kind: 'app-settings' }
+  | { readonly kind: 'app-pref' };
 
 export type Verdict =
   | { readonly ok: true; readonly route: Route }
@@ -110,6 +125,7 @@ const POST_KINDS: ReadonlySet<Route['kind']> = new Set([
   'app-mode-window',
   'app-mode-background',
   'app-settings',
+  'app-pref',
 ]);
 
 function single(value: string | string[] | undefined): string | undefined {
@@ -172,6 +188,8 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'app-mode-background' };
   } else if (path === APP_SETTINGS_PATH) {
     route = { kind: 'app-settings' };
+  } else if (APP_PREF_PATHS.has(path)) {
+    route = { kind: 'app-pref' };
   } else {
     return deny(404);
   }

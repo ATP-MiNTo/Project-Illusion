@@ -40,7 +40,8 @@
       "wix": { "upgradeCode": "391a54dd-3493-55ea-85e0-cb1ff8d8744e" },
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "customLanguageFiles": { "English": "nsis/English.nsh" }
       },
       "webviewInstallMode": { "type": "downloadBootstrapper" }
     }

@@ -23,6 +23,11 @@ state and are never saved. Stored as one entry, `project-illusion:settings`, hol
 - [store.ts](../../apps/web/src/store/store.ts) and [state.ts](../../apps/web/src/store/state.ts): the
   store with subscribe and selectors, and the runtime state.
 - [storage.ts](../../apps/web/src/persistence/storage.ts): the only code that touches `localStorage`: `loadSettings`, `saveSettings(patch)` and `watchSettings`, and the time of the last update check (`loadUpdateCheckedAt`, `saveUpdateCheckedAt`: one number under its own key, not a setting).
+- [import.ts](../../packages/schema/src/import.ts): `parseSettingsImport`, `buildSettingsExport`.
+- [settings-data.ts](../../apps/web/src/app/settings-data.ts): the Settings group, the Startup group
+  and the Delete data group; [confirm-dialog.ts](../../apps/web/src/app/confirm-dialog.ts): the small
+  confirmation dialog they share. `persistence/storage.ts` also has `replaceSettings`,
+  `resetSettings`, `clearAllStoredData` and the welcome marker (see [welcome.md](welcome.md)).
 - [commit.ts](../../apps/web/src/app/commit.ts): `commit` (set and save the changed keys) and `preview` (set only).
 
 ## Key flows
@@ -33,6 +38,28 @@ picture live without writing storage. With reduce motion on, the session starts 
 holds set (the motion and the colour of each layer) without changing the saved `objectSpeed`,
 `backgroundSpeed`, `objectColourSpeed` and `backgroundColourSpeed`: the holds are runtime state and
 the loop uses the effective speed.
+
+### Import, export and reset (0.23.0)
+
+The settings window's General page has a "Settings" group:
+
+- Export builds `{"app":"illusion","version":1,"exported":"<ISO date>","settings":{...}}` in the page
+  (`buildSettingsExport` in [import.ts](../../packages/schema/src/import.ts)) from the stored
+  settings and saves it with a `blob:` link named `illusion-settings.json`. The desktop app puts it in
+  Downloads (see [desktop-app.md](desktop-app.md)); the page says "Saved to your Downloads folder."
+- Import opens a file picker (`.json`), refuses a file over 64 KiB before reading it, reads it with
+  `File.text()` and checks it with the strict `parseSettingsImport`: the text must be a JSON object
+  with `"app":"illusion"`, `version` equal to the storage version (a bigger number is "from a newer
+  version"), only the keys `app`, `version`, `exported` (a short string) and `settings`, and a
+  `settings` object whose keys are all known and whose values all pass their schema exactly. A
+  missing key takes its default (files from older releases). Nothing is kept from a file that fails
+  anywhere; unlike the stored value's check, which keeps every good field. After a confirmation
+  ("Replace your settings with this file?") the whole value is written with `replaceSettings` (not
+  merged) and the other window follows through the `storage` event.
+- Reset asks "Reset all settings?" (Cancel, Export first, Reset) and writes the defaults with
+  `resetSettings`. The update check time and the welcome marker are not touched.
+- Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
+  the app to remove its own files and quit.
 
 ## Outside calls
 
@@ -69,6 +96,10 @@ hold leaving the saved speed alone, reduced motion
 not overwriting speeds, throwing storage. Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions
+
+- Tests: [import.test.ts](../../packages/schema/src/import.test.ts) covers the strict import check.
+- An exported file from a newer release is refused, not partly read. Presets (a later release) will
+  join the file with a new version number.
 
 Settings belong to one address, so keep the port stable. The size slider accepts any value from 0.5
 to 1.5 on read, not only steps of 0.05.

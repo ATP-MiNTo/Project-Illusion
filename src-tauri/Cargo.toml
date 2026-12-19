@@ -1,6 +1,6 @@
 [package]
 name = "illusion-desktop"
-version = "0.22.1"
+version = "0.23.0"
 description = "Project Illusion desktop app"
 edition = "2021"
 rust-version = "1.90"
@@ -44,6 +44,11 @@ minisign-verify = "0.3"
 dirs = "7"
 flate2 = "1"
 tar = "0.4"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Start at sign-in: the HKCU Run value (Windows) or a LaunchAgent plist (macOS). Registered and
+# called in Rust only; the page gets no access to the plugin.
+tauri-plugin-autostart = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

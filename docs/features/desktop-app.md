@@ -27,9 +27,11 @@ answer the state JSON of [updates.md](updates.md) here and `{"supported":false}`
 `POST /api/wake/on` and `/off` pass the page's "Screen awake" setting to the assertion (below).
 The app keeps four small files in its data folder, `<app data>/update/`: `pending.bin` and
 `pending.json` (an update saved for the next start, with its release signature), `whatsnew.json`
-and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)). A fifth, `<app data>/app.json` (`{"mode":"window"|"background"}`, at most 4 KiB, written by temp file and rename), keeps the app mode (see [background-mode.md](background-mode.md)).
+and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)). A fifth, `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`, at most 4 KiB, written by temp file and rename; a file with only `mode` still works), keeps the app mode and the start choices (see [background-mode.md](background-mode.md)).
 
-From 0.21.0 the app has a tray icon (menu bar icon on macOS), a settings window and two modes; the `/api/app` routes (`GET /api/app`, `GET /api/app/stream`, `POST /api/app/mode/window`, `/background` and `POST /api/app/settings`) are answered here and by a stub in the Node helper.
+From 0.23.0 the app also: (1) starts at sign-in on request (below), (2) saves the settings export, the one download it allows (below), (3) deletes its own data on request (below) and (4) shows the first-run welcome in its page (see [welcome.md](welcome.md)).
+
+From 0.21.0 the app has a tray icon (menu bar icon on macOS), a settings window and two modes; the `/api/app` routes (`GET /api/app`, `GET /api/app/stream`, `POST /api/app/mode/window`, `/background` and `POST /api/app/settings`) are answered here and by a stub in the Node helper. 0.23.0 adds `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`, `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off` and `POST /api/app/delete-data` (the Node helper answers 404 after the checks), and three fields in `GET /api/app`: `autostart`, `startIn`, `startHidden` (plus `desktop`, true here and false in the Node helper).
 
 `Project Illusion --install-update` is install mode: no window, server or port; it installs the
 saved update and exits (0, 1, 75 or 76, see [updates.md](updates.md)). HomeBase runs it after it
@@ -179,6 +181,47 @@ run `--install-update`.
    lock is missing or refused (see
    [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)). `GET /api/system` is unchanged.
 
+### Start at sign-in, the export download and deleting data (0.23.0)
+
+- Start at sign-in (Windows and macOS only): `tauri-plugin-autostart` 2, registered in
+  [lib.rs](../../src-tauri/src/lib.rs) and used from Rust only (no capability, so the page cannot
+  reach it). Its app name is set to the product name, `Project Illusion` (a test compares it with
+  `tauri.conf.json`). On Windows that is the value name under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the command line
+  `"<exe>" --autostart`; the NSIS uninstaller always deletes the Run value named `${PRODUCTNAME}`,
+  so uninstalling removes it. (The plugin also writes a `StartupApproved\Run` value with the same
+  name; the uninstaller leaves that harmless value.) On macOS it is a LaunchAgent plist
+  `~/Library/LaunchAgents/Project Illusion.plist` with the same argument. The system's entry is the
+  truth: `GET /api/app` reads `is_enabled` each time, and no file of ours keeps it. `--autostart` is
+  read in `lib.rs` like `--port` and goes nowhere else. Where the start is hidden (see
+  [background-mode.md](background-mode.md)) the tray's "Show Illusion" item and a second launch
+  show the window.
+- The settings export is the only download. [download.rs](../../src-tauri/src/download.rs) decides:
+  the main and settings windows have an `on_download` hook that accepts only a `blob:` address of
+  the app's own page (`blob:http://127.0.0.1:<port>/...`), sets the destination to the Downloads
+  folder (`dirs::download_dir`) with the name `illusion-settings.json` (` (2)`, ` (3)`... when taken,
+  nothing is overwritten) and refuses everything else. The page triggers it only on a click. On
+  macOS a blob download does nothing without this hook; WebView2 downloads by itself, and with the
+  hook it goes where the hook says.
+- Delete data (`POST /api/app/delete-data`, after the page removed its own `project-illusion:`
+  keys): after 300 ms (the answer goes out first) the app turns the start at sign-in off, clears the
+  webview's browsing data (`clear_all_browsing_data`, which also flushes the store), removes
+  `app.json` and the `update` folder with `appmode::delete_data` (fixed names, and only when the
+  folder is absolute and is named like the app's identifier; a symbolic link is removed, not
+  followed) and exits with code 0. The WebView folder itself stays.
+- Uninstall (Windows NSIS): the uninstaller has a box, unticked by default, "Also delete my
+  settings, presets and saved data" (the template's `deleteAppData` string, overridden in
+  [nsis/English.nsh](../../src-tauri/nsis/English.nsh) through `bundle.windows.nsis.customLanguageFiles`;
+  that file replaces the template's whole English file, so it holds every English string of it, with
+  the product name written as `${PRODUCTNAME}`). When ticked and not during an update, the template
+  deletes `$APPDATA\com.atpminto.illusion` (where `app.json` and `update/` live: `app_data_dir`) and
+  `$LOCALAPPDATA\com.atpminto.illusion`. WebView2's profile, with the page's `localStorage`
+  (the settings), is `EBWebView` inside the folder Tauri gives it as the WebView2 user data folder,
+  `app_local_data_dir`, which is `$LOCALAPPDATA\com.atpminto.illusion`; so the box removes the
+  settings too, and no extra uninstall hook is needed. It also works silently with `/DELETEAPPDATA`.
+  The MSI has no such option: uninstalling it keeps the data (use "Delete data…" in the About page
+  first). macOS and Linux have no uninstaller; "Delete data…" is the way there.
+
 ## Outside calls
 
 The running app makes one kind of external call, and only the Rust backend makes it: the update
@@ -212,6 +255,10 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
   one at a time with at most 20 lines waiting (the oldest is dropped) and a `{}` heartbeat every 25 s
   only while it is open. The app stream (`GET /api/app/stream`) follows the same rules.
 - One thread polls the desktop state, only in background mode, and no window title is read or logged.
+- The start-up routes are exact paths with the same ordered checks; each group (start at sign-in,
+  start in, start hidden) allows one change in 1 s, and they answer 409 where the app has no such
+  choice (not Windows or macOS) or the system refused. Deleting data touches only `app.json` and the
+  `update` folder of the app's own data folder.
 - The capture runs only while a stream is open. Time and the clock are passed in; no sleeps in the
   hot loops; the sample loop allocates nothing.
 - The unsigned installer triggers Windows SmartScreen ("More info", then "Run anyway").

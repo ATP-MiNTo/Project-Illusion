@@ -1,13 +1,19 @@
 import { loadSettings, watchSettings } from '../persistence/storage.ts';
 import { createAppStore } from '../store/state.ts';
 import { UpdateController } from '../update/update-controller.ts';
-import { getAppInfo, setAppMode } from './app-client.ts';
+import { getAppSetup, setAppMode } from './app-client.ts';
 import type { AppMode } from './app-client.ts';
 import { createCommitter } from './commit.ts';
 import { el, glitchText } from './dom.ts';
 import { createPanel } from './panel.ts';
+import {
+  createDeleteDataGroup,
+  createSettingsDataGroup,
+  createStartupGroup,
+} from './settings-data.ts';
 import { probeAudio, probeNotify, probeSystem } from './settings-probes.ts';
 import { LazyThumbs } from './settings-thumbs.ts';
+import { openWelcome } from './welcome.ts';
 
 type PageId =
   | 'general'
@@ -46,10 +52,23 @@ export function startSettings(root: HTMLElement): void {
   const thumbs = new LazyThumbs(store, thumbHost);
   const updates = new UpdateController(store, false);
 
+  const startup = createStartupGroup();
+  const deleteData = createDeleteDataGroup();
   const refreshApp = async (): Promise<void> => {
-    const info = await getAppInfo();
-    if (info) store.set({ appAvailable: info.available, appMode: info.mode });
+    const setup = await getAppSetup();
+    if (!setup) return;
+    store.set({ appAvailable: setup.info.available, appMode: setup.info.mode });
+    startup.show(setup.info.available, setup.startup);
+    deleteData.setShown(setup.startup.desktop);
   };
+  // A whole new set of settings was saved (import, reset): the tiles may need redrawing.
+  const settingsData = createSettingsDataGroup({
+    store,
+    replaced: () => {
+      thumbs.invalidate('object');
+      thumbs.invalidate('background');
+    },
+  });
   const panel = createPanel({
     store,
     thumbs,
@@ -80,18 +99,42 @@ export function startSettings(root: HTMLElement): void {
     section.hidden = true;
     pages.set(id, section);
   };
-  page('general', s.menu);
+  page('general', s.menu, startup.root, settingsData);
   page('look', ...s.look);
   page('motion', ...s.motion);
   page('background', s.background);
   page('music', s.music);
   page('notifications', ...s.notifications.slice(0, 1));
   page('performance', s.performance);
+  const welcomeAgain = el('button', {
+    class: 'wide-btn',
+    text: 'Show the welcome again',
+    attrs: { type: 'button' },
+  });
+  welcomeAgain.addEventListener('click', () => {
+    void openWelcome({
+      store,
+      version: __APP_VERSION__,
+      preview,
+      commit,
+      looksChanged: () => {
+        thumbs.invalidate('object');
+        thumbs.invalidate('background');
+      },
+      setMode: async (mode) => {
+        const ok = await setAppMode(mode);
+        await refreshApp();
+        return ok;
+      },
+    });
+  });
   page(
     'about',
     el('div', { class: 'about-name', text: 'Project Illusion' }),
     el('p', { class: 'note', text: `Version ${__APP_VERSION__}` }),
     s.footer,
+    welcomeAgain,
+    deleteData.root,
   );
 
   const title = el('h1', { class: 'settings-title' });

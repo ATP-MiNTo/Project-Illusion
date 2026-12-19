@@ -12,10 +12,15 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Data model
 
-- `<app data>/app.json`: `{"mode":"window"|"background"}`. Read once at start before any window
-  exists; missing, unreadable, invalid or over 4 KiB means window. Written when the mode changes (a
-  temp file, then a rename). Never logged. It is the fifth file the app writes (see
-  [desktop-app.md](desktop-app.md)).
+- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`.
+  Read once at start before any window exists; a missing, unreadable, non-object or over-4 KiB file
+  means the defaults, and each field is read on its own (`mode` window, `startIn` `last`,
+  `startHidden` false), so a file from 0.22 with only `mode` keeps working. Written, as a whole file
+  in one read-modify-write under a lock (a temp file, then a rename), when the mode or a start choice
+  changes. Never logged. It is the fifth file the app writes (see [desktop-app.md](desktop-app.md)).
+- Start choices (0.23.0, Windows and macOS): `startIn` (where the app starts: the last mode, always
+  the window or always the background) and `startHidden` (leave the window hidden on a start at
+  sign-in). The start at sign-in itself is the system's entry, not in this file.
 - Runtime state, held in Rust and never saved: the mode, what the polling saw (`fullscreenApp`,
   `locked`, `covered`) and `paused` (the tray's Pause toggle). The page reads it with
   `GET /api/app` and the stream.
@@ -42,8 +47,9 @@ mode there (the tray, the shortcut and the settings window still work).
   three readings.
 - [desktop/macos.rs](../../src-tauri/src/desktop/macos.rs) (macOS): the window level and the three
   readings.
-- [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the five
-  `/api/app` routes. The Node helper answers the state in
+- [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the
+  `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`, `start-in/last|window|background`,
+  `start-hidden/on|off` and `delete-data`). The Node helper answers the state in
   [app/handler.ts](../../services/system-helper/src/app/handler.ts) and 404 for the rest.
 - Page: [app-client.ts](../../apps/web/src/app/app-client.ts) (requests and the stream),
   [wallpaper.ts](../../apps/web/src/app/wallpaper.ts) (the plan, `WallpaperController`, `AppLink`),
@@ -53,7 +59,13 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Key flows
 
-1. Start: `run()` reads `app.json`, creates the `AppService`, and builds the main window for that
+1. Start: `run()` reads `app.json` and decides the start with `decide_start(saved mode, startIn,
+   startHidden, launched with --autostart, background supported)`: any start follows `startIn`
+   (`last` is the saved mode; background falls back to the window where it is not supported);
+   `startHidden` applies only to the window mode and only when the system started the app with
+   `--autostart`, and then the window is built hidden (the tray's "Show Illusion", a second launch or
+   the settings window's mode switch bring it back). The decision is a pure function with a table
+   test. Then it creates the `AppService` and builds the main window for that
    mode (window: today's window, the address `http://127.0.0.1:<port>/`, closing it quits the app;
    background: the address `/?mode=background`, no decorations, off the taskbar, not resizable,
    hidden until it is behind the icons). The tray and the shortcut come next; if either fails the app
@@ -88,7 +100,8 @@ mode there (the tray, the shortcut and the settings window still work).
    the frame rate is held at 10 fps on top of the quality cap. Sound capture stops while paused.
    Cursor and keyboard reactions are off (the saved settings are not changed). Auto quality never
    goes above High (Max and Ultra are for a window you watch).
-6. Tray: left click (Windows) opens settings, right click shows the menu: Open settings, Pause or
+6. Tray: left click (Windows) opens settings, right click shows the menu: Show Illusion (window mode
+   only; disabled in background mode), Open settings, Pause or
    Resume animation, Next object, Next background, Check for updates, Switch to background or window
    mode (not on Linux), Quit Illusion. Next object and Next background are lines on the stream; the
    wallpaper commits the next id in registry order, wrapping, so the change is saved. Check for
@@ -133,7 +146,9 @@ tray are in-process system calls (Windows: `FindWindowW`, `SendMessageTimeoutW`,
 
 ## Tests
 
-Rust: `app.json` (round trip, bad, oversized), the state body, the switch rules (unavailable, same
+Rust: `app.json` (round trip, old file with only `mode`, each field's default, oversized, the
+read-modify-write), the start decision table, the start choices (rate limit per group, unavailable,
+no data folder), delete-data's path rule, the `--autostart` flag, the state body, the switch rules (unavailable, same
 mode, the 2 s gap), the stream (state first, changes only, commands, 20 lines, one at a time,
 heartbeat, dispose), the router for the `/api/app` routes, the guard (every route, methods, order,
 exact paths), and the pure layout decisions. The Windows code compiles with

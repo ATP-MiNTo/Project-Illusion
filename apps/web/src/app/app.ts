@@ -1,6 +1,6 @@
 import { deriveTheme } from '@pi/colour';
 import { DomInputSource } from '../input/input-source.ts';
-import { loadSettings, watchSettings } from '../persistence/storage.ts';
+import { beginWelcome, loadSettings, watchSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
 import { MediaController } from '../media/media-controller.ts';
 import { MediaPoller } from '../media/media-poller.ts';
@@ -29,6 +29,7 @@ import type { MusicBubble } from './music-bubble.ts';
 import { createNoticeToast } from './notice-toast.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
+import { openWelcome } from './welcome.ts';
 import { AppLink, WallpaperController, commandPatch } from './wallpaper.ts';
 
 function showFatal(root: HTMLElement, message: string): void {
@@ -46,6 +47,8 @@ export type SceneView = 'window' | 'background';
  */
 export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   const wall = view === 'background';
+  // Decided first of all: the update check stores a key of its own, which would hide a first run.
+  const welcome = !wall && beginWelcome();
   const settings = loadSettings();
   const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const store = createAppStore(settings, reducedQuery.matches);
@@ -456,4 +459,19 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   watchSettings((next) => {
     store.set(next);
   });
+
+  // The first run only: the welcome, over the scene.
+  if (welcome) {
+    void openWelcome({
+      store,
+      version: __APP_VERSION__,
+      preview,
+      commit,
+      looksChanged: () => {
+        thumbs?.invalidate('object');
+        thumbs?.invalidate('background');
+      },
+      setMode: setAppMode,
+    });
+  }
 }

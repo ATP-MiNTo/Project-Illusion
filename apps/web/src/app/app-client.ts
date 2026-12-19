@@ -12,6 +12,20 @@ export interface AppInfo {
   readonly paused: boolean;
 }
 
+/** Where the app starts: the mode it was last in, or always the window or the background. */
+export type StartIn = 'last' | 'window' | 'background';
+
+/** What the desktop app says about how it starts (`GET /api/app`, beyond the state). */
+export interface AppStartup {
+  /** The page runs in the desktop app (also true where background mode is not supported). */
+  readonly desktop: boolean;
+  /** The system starts the app at sign-in (read from the system each time). */
+  readonly autostart: boolean;
+  readonly startIn: StartIn;
+  /** Window mode only, and only when the system started the app: the window stays hidden. */
+  readonly startHidden: boolean;
+}
+
 export type AppCommand = 'next-object' | 'next-background';
 
 export type AppEvent =
@@ -53,6 +67,17 @@ export function parseAppInfo(data: unknown): AppInfo | null {
     locked: d.locked,
     covered: d.covered,
     paused: d.paused,
+  };
+}
+
+/** The start-up fields of the `GET /api/app` body, or the plain defaults when they are absent. */
+export function parseAppStartup(data: unknown): AppStartup {
+  const d = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+  return {
+    desktop: d.desktop === true,
+    autostart: d.autostart === true,
+    startIn: d.startIn === 'window' || d.startIn === 'background' ? d.startIn : 'last',
+    startHidden: d.startHidden === true,
   };
 }
 
@@ -98,15 +123,45 @@ async function request(path: string, method: 'GET' | 'POST'): Promise<Response |
   }
 }
 
-/** `GET /api/app`. `null` when the helper does not answer or answers something else. */
-export async function getAppInfo(): Promise<AppInfo | null> {
+/** `GET /api/app`: the state and how the app starts. `null` when the helper does not answer. */
+export async function getAppSetup(): Promise<{
+  readonly info: AppInfo;
+  readonly startup: AppStartup;
+} | null> {
   const response = await request('/api/app', 'GET');
   if (!response?.ok) return null;
   try {
-    return parseAppInfo((await response.json()) as unknown);
+    const data = (await response.json()) as unknown;
+    const info = parseAppInfo(data);
+    return info ? { info, startup: parseAppStartup(data) } : null;
   } catch {
     return null;
   }
+}
+
+/** `GET /api/app`. `null` when the helper does not answer or answers something else. */
+export async function getAppInfo(): Promise<AppInfo | null> {
+  return (await getAppSetup())?.info ?? null;
+}
+
+/** `POST /api/app/autostart/on|off`: true when the app took it (202). */
+export async function setAutostart(on: boolean): Promise<boolean> {
+  return (await request(`/api/app/autostart/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/start-in/<where>`: true when the app took it (202). */
+export async function setStartIn(where: StartIn): Promise<boolean> {
+  return (await request(`/api/app/start-in/${where}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/start-hidden/on|off`: true when the app took it (202). */
+export async function setStartHidden(on: boolean): Promise<boolean> {
+  return (await request(`/api/app/start-hidden/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/delete-data`: true when the app took it (202) and is about to quit. */
+export async function deleteAppData(): Promise<boolean> {
+  return (await request('/api/app/delete-data', 'POST'))?.status === 202;
 }
 
 /** `POST /api/app/mode/<mode>`: true when the app took it (202). */

@@ -3,6 +3,10 @@
 //! polling thread that reads the full-screen, locked and covered states. Everything here runs in
 //! Rust; the page has no Tauri IPC and reaches it only through the guarded `/api/app` routes.
 //!
+//! The start at sign-in is registered with the system from here (Windows and macOS only), and the
+//! delete-data request ends here too: it turns that off, removes the app's files, clears the
+//! webview's data and quits. The settings export is the one download the webviews may make.
+//!
 //! Background mode is for Windows and macOS. On Linux the app is always in window mode (the tray
 //! and the settings window still work).
 
@@ -104,6 +108,8 @@ fn sample() -> Detected {
 }
 
 struct TrayItems {
+    /// "Show Illusion": the window mode's main window (it may be hidden by the hidden start).
+    show: MenuItem<Wry>,
     pause: MenuItem<Wry>,
     mode: Option<MenuItem<Wry>>,
 }
@@ -168,9 +174,30 @@ impl Desktop {
         move |u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
     }
 
+    /// The webview's download hook: only the settings export (see `download`) is saved.
+    fn download_hook(
+        port: u16,
+    ) -> impl Fn(tauri::Webview, tauri::webview::DownloadEvent<'_>) -> bool + Send + Sync + 'static
+    {
+        move |_webview, event| match event {
+            tauri::webview::DownloadEvent::Requested { url, destination } => {
+                match crate::download::destination(&url, port) {
+                    Some(path) => {
+                        *destination = path;
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => true,
+        }
+    }
+
     /// The main window for `mode`. On Windows and macOS the background window is hidden until it
-    /// is behind the icons.
-    pub fn build_main(self: &Arc<Self>, mode: Mode) -> tauri::Result<()> {
+    /// is behind the icons. `visible` is false only for the hidden start (window mode started by
+    /// the system at sign-in): the window exists but stays hidden until the tray or a second
+    /// launch shows it.
+    pub fn build_main(self: &Arc<Self>, mode: Mode, visible: bool) -> tauri::Result<()> {
         let url = self
             .url(if mode == Mode::Background {
                 "?mode=background"
@@ -180,7 +207,8 @@ impl Desktop {
             .ok_or(tauri::Error::InvalidWebviewUrl("invalid address"))?;
         let builder = WebviewWindowBuilder::new(&self.handle, "main", WebviewUrl::External(url))
             .title("Project Illusion")
-            .on_navigation(Self::guard_navigation(self.port));
+            .on_navigation(Self::guard_navigation(self.port))
+            .on_download(Self::download_hook(self.port));
         if mode == Mode::Background {
             let window = builder
                 .decorations(false)
@@ -192,7 +220,11 @@ impl Desktop {
             self.wake.sync(false);
             self.place_wallpaper(&window);
         } else {
-            let window = builder.inner_size(1280.0, 800.0).resizable(true).build()?;
+            let window = builder
+                .inner_size(1280.0, 800.0)
+                .resizable(true)
+                .visible(visible)
+                .build()?;
             // Closing the window quits the whole app (Windows WM_CLOSE, macOS red button).
             let quit = self.handle.clone();
             window.on_window_event(move |event| {
@@ -285,6 +317,7 @@ impl Desktop {
                     .min_inner_size(760.0, 520.0)
                     .theme(Some(tauri::Theme::Dark))
                     .on_navigation(Self::guard_navigation(this.port))
+                    .on_download(Self::download_hook(this.port))
                     .build();
             if let Ok(window) = built {
                 // Closing only hides it: the tray opens it again.
@@ -300,14 +333,22 @@ impl Desktop {
         });
     }
 
-    /// A second launch: the window mode focuses the window, the background mode shows settings.
-    pub fn second_launch(self: &Arc<Self>) {
-        if self.app.snapshot().mode == Mode::Background {
-            self.show_settings();
-        } else if let Some(window) = self.handle.get_webview_window("main") {
+    /// Shows the window mode's main window (also when the hidden start left it hidden).
+    fn show_main(&self) {
+        if let Some(window) = self.handle.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
+        }
+    }
+
+    /// A second launch: the window mode shows and focuses the window, the background mode shows
+    /// settings.
+    pub fn second_launch(self: &Arc<Self>) {
+        if self.app.snapshot().mode == Mode::Background {
+            self.show_settings();
+        } else {
+            self.show_main();
         }
     }
 
@@ -319,7 +360,7 @@ impl Desktop {
         // Off the event loop's thread: the old window is destroyed and a new one built.
         std::thread::spawn(move || {
             if let Some(dir) = &this.data_dir {
-                let _ = appmode::write_mode(dir, mode);
+                let _ = appmode::update_prefs(dir, |p| p.mode = mode);
             }
             *locked(&this.poller) = None;
             if let Some(old) = this.handle.get_webview_window("main") {
@@ -333,7 +374,7 @@ impl Desktop {
                 }
             }
             this.app.set_mode(mode);
-            let _ = this.build_main(mode);
+            let _ = this.build_main(mode, true);
             this.refresh_tray();
             this.switching.store(false, Ordering::SeqCst);
         });
@@ -343,6 +384,7 @@ impl Desktop {
     fn refresh_tray(&self) {
         let snap = self.app.snapshot();
         if let Some(items) = &*locked(&self.tray) {
+            let _ = items.show.set_enabled(snap.mode == Mode::Window);
             let _ = items.pause.set_text(if snap.paused {
                 "Resume animation"
             } else {
@@ -361,6 +403,7 @@ impl Desktop {
     fn on_menu(self: &Arc<Self>, id: &str) {
         match id {
             "settings" => self.show_settings(),
+            "show" => self.show_main(),
             "pause" => {
                 self.app.toggle_paused();
                 self.refresh_tray();
@@ -391,6 +434,7 @@ impl Desktop {
     /// The tray icon and its menu. A left click opens settings; a right click shows the menu.
     pub fn build_tray(self: &Arc<Self>) -> tauri::Result<()> {
         let h = &self.handle;
+        let show = MenuItem::with_id(h, "show", "Show Illusion", true, None::<&str>)?;
         let settings = MenuItem::with_id(h, "settings", "Open settings", true, None::<&str>)?;
         let pause = MenuItem::with_id(h, "pause", "Pause animation", true, None::<&str>)?;
         let next_object = MenuItem::with_id(h, "next-object", "Next object", true, None::<&str>)?;
@@ -410,6 +454,7 @@ impl Desktop {
         let quit = MenuItem::with_id(h, "quit", "Quit Illusion", true, None::<&str>)?;
         let sep = PredefinedMenuItem::separator(h)?;
         let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![
+            &show,
             &settings,
             &pause,
             &next_object,
@@ -424,7 +469,7 @@ impl Desktop {
         }
         items.push(&quit);
         let menu = Menu::with_items(h, &items)?;
-        *locked(&self.tray) = Some(TrayItems { pause, mode });
+        *locked(&self.tray) = Some(TrayItems { show, pause, mode });
         self.refresh_tray();
 
         let on_menu = Arc::clone(self);
@@ -470,6 +515,77 @@ impl Desktop {
     }
 }
 
+impl Desktop {
+    /// The system's start-at-sign-in entry. Only the Windows run value and the macOS launch
+    /// agent exist; elsewhere there is nothing to read.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn autostart_enabled(&self) -> Option<bool> {
+        self.handle
+            .try_state::<tauri_plugin_autostart::AutoLaunchManager>()?
+            .is_enabled()
+            .ok()
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[allow(clippy::unused_self)]
+    fn autostart_enabled(&self) -> Option<bool> {
+        None
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    fn set_autostart(&self, on: bool) -> bool {
+        let Some(manager) = self
+            .handle
+            .try_state::<tauri_plugin_autostart::AutoLaunchManager>()
+        else {
+            return false;
+        };
+        if on {
+            manager.enable().is_ok()
+        } else {
+            manager.disable().is_ok()
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[allow(clippy::unused_self)]
+    fn set_autostart(&self, _on: bool) -> bool {
+        false
+    }
+
+    /// Turns the start at sign-in off, removes `app.json` and the `update` folder (fixed names in
+    /// the app's own data folder), clears the webview's data and quits. The work runs off the
+    /// caller's thread, after the answer has had time to go out. False when it refused.
+    fn delete_all(self: &Arc<Self>) -> bool {
+        let Some(dir) = self.data_dir.clone() else {
+            return false;
+        };
+        let identifier = self.handle.config().identifier.clone();
+        // Refused before anything is touched when the folder is not the app's own.
+        if dir.file_name().and_then(|n| n.to_str()) != Some(identifier.as_str())
+            || !dir.is_absolute()
+        {
+            return false;
+        }
+        let this = Arc::clone(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = this.set_autostart(false);
+            // The page already removed its own keys; this also flushes the webview's store.
+            let target = this
+                .handle
+                .get_webview_window("main")
+                .or_else(|| this.handle.get_webview_window("settings"));
+            if let Some(window) = target {
+                let _ = window.clear_all_browsing_data();
+            }
+            let _ = appmode::delete_data(&dir, &identifier);
+            this.handle.exit(0);
+        });
+        true
+    }
+}
+
 impl AppActions for Arc<Desktop> {
     fn switch_mode(&self, mode: Mode) -> bool {
         self.switch(mode)
@@ -477,5 +593,17 @@ impl AppActions for Arc<Desktop> {
 
     fn open_settings(&self) {
         self.show_settings();
+    }
+
+    fn autostart_enabled(&self) -> Option<bool> {
+        Desktop::autostart_enabled(self)
+    }
+
+    fn set_autostart(&self, on: bool) -> bool {
+        Desktop::set_autostart(self, on)
+    }
+
+    fn delete_data(&self) -> bool {
+        self.delete_all()
     }
 }

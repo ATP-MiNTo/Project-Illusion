@@ -161,7 +161,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 
 const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
 
-const fieldSchemas = {
+/** One schema for each setting, by its key. The strict import check uses them as they are. */
+export const fieldSchemas = {
   object: z.enum(OBJECT_IDS),
   background: z.enum(BACKGROUND_IDS),
   objectPreset: z.enum(PRESET_IDS),

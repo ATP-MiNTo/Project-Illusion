@@ -238,4 +238,5 @@ written yet, deferred by the owner, see
 | Updates | [features/updates.md](features/updates.md) | Built |
 | Desktop app | [features/desktop-app.md](features/desktop-app.md) | Partial |
 | Background mode | [features/background-mode.md](features/background-mode.md) | Built |
+| First-run welcome | [features/welcome.md](features/welcome.md) | Built |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |
