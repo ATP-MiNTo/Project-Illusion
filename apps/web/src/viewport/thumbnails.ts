@@ -13,8 +13,11 @@ import type { Stage } from './stage.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
 
-export const THUMB_WIDTH = 144;
-export const THUMB_HEIGHT = 108;
+/** Twice the largest tile on screen (a 4-column studio tile is about 140 CSS px), so a 2x screen is sharp. */
+export const THUMB_WIDTH = 288;
+export const THUMB_HEIGHT = 216;
+/** Pixels per logical pixel in a tile, so backgrounds draw the same pattern, only sharper. */
+const THUMB_SCALE = 2;
 const HALF_HEIGHT = 1.28;
 /** The live preview redraws at most this often, in seconds: a readback stalls the GPU pipeline. */
 const PREVIEW_INTERVAL = 1 / 30;
@@ -319,7 +322,8 @@ export class Thumbnails {
             gravity: this.stage.plainGravity,
           })
         : null;
-    background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
+    // The pattern keeps its size on the tile (144 by 108 logical pixels); only the pixels double.
+    background?.setSize(THUMB_WIDTH / THUMB_SCALE, THUMB_HEIGHT / THUMB_SCALE, THUMB_SCALE);
     background?.setDetail(2);
     // Drawn first when a look tile puts an object in front of it (it writes no depth).
     if (background) background.mesh.renderOrder = -1;

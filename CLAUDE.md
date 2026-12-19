@@ -139,6 +139,12 @@ Not yet present, because those tests are deferred: `test:scripts`.
   (`GetLastInputInfo` on Windows, Core Graphics on macOS) with in-process calls, no shell and no
   child, and one full-screen window (`saver`) on the primary screen; it never holds the system awake.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
+- The desktop app opens one outside address in the person's browser: the About page's link to
+  `https://github.com/ATP-MiNTo/Project-Illusion` (a constant). The page has no IPC, so its
+  navigation guard refuses every address except its own page and, for exactly that constant, asks
+  the system to open it (Windows `ShellExecuteW` with the constant wide string and "open"; macOS
+  `/usr/bin/open` by absolute path with the constant as the only argument, no shell), at most once
+  in 2 s. Nothing from input reaches the call and the app makes no network request itself.
 - No external network calls, with one narrow exception: only the desktop app's Rust backend may
   make one request type, the update check and download against the GitHub releases of
   `ATP-MiNTo/Project-Illusion`, only when the page asks (`POST /api/update/check`, `/download` or

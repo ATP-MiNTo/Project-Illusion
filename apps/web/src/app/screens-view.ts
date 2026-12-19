@@ -132,12 +132,6 @@ export function createScreensGroup(refresh: () => Promise<void>): {
       body.append(picture);
       if (screens.length === 1) {
         picture.classList.add('is-disabled');
-        body.append(
-          el('p', {
-            class: 'note',
-            text: 'Only one screen found. Per-screen looks need a second screen.',
-          }),
-        );
       }
       for (const screen of screens) {
         if (!screen.primary) body.append(row(screen, looks));

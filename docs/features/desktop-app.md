@@ -126,7 +126,7 @@ run `--install-update`.
    `HOMEBASE_HUB_TOKEN` once, then removes the token from the process environment so no child
    inherits it. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
    copy may still be exiting after an update); if that fails, show a dialog and exit.
-   Start the server, then open the window for the saved mode on the server's URL (`/` or `/?mode=background`). Only same-origin navigation is allowed (the query is allowed).
+   Start the server, then open the window for the saved mode on the server's URL (`/` or `/?mode=background`). Only same-origin navigation is allowed (the query is allowed). One exception (0.27.1, `desktop/outside.rs`): a navigation to exactly `https://github.com/ATP-MiNTo/Project-Illusion` (the About page's link, which has no `target` in the desktop app) is refused like any other outside address and the app opens it in the system browser instead: Windows `ShellExecuteW` with the constant wide string and "open", macOS `/usr/bin/open` by absolute path with the constant as its only argument, no shell, nothing from input, at most one open in 2 s. Unit tests cover the guard decision (the constant opens; prefixes, suffixes, other hosts, ports, schemes and the trailing slash are refused).
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
    bundle is served from memory with `Content-Type`, `X-Content-Type-Options: nosniff` and
    `Cache-Control` `no-store` for `index.html`, immutable for the hashed files under `assets/` and

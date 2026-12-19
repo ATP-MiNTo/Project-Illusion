@@ -50,17 +50,33 @@ a dated entry for that version. There is no "Unreleased" section.
   shows "Your presets" above "Save current look as"; "Your data" is one row with a compact
   "Delete data…" button. The Music page shows a yellow "The music bubble shows only in window mode."
   beside its title in background mode. Background > Screens greys out the picture with a note when
-  only one screen is found.
+  only one screen is found (the note was removed again later in this version).
 - Floating moved again, from Motion to Customise > Effects (Object half) as a tile with a picture.
 - "Save as new preset" is greyed out while the settings equal a saved preset.
 - Auto-hide menu button sits above App mode in Advanced and the settings General page.
 
+- Home's Quick changes are Calm ↔ Lively and Colour only (Size stays in Customise). The Colour slider
+  on Home and Hue in Customise > Colour are never greyed by a Rainbow: moving them turns that
+  Rainbow off (both layers on Home and under Both) and sets the hue; a swatch does the same.
+- Picker thumbnails and live previews are drawn at twice the pixels (288 by 216), so they are
+  sharp on a 2x screen. Backgrounds keep the same pattern size on the tile.
+- About page: one line with "Project Illusion" and a link to github.com/ATP-MiNTo/Project-Illusion.
+  In the desktop app the link opens in the system browser (the only outside address the app opens,
+  by Windows `ShellExecuteW` or macOS `/usr/bin/open`, at most once in 2 s). "Show the welcome again"
+  and the version note are gone from About.
+
 ### Removed
 
 - The gear button and the App view. Their settings are in Customise > Advanced.
+- The "Only one screen found..." note (the greyed picture stays) and the "Always paused while the
+  screen is locked." note.
 
 ### Fixed
 
+- Windows wallpaper: the window no longer takes the pointer (like macOS), so the system cursor and
+  the desktop icons behave normally and no white dot shows at the pointer.
+- Wallpaper and screensaver windows are built without the window shadow, which made Windows inset
+  the picture by the frame thickness and left a gap at the edges and the bottom of the screen.
 - After a reload with no update check due, the page now still reads the update state once, so the
   update pill and its options are right from the start.
 - The "Show music bubble" switch no longer floats alone under the Sound text: it is a normal row

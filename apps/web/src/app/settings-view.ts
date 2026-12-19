@@ -16,7 +16,9 @@ import {
 } from './settings-data.ts';
 import { probeAudio, probeNotify, probeSystem } from './settings-probes.ts';
 import { LazyThumbs } from './settings-thumbs.ts';
-import { openWelcome } from './welcome.ts';
+
+/** The project's source, the one outside address the About page shows. */
+const PROJECT_URL = 'https://github.com/ATP-MiNTo/Project-Illusion';
 
 type PageId =
   | 'general'
@@ -67,6 +69,7 @@ export function startSettings(root: HTMLElement): void {
     store.set({ appAvailable: setup.info.available, appMode: setup.info.mode });
     startup.show(setup.info.available, setup.startup);
     deleteData.setShown(setup.startup.desktop);
+    markDesktop(setup.startup.desktop);
     screens.show(setup.startup);
     saver.show(setup.startup);
     setSaverShown(setup.startup.saverAvailable);
@@ -124,33 +127,28 @@ export function startSettings(root: HTMLElement): void {
   page('music', s.music);
   page('notifications', ...s.notifications.slice(0, 1));
   page('performance', s.performance);
-  const welcomeAgain = el('button', {
-    class: 'wide-btn',
-    text: 'Show the welcome again',
-    attrs: { type: 'button' },
+  // The project name and where the source lives, on one line. In the browser build it is an
+  // ordinary link in a new tab. The desktop page has no way to open one itself, so there the link
+  // has no target and the app's navigation guard opens it in the system browser (see
+  // desktop-app.md).
+  const sourceLink = el('a', {
+    class: 'about-link',
+    text: 'github.com/ATP-MiNTo/Project-Illusion',
+    attrs: { href: PROJECT_URL, target: '_blank', rel: 'noopener noreferrer' },
   });
-  welcomeAgain.addEventListener('click', () => {
-    void openWelcome({
-      store,
-      version: __APP_VERSION__,
-      preview,
-      commit,
-      looksChanged: () => {
-        thumbs.invalidate('object');
-        thumbs.invalidate('background');
-      },
-      setMode: async (mode) => {
-        const ok = await setAppMode(mode);
-        await refreshApp();
-        return ok;
-      },
-    });
-  });
+  const markDesktop = (desktop: boolean): void => {
+    if (!desktop) return;
+    sourceLink.removeAttribute('target');
+    sourceLink.removeAttribute('rel');
+  };
   page(
     'about',
-    el('div', { class: 'about-name', text: 'Project Illusion' }),
-    el('p', { class: 'note', text: `Version ${__APP_VERSION__}` }),
-    welcomeAgain,
+    el(
+      'div',
+      { class: 'about-line' },
+      el('span', { class: 'about-name', text: 'Project Illusion' }),
+      sourceLink,
+    ),
     deleteData.root,
   );
 

@@ -35,7 +35,7 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
    Since 0.27.1 the Home preset cards use the same machinery: `Thumbnails.startLookPreview(look, canvas)` plays a whole look (its background and object in its own colours, speeds, spin and direction; no effects) in a canvas over the card's picture; see [app-shell.md](app-shell.md).
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
-4. A thumbnail is drawn into one 144 by 108 render target on the main renderer, read into one
+4. A thumbnail is drawn into one 288 by 216 (twice the size a tile shows at, so a 2x screen is sharp) render target on the main renderer, read into one
    reused buffer and put straight into the tile's canvas with `putImageData` (no PNG, no `<img>`,
    no flatten canvas). The canvas keeps the pixels bottom row first and `.tile-image` flips it with
    CSS, like the live preview. The canvas is `aria-hidden`; the button's `aria-label` names the tile.
@@ -69,6 +69,7 @@ a little memory held for the 14 instances (6 objects, 8 backgrounds) against a s
 
 ## Tests
 
+Playwright (`e2e/pickers.spec.ts`, own describe with `reducedMotion: 'no-preference'`): hovering a Scene tile in Customise changes its live canvas over time.
 Planned: unit for drag versus click. Playwright: arrows at both ends, drag, selection. Tests are not
 written yet (deferred by the owner).
 

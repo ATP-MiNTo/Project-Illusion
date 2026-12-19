@@ -17,6 +17,7 @@
 pub mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
+mod outside;
 #[cfg(windows)]
 mod win32;
 
@@ -355,9 +356,18 @@ impl Desktop {
             .ok()
     }
 
-    /// The page never leaves its own origin (the query is allowed).
+    /// The page never leaves its own origin (the query is allowed). The one other address, the
+    /// project link on the About page, is refused too and opened in the system browser instead
+    /// (see `outside.rs`).
     fn guard_navigation(port: u16) -> impl Fn(&Url) -> bool + Send + 'static {
-        move |u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
+        move |u| match outside::decide(u, port) {
+            outside::Decision::Allow => true,
+            outside::Decision::Open => {
+                outside::open_project();
+                false
+            }
+            outside::Decision::Refuse => false,
+        }
     }
 
     /// The webview's download hook: only the settings export (see `download`) is saved.
@@ -553,6 +563,7 @@ impl Desktop {
                 .on_navigation(Self::guard_navigation(self.port))
                 .on_download(Self::download_hook(self.port))
                 .decorations(false)
+                .shadow(false)
                 .skip_taskbar(true)
                 .resizable(false)
                 .focusable(false)
@@ -615,8 +626,14 @@ impl Desktop {
                 .iter()
                 .map(|(w, h, r)| (*h, *r, w.label() == "main" || !hidden))
                 .collect();
+            let targets: Vec<WebviewWindow> = items.into_iter().map(|(w, _, _)| w).collect();
             let _ = self.handle.run_on_main_thread(move || {
                 let _ = win32::attach_all(&list);
+                // Like macOS: the window ignores the pointer, so the system cursor and the
+                // desktop icons behave as they do on any wallpaper (no page cursor, no dot).
+                for target in &targets {
+                    let _ = target.set_ignore_cursor_events(true);
+                }
             });
         }
         #[cfg(target_os = "macos")]
@@ -775,6 +792,7 @@ impl Desktop {
             .on_navigation(Self::guard_navigation(self.port))
             .on_download(Self::download_hook(self.port))
             .decorations(false)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .resizable(false)

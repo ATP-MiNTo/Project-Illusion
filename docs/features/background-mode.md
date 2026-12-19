@@ -82,8 +82,12 @@ mode there (the tray, the shortcut and the settings window still work).
    that `WorkerW`. The layout is decided from which windows exist, not from a build number
    (`decide_attach`). The window loses `WS_POPUP` and `WS_CAPTION`, gains `WS_CHILD`, and is sized to
    its own monitor's rectangle (the primary one for the main window) moved into the parent's client coordinates (the parent spans the
-   virtual screen, so its origin can be negative). Every wallpaper window attaches to the same parent. The icons stay above it, so clicks reach them
-   and the window does not ignore the cursor itself.
+   virtual screen, so its origin can be negative). Every wallpaper window attaches to the same parent. The icons stay above it, so clicks reach them.
+   Like macOS, the window ignores cursor events (`set_ignore_cursor_events(true)` after the attach),
+   so the system cursor and the icons behave as on any wallpaper and the page's `cursor: none` never
+   shows as a dot. The wallpaper and saver windows are built with `shadow(false)`: the default
+   undecorated shadow makes the OS inset the client area by the frame thickness (about 8 px), which left
+   a gap at the edges and the bottom of the screen.
 3. macOS wallpaper: the window level is `CGWindowLevelForKey(kCGDesktopWindowLevelKey)` (below the
    icons), the collection behaviour is can join all Spaces, stationary and ignores cycle, mouse
    events are ignored, the frame is the window's own display, and the activation policy is Accessory (no
@@ -174,8 +178,8 @@ TypeScript side has no tests yet (deferred).
 - The Windows attach, the detection and the macOS window level are not verified on a real machine.
   Windows 11 24H2 is the layout most likely to need a fix.
 - The wallpaper covers every screen since 0.25.0; `covered` and the pause readings still look at the primary screen only (see [screens.md](screens.md)).
-- On Windows the window does not ignore the cursor itself: it sits below the icons, which cover the
-  desktop, so the icons receive the clicks.
+- On Windows the window ignores cursor events like on macOS: the icons receive the
+  clicks and no page cursor is drawn over the wallpaper.
 - A second `GET /api/app/stream` ends the first (like the notice stream) instead of being refused.
 - `Check for updates` in the tray also runs when `updateCheck` is off, like the footer pill.
 - Linux: no background mode; `available` is false there, so the page shows no mode control.

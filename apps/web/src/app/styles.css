@@ -2080,9 +2080,29 @@ html.settings-window #app {
   max-width: 560px;
 }
 
+.about-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
 .about-name {
   font-size: 16px;
   font-weight: 650;
+}
+
+.about-link {
+  color: inherit;
+  opacity: 0.75;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-link:hover,
+.about-link:focus-visible {
+  opacity: 1;
 }
 
 /* Runtime status lines of services the settings window does not run. */

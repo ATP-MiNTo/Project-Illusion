@@ -7,7 +7,7 @@ Status: Built. PRD: [5.7](../PRD.md#57-behaviour). Spec: [5](../TECH_SPEC.md#5-s
 On the very first run, a short three-step welcome over the scene: how to run Illusion (window or
 background), a starting look, and, to finish, the tray and the start at sign-in. It shows once. It
 does not show after an update or at a later start, and it comes back only after the person deleted
-the app's data (see [desktop-app.md](desktop-app.md)) or asks for it in the About page.
+the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer reopens it (0.27.1).
 
 ## Data model
 
@@ -31,8 +31,7 @@ the app's data (see [desktop-app.md](desktop-app.md)) or asks for it in the Abou
 - [welcome.ts](../../apps/web/src/app/welcome.ts): `openWelcome`, the dialog.
 - [welcome-looks.ts](../../apps/web/src/app/welcome-looks.ts): the looks (from the package) and `currentLook`.
 - [app.ts](../../apps/web/src/app/app.ts) calls `beginWelcome` first of all in the window view and
-  `openWelcome` after the scene runs; [settings-view.ts](../../apps/web/src/app/settings-view.ts) has
-  "Show the welcome again" in the About page.
+  `openWelcome` after the scene runs.
 
 ## Key flows
 
@@ -54,9 +53,6 @@ the app's data (see [desktop-app.md](desktop-app.md)) or asks for it in the Abou
    route is called when the box is ticked, the dialog closes and, when the chosen mode differs from the
    running one (Background chosen), `POST /api/app/mode/background` is called last (the page reloads as
    the wallpaper).
-5. About, "Show the welcome again" opens the same dialog in the settings window (the mode switch from
-   there does not reload that window). Done there writes the marker again and, if Window or Background
-   differs from the running mode, switches to it.
 
 ## Outside calls
 

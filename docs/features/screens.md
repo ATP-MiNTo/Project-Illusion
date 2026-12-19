@@ -5,7 +5,7 @@ Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_
 ## Purpose
 
 Background mode draws the wallpaper on every connected screen, and each screen but the main one can
-show something of its own (with only one screen the layout picture is greyed out and a note says "Only one screen found. Per-screen looks need a second screen."): the same look as the main screen (the default), the look of a saved
+show something of its own (with only one screen the layout picture is greyed out): the same look as the main screen (the default), the look of a saved
 preset, or nothing. On Windows one scene can also span all the screens. It is for a person with a
 second or third monitor who wants a different look on each. Window mode is unchanged (one window,
 on whichever screen the person puts it). Linux has no background mode, so none of this applies

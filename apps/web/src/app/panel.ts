@@ -156,6 +156,17 @@ function layerPatch(
   return patch;
 }
 
+/**
+ * Moving a hue (or picking a swatch) takes the colour back from a Rainbow: this turns off the
+ * Rainbow of each layer in `layer` that has it on. Empty when none does.
+ */
+function rainbowOffPatch(layer: ColourLayer, s: Readonly<AppState>): Partial<Settings> {
+  const patch: Partial<Settings> = {};
+  if (layer !== 'background' && s.rainbowObject) patch.rainbowObject = false;
+  if (layer !== 'object' && s.rainbowBackground) patch.rainbowBackground = false;
+  return patch;
+}
+
 /** The hue and strength of one colour layer. Both shows the object's. */
 function layerValues(s: Readonly<AppState>, layer: ColourLayer): { hue: number; strength: number } {
   return layer === 'background'
@@ -166,13 +177,6 @@ function layerValues(s: Readonly<AppState>, layer: ColourLayer): { hue: number; 
 /** 'object', 'background' and 'both' as 0, 1 and 2, so a subscription key needs no string. */
 function layerIndex(layer: ColourLayer): number {
   return layer === 'object' ? 0 : layer === 'background' ? 1 : 2;
-}
-
-/** Which layers have Rainbow on, in the words of the tooltips. Empty when neither does. */
-function rainbowScope(s: Readonly<AppState>): string {
-  if (s.rainbowObject && s.rainbowBackground) return 'both';
-  if (s.rainbowObject) return 'the object';
-  return s.rainbowBackground ? 'the background' : '';
 }
 
 /**
@@ -706,22 +710,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   });
 
-  // Home's Size: a second slider on the same setting.
-  const homeSize = createSlider({
-    label: 'Size',
-    min: SIZE_MIN,
-    max: SIZE_MAX,
-    step: SIZE_STEP,
-    value: state.size,
-    format: (v) => `${String(Math.round(v * 100))}%`,
-    onInput: (v) => {
-      ctx.preview({ size: v });
-    },
-    onChange: (v) => {
-      ctx.commit({ size: v });
-    },
-  });
-
   // 6. Colour: presets, hue, strength.
   const presetButtons = new Map<PresetId, HTMLButtonElement>();
   const presets = el('div', {
@@ -741,12 +729,19 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     );
     b.addEventListener('click', () => {
       const layer = store.get().colourLayer;
-      ctx.commit(layerPatch(layer, { preset: id, hue: p.hue, strength: p.strength }));
+      ctx.commit({
+        ...layerPatch(layer, { preset: id, hue: p.hue, strength: p.strength }),
+        ...rainbowOffPatch(layer, store.get()),
+      });
       settleColour(ctx, layer);
     });
     presetButtons.set(id, b);
     presets.append(b);
   }
+  // The Rainbows a drag has already turned off: the preview changed the state, so the commit at
+  // the release has to remember them to save them.
+  let customiseRainbowOff: Partial<Settings> = {};
+  let homeRainbowOff: Partial<Settings> = {};
   const hue = createSlider({
     label: 'Hue',
     className: 'slider-hue',
@@ -756,11 +751,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     value: layerValues(state, state.colourLayer).hue,
     format: (v) => `${String(Math.round(v))}°`,
     onInput: (v) => {
-      ctx.preview(layerPatch(store.get().colourLayer, { hue: v }));
+      const layer = store.get().colourLayer;
+      customiseRainbowOff = { ...customiseRainbowOff, ...rainbowOffPatch(layer, store.get()) };
+      ctx.preview({ ...layerPatch(layer, { hue: v }), ...customiseRainbowOff });
     },
     onChange: (v) => {
       const layer = store.get().colourLayer;
-      ctx.commit(layerPatch(layer, { hue: v }));
+      const off = { ...customiseRainbowOff, ...rainbowOffPatch(layer, store.get()) };
+      customiseRainbowOff = {};
+      ctx.commit({ ...layerPatch(layer, { hue: v }), ...off });
       settleColour(ctx, layer);
     },
   });
@@ -791,10 +790,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     value: state.objectHue,
     format: (v) => `${String(Math.round(v))}°`,
     onInput: (v) => {
-      ctx.preview(layerPatch('both', { hue: v }));
+      homeRainbowOff = { ...homeRainbowOff, ...rainbowOffPatch('both', store.get()) };
+      ctx.preview({ ...layerPatch('both', { hue: v }), ...homeRainbowOff });
     },
     onChange: (v) => {
-      ctx.commit(layerPatch('both', { hue: v }));
+      const off = { ...homeRainbowOff, ...rainbowOffPatch('both', store.get()) };
+      homeRainbowOff = {};
+      ctx.commit({ ...layerPatch('both', { hue: v }), ...off });
       settleColour(ctx, 'both');
     },
   });
@@ -1190,7 +1192,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'Slow down when windows cover the desktop',
     'bgSlowCovered',
   );
-  const bgNote = el('p', { class: 'note', text: 'Always paused while the screen is locked.' });
   const updatePillLabel = el('span', { class: 'update-pill-label' });
   const updatePill = el(
     'button',
@@ -1374,7 +1375,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     bgPauseFullscreenRow.root,
     bgPauseBatteryRow.root,
     bgSlowCoveredRow.root,
-    bgNote,
   );
 
   // The studio: a side list of sections and one pane at a time. Each pane holds the group (or
@@ -1799,7 +1799,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ),
       homeSpeed,
       homeHue.root,
-      homeSize.root,
     ),
     el('div', { class: 'customise-row' }, advancedButton, customiseButton),
   );
@@ -2160,8 +2159,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { immediate: true },
   );
   // The colour controls follow the layer rules. Hiding the object takes Object and Both away, and
-  // a Rainbow greys the swatches and Hue of its own layer, and only the Hue under Both. All
-  // reasons are worked out here, in one place, so none overwrites another. Runtime only: nothing
+  // the layer follows a Rainbow that was just turned on. Runtime only: nothing
   // is saved.
   let seenHidden = false;
   let seenRainbowObject = state.rainbowObject;
@@ -2191,54 +2189,29 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           layerBeforeHide = null;
         }
       }
-      const scope = rainbowScope(s);
       if (rainbowTurnedOn && layer !== 'both') layer = layerAfterRainbow(layer, s);
       if (layer !== s.colourLayer) ctx.preview({ colourLayer: layer });
 
       const hiddenReason = 'The object is hidden';
-      const rainbowReason = scope === '' ? '' : `Rainbow is on for ${scope}`;
       colourLayer.setDisabled('object', s.hidden, hiddenReason);
       colourLayer.setDisabled('both', s.hidden, hiddenReason);
-      // The selected layer's own rainbow decides its colour, so its swatches and Hue wait. Both
-      // keeps its swatches and Strength, and only the Hue waits while any rainbow runs.
-      const hueHolds =
-        layer === 'object'
-          ? s.rainbowObject
-          : layer === 'background'
-            ? s.rainbowBackground
-            : scope !== '';
-      const swatchesHold = layer !== 'both' && hueHolds;
-      for (const b of presetButtons.values()) b.disabled = swatchesHold;
-      presets.title = swatchesHold ? rainbowReason : '';
-      hue.setDisabled(hueHolds);
-      hue.root.title = hueHolds ? rainbowReason : '';
     },
     { immediate: true },
   );
   store.subscribe(
     (s) => s.size,
     (v) => {
-      for (const slider of [size, homeSize]) {
-        slider.setValue(v);
-        slider.setValueText(`${String(Math.round(v * 100))}%`);
-      }
+      size.setValue(v);
+      size.setValueText(`${String(Math.round(v * 100))}%`);
     },
   );
-  // Home's Colour shows the object's hue (both layers move together) and waits for any Rainbow.
+  // Home's Colour shows the object's hue (both layers move together).
   store.subscribe(
     (s) => s.objectHue,
     (v) => {
       homeHue.setValue(v);
       homeHue.setValueText(`${String(Math.round(v))}°`);
     },
-  );
-  store.subscribe(
-    (s) => rainbowScope(s),
-    (scope) => {
-      homeHue.setDisabled(scope !== '');
-      homeHue.root.title = scope === '' ? '' : `Rainbow is on for ${scope}`;
-    },
-    { immediate: true },
   );
   // The colour controls show the layer that is selected.
   store.subscribe(
