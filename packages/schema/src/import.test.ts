@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { IMPORT_MAX_BYTES, buildSettingsExport, parseSettingsImport } from './import.ts';
+import {
+  EXPORT_VERSION,
+  IMPORT_MAX_BYTES,
+  buildSettingsExport,
+  parseSettingsImport,
+} from './import.ts';
+import { LOOKS_MAX, LOOK_NAME_MAX, defaultLook, starterLooks } from './looks.ts';
+import type { LookEntry } from './looks.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 import type { Settings } from './settings.ts';
 import { STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';
@@ -7,7 +14,7 @@ import { STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';
 const file = (over: Record<string, unknown> = {}): string =>
   JSON.stringify({
     app: 'illusion',
-    version: STORAGE_VERSION,
+    version: EXPORT_VERSION,
     exported: '2026-12-19',
     settings: { object: 'cube', size: 1.25 },
     ...over,
@@ -20,12 +27,65 @@ const refused = (text: string, reason: string): void => {
 describe('buildSettingsExport', () => {
   it('writes the marker, the version, the date and every setting, and reads back whole', () => {
     const settings: Settings = { ...DEFAULT_SETTINGS, object: 'mobius', quality: 'high' };
-    const text = buildSettingsExport(settings, '2026-12-19T10:00:00.000Z');
+    const looks = starterLooks();
+    const text = buildSettingsExport(settings, '2026-12-19T10:00:00.000Z', looks);
     const data = JSON.parse(text) as Record<string, unknown>;
     expect(data.app).toBe('illusion');
-    expect(data.version).toBe(STORAGE_VERSION);
+    expect(data.version).toBe(2);
     expect(data.exported).toBe('2026-12-19T10:00:00.000Z');
-    expect(parseSettingsImport(text)).toEqual({ ok: true, settings });
+    expect(parseSettingsImport(text)).toEqual({ ok: true, settings, looks });
+  });
+
+  it('fits 24 looks with 40 character names under the 64 KiB cap', () => {
+    const looks: LookEntry[] = Array.from({ length: LOOKS_MAX }, (_, i) => ({
+      id: `look-${String(i)}`.padEnd(40, 'x'),
+      name: `${String(i)}`.padEnd(LOOK_NAME_MAX, 'N'),
+      look: defaultLook(),
+    }));
+    const text = buildSettingsExport({ ...DEFAULT_SETTINGS }, '2026-12-19T10:00:00.000Z', looks);
+    expect(text.length).toBeLessThan(IMPORT_MAX_BYTES);
+    expect(parseSettingsImport(text)).toMatchObject({ ok: true, looks });
+  });
+});
+
+describe('parseSettingsImport looks', () => {
+  const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: 'calm',
+    name: 'Calm',
+    look: { object: 'cube' },
+    ...over,
+  });
+
+  it('takes a version 1 file as settings only, with no looks', () => {
+    expect(parseSettingsImport(file({ version: 1 }))).toMatchObject({ ok: true, looks: null });
+    refused(file({ version: 1, looks: [] }), 'not-illusion');
+  });
+
+  it('takes a version 2 file with or without the list', () => {
+    expect(parseSettingsImport(file())).toMatchObject({ ok: true, looks: null });
+    expect(parseSettingsImport(file({ looks: [] }))).toMatchObject({ ok: true, looks: [] });
+    const got = parseSettingsImport(file({ looks: [entry()] }));
+    expect(got.ok && got.looks).toEqual([
+      { id: 'calm', name: 'Calm', look: { ...defaultLook(), object: 'cube' } },
+    ]);
+  });
+
+  it('refuses a bad list as a whole', () => {
+    const bad: unknown[] = [
+      'x',
+      [entry({ extra: 1 })],
+      [entry({ id: 'Bad Id' })],
+      [entry({ id: '' })],
+      [entry({ name: '' })],
+      [entry({ name: ' padded ' })],
+      [entry({ name: 'x'.repeat(41) })],
+      [entry({ look: { object: 'sphere' } })],
+      [entry({ look: { quality: 'low' } })],
+      [entry({ look: [] })],
+      [entry(), entry({ name: 'Other' })],
+      Array.from({ length: LOOKS_MAX + 1 }, (_, i) => entry({ id: `a${String(i)}` })),
+    ];
+    for (const looks of bad) refused(file({ looks }), 'invalid-values');
   });
 });
 
@@ -35,6 +95,7 @@ describe('parseSettingsImport', () => {
     expect(got).toEqual({
       ok: true,
       settings: { ...DEFAULT_SETTINGS, object: 'cube', size: 1.25 },
+      looks: null,
     });
   });
 
@@ -43,6 +104,7 @@ describe('parseSettingsImport', () => {
     expect(parseSettingsImport(file({ settings: {} }))).toEqual({
       ok: true,
       settings: { ...DEFAULT_SETTINGS },
+      looks: null,
     });
   });
 
@@ -73,10 +135,10 @@ describe('parseSettingsImport', () => {
   });
 
   it('tells a newer version from a wrong one', () => {
-    refused(file({ version: STORAGE_VERSION + 1 }), 'newer-version');
+    refused(file({ version: EXPORT_VERSION + 1 }), 'newer-version');
     refused(file({ version: 99 }), 'newer-version');
     refused(file({ version: 0 }), 'not-illusion');
-    refused(file({ version: String(STORAGE_VERSION) }), 'not-illusion');
+    refused(file({ version: String(EXPORT_VERSION) }), 'not-illusion');
     refused(file({ version: 1.5 }), 'not-illusion');
     refused(file({ version: undefined }), 'not-illusion');
   });

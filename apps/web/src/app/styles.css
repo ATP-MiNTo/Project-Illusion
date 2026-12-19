@@ -1911,3 +1911,174 @@ html.settings-window #app {
   width: 1px;
   height: 1px;
 }
+
+/* The Presets page: a field and a button to save the current look, then a grid of the saved looks. */
+.text-input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+}
+
+.text-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.look-save {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.look-save .text-input {
+  flex: 1;
+}
+
+.look-save .look-save-btn {
+  width: auto;
+  margin: 0;
+  flex: none;
+}
+
+.look-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 6px 3px;
+}
+
+.look-card {
+  position: relative;
+  min-width: 0;
+}
+
+.look-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  transition: border-color 0.18s;
+}
+
+.look-open:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.look-card.is-active .look-open {
+  border-color: var(--accent);
+}
+
+.look-thumb {
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: #000;
+}
+
+.look-thumb .tile-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  transform: scaleY(-1);
+}
+
+.look-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 34px 6px 8px;
+  min-height: 20px;
+}
+
+.look-check {
+  display: none;
+  color: var(--accent);
+}
+
+.look-card.is-active .look-check {
+  display: inline-flex;
+}
+
+.look-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.look-rename {
+  width: 100%;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+
+.look-more {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.look-more:hover,
+.look-more[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.look-menu {
+  position: absolute;
+  right: 4px;
+  bottom: 34px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #15171c;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.look-menu-item {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.look-menu-item:hover:not(:disabled),
+.look-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.look-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

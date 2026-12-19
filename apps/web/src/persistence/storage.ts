@@ -1,5 +1,13 @@
-import { DEFAULT_SETTINGS, STORAGE_KEY, parseStored, serialiseSettings } from '@pi/schema';
-import type { Settings } from '@pi/schema';
+import {
+  DEFAULT_SETTINGS,
+  LOOKS_STORAGE_KEY,
+  STORAGE_KEY,
+  parseLooksStored,
+  parseStored,
+  serialiseLooks,
+  serialiseSettings,
+} from '@pi/schema';
+import type { LookEntry, Settings } from '@pi/schema';
 
 /** The only place that touches localStorage. Every read is validated. Errors never escape. */
 export function loadSettings(): Settings {
@@ -33,6 +41,58 @@ export function watchSettings(onChange: (settings: Settings) => void): () => voi
     if (e.key !== null && e.key !== STORAGE_KEY) return;
     try {
       onChange(parseStored(e.newValue));
+    } catch {
+      // A bad value or a handler error never stops the app.
+    }
+  };
+  window.addEventListener('storage', listener);
+  return () => {
+    window.removeEventListener('storage', listener);
+  };
+}
+
+/**
+ * The saved looks (the Presets page), validated on every read. While nothing is stored the four
+ * starters are returned and nothing is written: only a person's own save, rename, update,
+ * duplicate, delete or import writes the key (so the first-run test never sees it).
+ */
+export function loadLooks(): LookEntry[] {
+  try {
+    return parseLooksStored(window.localStorage.getItem(LOOKS_STORAGE_KEY));
+  } catch {
+    return parseLooksStored(null);
+  }
+}
+
+/** Stores the whole list of looks. Returns false when storage refused. */
+export function saveLooks(looks: readonly LookEntry[]): boolean {
+  try {
+    window.localStorage.setItem(LOOKS_STORAGE_KEY, serialiseLooks(looks));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Forgets the saved looks: the starters come back. Returns false when storage refused. */
+export function removeLooks(): boolean {
+  try {
+    window.localStorage.removeItem(LOOKS_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Calls `onChange` with the validated stored looks when another window saved them (the `storage`
+ * event only fires in the other documents). Returns the function that stops listening.
+ */
+export function watchLooks(onChange: (looks: LookEntry[]) => void): () => void {
+  const listener = (e: StorageEvent): void => {
+    if (e.key !== null && e.key !== LOOKS_STORAGE_KEY) return;
+    try {
+      onChange(parseLooksStored(e.newValue));
     } catch {
       // A bad value or a handler error never stops the app.
     }

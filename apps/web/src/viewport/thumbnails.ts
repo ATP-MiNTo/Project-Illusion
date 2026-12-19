@@ -1,5 +1,7 @@
 import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
-import type { BackgroundId, ObjectId } from '@pi/schema';
+import { deriveTheme } from '@pi/colour';
+import { lookKey } from '@pi/schema';
+import type { BackgroundId, Look, ObjectId } from '@pi/schema';
 import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
@@ -15,7 +17,12 @@ const HALF_HEIGHT = 1.28;
 /** The live preview redraws at most this often, in seconds: a readback stalls the GPU pipeline. */
 const PREVIEW_INTERVAL = 1 / 30;
 
-export type ThumbKind = 'object' | 'background';
+/** `look` is a composite tile: a look's background and object in its own colours, in one draw. */
+export type ThumbKind = 'object' | 'background' | 'look';
+/** The two kinds that have a live instance of their own. */
+type ShapeKind = 'object' | 'background';
+/** The object's size in a look tile, against the background it stands on. */
+const LOOK_OBJECT_SCALE = 0.78;
 
 /** Warm-up falls back to a timer this long (ms) where `requestIdleCallback` is missing. */
 const WARM_DELAY_MS = 150;
@@ -36,6 +43,9 @@ interface Entry {
   /** Whether the page asked for the tile (the panel has been opened), so it is drawn and redrawn. */
   requested: boolean;
   queued: boolean;
+  /** A `look` tile only: what it shows, and the text of those fields that it was drawn from. */
+  look: Look | null;
+  key: string;
 }
 
 interface Preview {
@@ -91,7 +101,7 @@ export class Thumbnails {
   private readonly queue: Entry[] = [];
   private head = 0;
   /** Warm-up: the tiles still to prepare, the next one, and whether a step is running or due. */
-  private readonly warmList: { kind: ThumbKind; id: string }[] = [];
+  private readonly warmList: { kind: ShapeKind; id: string }[] = [];
   private warmNext = 0;
   private warmActive = false;
   private warmHandle = 0;
@@ -134,7 +144,7 @@ export class Thumbnails {
    * A colour changed: every tile of `kind` is due again. Nothing is drawn here; each tile joins
    * the queue once, however often this is called, and keeps its old image until redrawn.
    */
-  invalidate(kind: ThumbKind): void {
+  invalidate(kind: ShapeKind): void {
     for (const entry of this.entries.values()) {
       if (entry.kind === kind && entry.requested) this.enqueue(entry);
     }
@@ -166,7 +176,7 @@ export class Thumbnails {
    * The page wants this tile: it is drawn when the panel is open and settled, and again after
    * each colour change. A tile that is drawn already is left alone.
    */
-  request(kind: ThumbKind, id: string): void {
+  request(kind: ShapeKind, id: string): void {
     const entry = this.entryFor(kind, id);
     entry.requested = true;
     if (!entry.drawn) this.enqueue(entry);
@@ -187,6 +197,8 @@ export class Thumbnails {
         drawn: false,
         requested: false,
         queued: false,
+        look: null,
+        key: '',
       };
       this.entries.set(key, entry);
     }
@@ -211,7 +223,9 @@ export class Thumbnails {
     }
     if (!entry) return false;
     entry.queued = false;
-    const slot = this.slotFor(entry.kind, entry.id);
+    const kind = entry.kind;
+    if (kind === 'look') return this.drawLook(entry);
+    const slot = this.slotFor(kind, entry.id);
     this.restPose(slot);
     this.attach(slot);
     this.draw();
@@ -222,8 +236,64 @@ export class Thumbnails {
     return true;
   }
 
+  /**
+   * The page wants the look tile `id` to show `look`. It is drawn when it has no image yet or when
+   * the fields changed since (an edit); a tile that shows these fields already is left alone.
+   */
+  requestLook(id: string, look: Look): void {
+    const entry = this.entryFor('look', id);
+    const key = lookKey(look);
+    entry.look = look;
+    entry.requested = true;
+    if (!entry.drawn || entry.key !== key) {
+      entry.key = key;
+      this.enqueue(entry);
+    }
+  }
+
+  /** The look is gone: its tile and its place in the queue are dropped. */
+  forgetLook(id: string): void {
+    const key = `look:${id}`;
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    entry.look = null;
+    entry.requested = false;
+    this.entries.delete(key);
+  }
+
+  /**
+   * One look tile: the look's background and object on one scene, in the look's own colours (the
+   * shared theme is set for the draw and put back at once), at rest. Reuses the instances of the
+   * two shape tiles, so no new shader program is built. Returns true when it drew.
+   */
+  private drawLook(entry: Entry): boolean {
+    const look = entry.look;
+    if (!look || this.entries.get(`look:${entry.id}`) !== entry) return false;
+    const previous = this.theme.current;
+    this.theme.set(
+      deriveTheme(
+        { hue: look.objectHue, strength: look.objectStrength },
+        { hue: look.backgroundHue, strength: look.backgroundStrength },
+      ),
+    );
+    const object = this.slotFor('object', look.object);
+    const background = this.slotFor('background', look.background);
+    this.restPose(object);
+    this.restPose(background);
+    this.attach(background);
+    this.attach(object);
+    object.object?.root.scale.setScalar(LOOK_OBJECT_SCALE);
+    this.draw();
+    this.detach(object);
+    this.detach(background);
+    if (previous) this.theme.set(previous);
+    entry.context?.putImageData(this.image, 0, 0);
+    entry.drawn = true;
+    return true;
+  }
+
   /** The instance of one tile, made on first use. */
-  private slotFor(kind: ThumbKind, id: string): Slot {
+  private slotFor(kind: ShapeKind, id: string): Slot {
     const key = `${kind}:${id}`;
     const hit = this.slots.get(key);
     if (hit) return hit;
@@ -239,6 +309,8 @@ export class Thumbnails {
         : null;
     background?.setSize(THUMB_WIDTH, THUMB_HEIGHT, 1);
     background?.setDetail(2);
+    // Drawn first when a look tile puts an object in front of it (it writes no depth).
+    if (background) background.mesh.renderOrder = -1;
     const slot: Slot = { object, background };
     this.slots.set(key, slot);
     return slot;
@@ -292,7 +364,7 @@ export class Thumbnails {
   }
 
   /** Starts the live preview in `canvas`, which must show its pixels upside down (CSS flip). */
-  startPreview(kind: ThumbKind, id: string, canvas: HTMLCanvasElement): void {
+  startPreview(kind: ShapeKind, id: string, canvas: HTMLCanvasElement): void {
     this.stopPreview();
     const context = canvas.getContext('2d');
     if (!context || this.viewport.contextLost) return;

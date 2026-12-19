@@ -43,21 +43,29 @@ the loop uses the effective speed.
 
 The settings window's General page has a "Settings" group:
 
-- Export builds `{"app":"illusion","version":1,"exported":"<ISO date>","settings":{...}}` in the page
+- Export builds `{"app":"illusion","version":2,"exported":"<ISO date>","settings":{...},"looks":[...]}` in the page
   (`buildSettingsExport` in [import.ts](../../packages/schema/src/import.ts)) from the stored
   settings and saves it with a `blob:` link named `illusion-settings.json`. The desktop app puts it in
   Downloads (see [desktop-app.md](desktop-app.md)); the page says "Saved to your Downloads folder."
 - Import opens a file picker (`.json`), refuses a file over 64 KiB before reading it, reads it with
   `File.text()` and checks it with the strict `parseSettingsImport`: the text must be a JSON object
-  with `"app":"illusion"`, `version` equal to the storage version (a bigger number is "from a newer
-  version"), only the keys `app`, `version`, `exported` (a short string) and `settings`, and a
+  with `"app":"illusion"`, `version` 1 or 2 (a bigger number is "from a newer version"; 0.24.0 writes
+  2, and a version 1 file from 0.23.0 still imports, as settings only), only the keys `app`,
+  `version`, `exported` (a short string), `settings` and, in a version 2 file, `looks`, and a
   `settings` object whose keys are all known and whose values all pass their schema exactly. A
   missing key takes its default (files from older releases). Nothing is kept from a file that fails
-  anywhere; unlike the stored value's check, which keeps every good field. After a confirmation
-  ("Replace your settings with this file?") the whole value is written with `replaceSettings` (not
-  merged) and the other window follows through the `storage` event.
-- Reset asks "Reset all settings?" (Cancel, Export first, Reset) and writes the defaults with
-  `resetSettings`. The update check time and the welcome marker are not touched.
+  anywhere; unlike the stored value's check, which keeps every good field. `looks` is checked as
+  strictly (at most 24 entries of exactly `id`, `name` and `look`, ids valid and unique, names clean,
+  every look field valid, unknown keys refused). A version 2 file with looks replaces the settings
+  and the saved presets after the confirmation "Replace your settings and presets with this file?"; a
+  version 1 file (or a version 2 file without `looks`) replaces the settings only and keeps the
+  presets ("Replace your settings with this file?"). The whole value is written with
+  `replaceSettings` (not merged) and the other window follows through the `storage` event. The file
+  with 24 looks of 40 character names stays under the 64 KiB cap (tested). See
+  [presets.md](presets.md).
+- Reset asks "Reset all settings?" (Cancel, Export first, Reset) with an unticked box "Also delete my
+  presets", and writes the defaults with `resetSettings`; ticked, it also removes the saved presets
+  (the starters come back). The update check time and the welcome marker are not touched.
 - Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
   the app to remove its own files and quit.
 
@@ -98,8 +106,9 @@ not overwriting speeds, throwing storage. Tests are not written yet (deferred by
 ## Known gaps and decisions
 
 - Tests: [import.test.ts](../../packages/schema/src/import.test.ts) covers the strict import check.
-- An exported file from a newer release is refused, not partly read. Presets (a later release) will
-  join the file with a new version number.
+- An exported file from a newer release is refused, not partly read. Presets joined the file in
+  0.24.0 as export version 2 (the stored settings keep version 1; the looks have their own key and
+  version, see [presets.md](presets.md)).
 
 Settings belong to one address, so keep the port stable. The size slider accepts any value from 0.5
 to 1.5 on read, not only steps of 0.05.

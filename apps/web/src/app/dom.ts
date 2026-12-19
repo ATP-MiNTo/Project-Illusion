@@ -77,7 +77,8 @@ export type IconName =
   | 'check'
   | 'alert'
   | 'arrow-down'
-  | 'clock';
+  | 'clock'
+  | 'more';
 
 const ICON_PATHS: Readonly<Record<IconName, readonly string[]>> = {
   close: ['M6 6l12 12', 'M18 6L6 18'],
@@ -112,6 +113,7 @@ const ICON_PATHS: Readonly<Record<IconName, readonly string[]>> = {
   check: ['M5 12.5l4.5 4.5L19 7.5'],
   alert: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5v5.5', 'M12 16.5h.01'],
   'arrow-down': ['M12 5v14', 'M6 13l6 6 6-6'],
+  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5V12l3 2'],
 };
 

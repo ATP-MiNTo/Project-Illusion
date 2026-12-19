@@ -19,8 +19,11 @@ export class RenderTheme {
   /** Shade colours in the order of the shader's shade index: top, left, right, dark. */
   readonly shades: readonly Color[] = [this.top, this.left, this.right, this.dark];
   version = 0;
+  /** The theme last set, so a caller that borrows the colours for a moment can put it back. */
+  current: Theme | null = null;
 
   set(theme: Theme): void {
+    this.current = theme;
     const put = (c: Color, v: Rgb): void => {
       c.setRGB(v[0], v[1], v[2]);
     };

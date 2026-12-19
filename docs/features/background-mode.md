@@ -93,7 +93,10 @@ mode there (the tray, the shortcut and the settings window still work).
    least 85% of the main display). Window titles are never read. On Windows each poll also checks
    the parent is still valid and attaches again if Explorer restarted. A change goes to the stream.
    The thread stops when the mode leaves background and when the app exits.
-5. The wallpaper page opens `GET /api/app/stream` and applies it. `WallpaperController` stops the
+5. The main window opens `GET /api/app/stream` in both modes (since 0.24.0; before that only the
+   wallpaper did, so the tray's Next object and Next background did nothing in window mode; the
+   settings window never opens it). In window mode it carries only commands; the pause plan below is
+   the wallpaper's alone. The wallpaper page applies it. `WallpaperController` stops the
    frame loop while locked, while the tray's Pause is on, while a full-screen app runs and
    `bgPauseFullscreen` is on, or on battery with `bgPauseBattery` on; it starts it again with a new
    clock and one redraw. While a window covers the desktop with `bgSlowCovered` on (and not paused)
@@ -103,8 +106,10 @@ mode there (the tray, the shortcut and the settings window still work).
 6. Tray: left click (Windows) opens settings, right click shows the menu: Show Illusion (window mode
    only; disabled in background mode), Open settings, Pause or
    Resume animation, Next object, Next background, Check for updates, Switch to background or window
-   mode (not on Linux), Quit Illusion. Next object and Next background are lines on the stream; the
-   wallpaper commits the next id in registry order, wrapping, so the change is saved. Check for
+   mode (not on Linux), Quit Illusion. Next object and Next background are lines on
+   the stream; the page commits the next id in registry order, wrapping, so the change is saved.
+   There is no Presets submenu: presets are picked in the settings window only (see
+   [presets.md](presets.md)). Check for
    updates runs the update service's check (see [updates.md](updates.md)) and opens settings. Ctrl+Alt+I
    also opens settings. A second launch focuses the window in window mode and opens settings in
    background mode.
@@ -137,11 +142,11 @@ tray are in-process system calls (Windows: `FindWindowW`, `SendMessageTimeoutW`,
 
 - The page gets no Tauri IPC: no capability file. The shortcut and the tray are handled in Rust.
 - `/api/app` routes pass the same ordered checks as every page route, are exact paths, take no query
-  and no body, and the three POSTs need `Origin`. `GET /api/app/stream` is one at a time (a new one
+  and no body, and the POSTs need `Origin`. `GET /api/app/stream` is one at a time (a new one
   ends the old one), has a `{}` heartbeat every 25 s only while open and at most 20 lines waiting.
 - One polling thread, never overlapping, only in background mode. No window title is read, kept or
   logged.
-- The wallpaper never writes storage in the frame loop; only a tray command commits a setting.
+- The page never writes storage in the frame loop; only a tray command commits a setting.
 - Window mode is exactly the app as before.
 
 ## Tests

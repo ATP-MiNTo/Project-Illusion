@@ -6,6 +6,7 @@ import type { AppMode } from './app-client.ts';
 import { createCommitter } from './commit.ts';
 import { el, glitchText } from './dom.ts';
 import { createPanel } from './panel.ts';
+import { createPresetsView } from './presets-view.ts';
 import {
   createDeleteDataGroup,
   createSettingsDataGroup,
@@ -18,6 +19,7 @@ import { openWelcome } from './welcome.ts';
 type PageId =
   | 'general'
   | 'look'
+  | 'presets'
   | 'motion'
   | 'background'
   | 'music'
@@ -28,6 +30,7 @@ type PageId =
 const PAGES: readonly { id: PageId; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'look', label: 'Look' },
+  { id: 'presets', label: 'Presets' },
   { id: 'motion', label: 'Motion' },
   { id: 'background', label: 'Background' },
   { id: 'music', label: 'Music' },
@@ -61,12 +64,16 @@ export function startSettings(root: HTMLElement): void {
     startup.show(setup.info.available, setup.startup);
     deleteData.setShown(setup.startup.desktop);
   };
+  const presets = createPresetsView({ store, thumbs, commit });
   // A whole new set of settings was saved (import, reset): the tiles may need redrawing.
   const settingsData = createSettingsDataGroup({
     store,
     replaced: () => {
       thumbs.invalidate('object');
       thumbs.invalidate('background');
+    },
+    looksReplaced: () => {
+      presets.reload();
     },
   });
   const panel = createPanel({
@@ -101,6 +108,7 @@ export function startSettings(root: HTMLElement): void {
   };
   page('general', s.menu, startup.root, settingsData);
   page('look', ...s.look);
+  page('presets', presets.root);
   page('motion', ...s.motion);
   page('background', s.background);
   page('music', s.music);
@@ -151,6 +159,8 @@ export function startSettings(root: HTMLElement): void {
     title.textContent = PAGES.find((p) => p.id === id)?.label ?? '';
     if (id === 'look') panel.refreshThumbnails();
     else thumbs.stopPreview();
+    if (id === 'presets') presets.show();
+    else presets.hide();
     content.scrollTop = 0;
   };
   for (const p of PAGES) {
@@ -219,6 +229,7 @@ export function startSettings(root: HTMLElement): void {
     void refreshApp();
     void readOnce();
     if (current === 'look') panel.refreshThumbnails();
+    if (current === 'presets') presets.show();
   };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') onShown();

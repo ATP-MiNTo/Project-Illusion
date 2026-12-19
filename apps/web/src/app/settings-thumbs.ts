@@ -1,4 +1,5 @@
 import { deriveTheme } from '@pi/colour';
+import type { Look } from '@pi/schema';
 import type { AppStore } from '../store/state.ts';
 import { ColourFx } from '../viewport/colour-fx.ts';
 import { Stage } from '../viewport/stage.ts';
@@ -7,6 +8,16 @@ import { Thumbnails } from '../viewport/thumbnails.ts';
 import type { ThumbKind } from '../viewport/thumbnails.ts';
 import { Viewport } from '../viewport/viewport.ts';
 import type { ThumbSource } from './pickers.ts';
+
+/** What the Presets page asks of whatever draws its look tiles. */
+export interface LookThumbSource {
+  /** The tile's canvas (pixels bottom row first: the page flips it with CSS). */
+  lookCanvas(id: string): HTMLCanvasElement;
+  /** The tile shows `look`: drawn now if it shows something else (or nothing) yet. */
+  requestLook(id: string, look: Look): void;
+  /** The look is gone: forget its tile. */
+  forgetLook(id: string): void;
+}
 
 interface Runtime {
   readonly viewport: Viewport;
@@ -21,7 +32,7 @@ interface Runtime {
  * canvases stay, so the images already drawn stay on screen. A small frame loop runs only while
  * a tile waits or a live preview shows, and stops by itself.
  */
-export class LazyThumbs implements ThumbSource {
+export class LazyThumbs implements ThumbSource, LookThumbSource {
   private readonly canvases = new Map<string, HTMLCanvasElement>();
   private runtime: Runtime | null = null;
   private failed = false;
@@ -44,12 +55,28 @@ export class LazyThumbs implements ThumbSource {
     return canvas;
   }
 
+  lookCanvas(id: string): HTMLCanvasElement {
+    return this.canvasFor('look', id);
+  }
+
+  requestLook(id: string, look: Look): void {
+    this.ensure()?.thumbs.requestLook(id, look);
+    this.kick();
+  }
+
+  forgetLook(id: string): void {
+    this.runtime?.thumbs.forgetLook(id);
+    this.canvases.delete(`look:${id}`);
+  }
+
   request(kind: ThumbKind, id: string): void {
+    if (kind === 'look') return;
     this.ensure()?.thumbs.request(kind, id);
     this.kick();
   }
 
   startPreview(kind: ThumbKind, id: string, canvas: HTMLCanvasElement): void {
+    if (kind === 'look') return;
     this.ensure()?.thumbs.startPreview(kind, id, canvas);
     this.kick();
   }
@@ -60,7 +87,7 @@ export class LazyThumbs implements ThumbSource {
 
   /** A colour changed: the tiles of that kind are drawn again. Nothing when no renderer exists. */
   invalidate(kind: ThumbKind): void {
-    if (!this.runtime) return;
+    if (!this.runtime || kind === 'look') return;
     this.runtime.thumbs.invalidate(kind);
     this.kick();
   }

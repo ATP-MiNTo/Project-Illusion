@@ -7,9 +7,12 @@ import {
 import type { ImportFailure, Settings } from '@pi/schema';
 import {
   clearAllStoredData,
+  loadLooks,
   loadSettings,
+  removeLooks,
   replaceSettings,
   resetSettings,
+  saveLooks,
 } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
 import { deleteAppData, setAutostart, setStartHidden, setStartIn } from './app-client.ts';
@@ -53,14 +56,17 @@ export interface SettingsDataContext {
   readonly store: AppStore;
   /** The stored settings were replaced as a whole: redraw what depends on colour and shape. */
   replaced(): void;
+  /** The saved looks were replaced or removed: read them again. */
+  looksReplaced(): void;
 }
 
 /**
  * The "Settings" group of the General page: Export, Import and Reset. Export builds the file in
  * the page and saves it with a `blob:` link (the desktop app puts it in Downloads). Import reads
- * a small `.json` file (64 KiB at most), checks all of it strictly and replaces the settings only
- * after a confirmation. Reset puts every setting back to its default after a confirmation, with
- * a way to export first. The saved update check time and the welcome marker are never touched.
+ * a small `.json` file (64 KiB at most), checks all of it strictly and replaces the settings (and,
+ * for a version 2 file, the saved looks) only after a confirmation. Export writes the settings and
+ * the looks. Reset puts every setting back to its default after a confirmation, with a way to
+ * export first and an unticked "Also delete my presets" box. The saved update check time and the welcome marker are never touched.
  */
 export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   const status = el('p', { class: 'note', attrs: { role: 'status' } });
@@ -81,7 +87,7 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   };
 
   const exportNow = (): void => {
-    const text = buildSettingsExport(loadSettings(), new Date().toISOString());
+    const text = buildSettingsExport(loadSettings(), new Date().toISOString(), loadLooks());
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const link = el('a', { attrs: { href: url, download: EXPORT_NAME, hidden: '' } });
     document.body.append(link);
@@ -119,15 +125,28 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
         say(IMPORT_MESSAGES[result.reason]);
         return;
       }
-      const answer = await askConfirm({
-        title: 'Replace your settings with this file?',
-        text: ['Your current settings are replaced. This cannot be undone.'],
+      const withLooks = result.looks !== null;
+      const { answer } = await askConfirm({
+        title: withLooks
+          ? 'Replace your settings and presets with this file?'
+          : 'Replace your settings with this file?',
+        text: [
+          withLooks
+            ? 'Your current settings and presets are replaced. This cannot be undone.'
+            : 'Your current settings are replaced. Your presets stay. This cannot be undone.',
+        ],
         buttons: [{ id: 'replace', label: 'Replace', kind: 'primary' }],
       });
       if (answer !== 'replace') return;
+      // The presets first: a refused write leaves the settings as they were.
+      if (result.looks !== null && !saveLooks(result.looks)) {
+        say("Settings couldn't be saved.");
+        return;
+      }
       if (replaceSettings(result.settings)) {
         shown(result.settings);
-        say('Settings imported.');
+        if (result.looks !== null) ctx.looksReplaced();
+        say(withLooks ? 'Settings and presets imported.' : 'Settings imported.');
       } else {
         say("Settings couldn't be saved.");
       }
@@ -136,9 +155,10 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   resetButton.addEventListener('click', () => {
     void (async () => {
       for (;;) {
-        const answer = await askConfirm({
+        const { answer, checked } = await askConfirm({
           title: 'Reset all settings?',
           text: ['Every setting goes back to its default.'],
+          checkbox: { id: 'presets', label: 'Also delete my presets' },
           buttons: [
             { id: 'export', label: 'Export first' },
             { id: 'reset', label: 'Reset', kind: 'danger' },
@@ -151,7 +171,9 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
         if (answer === 'reset') {
           if (resetSettings()) {
             shown({ ...DEFAULT_SETTINGS });
-            say('Settings reset.');
+            const removed = checked && removeLooks();
+            if (removed) ctx.looksReplaced();
+            say(removed ? 'Settings and presets reset.' : 'Settings reset.');
           } else {
             say("Reset didn't work.");
           }
@@ -185,7 +207,7 @@ export function createDeleteDataGroup(): {
   const deleteButton = button('Delete data…', true);
   deleteButton.addEventListener('click', () => {
     void (async () => {
-      const answer = await askConfirm({
+      const { answer } = await askConfirm({
         title: 'Delete all your Illusion data?',
         text: [
           'Your settings and saved data are removed and Illusion quits. The next start is like a new install.',

@@ -7,26 +7,49 @@ export interface ConfirmButton {
   readonly kind?: 'primary' | 'danger';
 }
 
+export interface ConfirmCheckbox {
+  readonly id: string;
+  readonly label: string;
+  /** Ticked when the dialog opens. Default: not ticked. */
+  readonly checked?: boolean;
+}
+
+/** What `askConfirm` resolves to: the pressed button (null for Cancel) and the box, if any. */
+export interface ConfirmResult {
+  readonly answer: string | null;
+  readonly checked: boolean;
+}
+
 export interface ConfirmOptions {
   readonly title: string;
   /** One paragraph each, set through `textContent`. */
   readonly text: readonly string[];
   /** Left to right. The plain Cancel is always added first and is where the focus starts. */
   readonly buttons: readonly ConfirmButton[];
+  /** One optional tick box, between the text and the buttons. */
+  readonly checkbox?: ConfirmCheckbox;
 }
 
 let counter = 0;
 
 /**
  * A small native modal `<dialog>` that asks one question. Resolves to the id of the button that
- * was pressed, or `null` for Cancel, Escape and a click on the backdrop. It is built when asked
+ * was pressed, or `null` for Cancel, Escape and a click on the backdrop, and to whether the
+ * optional tick box was ticked when it closed (false when there is none). It is built when asked
  * and removed when it closes; the focus goes back to where it was. Escape closes only this dialog.
  */
-export function askConfirm(options: ConfirmOptions): Promise<string | null> {
+export function askConfirm(options: ConfirmOptions): Promise<ConfirmResult> {
   counter += 1;
   const titleId = `confirm-title-${String(counter)}`;
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let answer: string | null = null;
+  const box = options.checkbox
+    ? el('input', {
+        class: 'welcome-check',
+        attrs: { type: 'checkbox', id: `${titleId}-${options.checkbox.id}` },
+      })
+    : null;
+  if (box) box.checked = options.checkbox?.checked === true;
 
   const cancel = el('button', {
     class: 'update-btn',
@@ -63,6 +86,16 @@ export function askConfirm(options: ConfirmOptions): Promise<string | null> {
       { class: 'update-body' },
       el('h2', { class: 'update-title', text: options.title, attrs: { id: titleId } }),
       ...options.text.map((t) => el('p', { class: 'confirm-text', text: t })),
+      ...(box && options.checkbox
+        ? [
+            el(
+              'label',
+              { class: 'welcome-check-row', attrs: { for: box.id } },
+              box,
+              el('span', { text: options.checkbox.label }),
+            ),
+          ]
+        : []),
       row,
     ),
   );
@@ -77,7 +110,7 @@ export function askConfirm(options: ConfirmOptions): Promise<string | null> {
     root.addEventListener('close', () => {
       root.remove();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
-      resolve(answer);
+      resolve({ answer, checked: box?.checked === true });
     });
     root.showModal();
     cancel.focus({ preventScroll: true });

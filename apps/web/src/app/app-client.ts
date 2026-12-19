@@ -181,7 +181,7 @@ export interface AppStreamHandlers {
 }
 
 /**
- * The one app stream (only the wallpaper opens it): `fetch` with a stream reader, because an
+ * The one app stream (only the main window opens it, in either mode): `fetch` with a stream reader, because an
  * `EventSource` cannot send the client header. Aborting the fetch closes the connection.
  */
 export class AppStream {
