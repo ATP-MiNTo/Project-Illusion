@@ -1257,14 +1257,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const objectCollapse = el(
     'div',
     { class: 'collapse' },
-    el(
-      'div',
-      { class: 'collapse-inner' },
-      objectPicker.root,
-      size.root,
-      cubeSpinRow.root,
-      floatingRow.root,
-    ),
+    el('div', { class: 'collapse-inner' }, objectPicker.root, size.root, cubeSpinRow.root),
   );
   const objectHiddenNote = el('p', {
     class: 'note',
@@ -1282,7 +1275,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const colourGroup = group('Colour', 'colour-heading', colour);
   // Motion and Effects hold an Object half and a Background half. In the studio one switch shows
   // one half (a class on the pane, so the halves show together once the settings window moves them).
-  const motionObjectHalf = half('object', objectMotion, objectColourMotion);
+  const motionObjectHalf = half('object', objectMotion, objectColourMotion, floatingRow.root);
   const motionBackgroundHalf = half('background', backgroundMotion, backgroundColourMotion);
   const motionGroup = group('Motion', 'motion-heading', motionObjectHalf, motionBackgroundHalf);
   const effectsObjectHalf = half(

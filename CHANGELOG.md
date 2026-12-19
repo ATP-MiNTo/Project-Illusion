@@ -25,6 +25,7 @@ a dated entry for that version. There is no "Unreleased" section.
 
 ### Changed
 
+- The Floating switch moved from Customise > Shape to Customise > Motion, in the Object half.
 - "Looks" is now "Presets" and "Surprise me" is now "Random" in the menu. Home no longer shows the
   "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
 - The music bubble Position is now a screen as wide as the pane with six squares to pick from (arrow
