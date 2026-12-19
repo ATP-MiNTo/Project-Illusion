@@ -7,3 +7,5 @@ src-tauri/target
 src-tauri/gen
 src-tauri/icons
 src-tauri/Cargo.lock
+playwright-report
+test-results

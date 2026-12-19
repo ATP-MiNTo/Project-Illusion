@@ -17,7 +17,17 @@ const FORBIDDEN_IN_PACKAGES = [
 ];
 
 export default defineConfig(
-  { ignores: ['dist', 'node_modules', '.start-cache', 'src-tauri/target', 'src-tauri/gen'] },
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      'playwright-report',
+      'test-results',
+      '.start-cache',
+      'src-tauri/target',
+      'src-tauri/gen',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['**/*.ts'],
@@ -117,7 +127,13 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['services/**/*.ts', 'vite.config.ts', 'vitest.config.ts'],
+    files: [
+      'services/**/*.ts',
+      'vite.config.ts',
+      'vitest.config.ts',
+      'playwright.config.ts',
+      'e2e/**/*.ts',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

@@ -7,7 +7,7 @@ Background: [docs/PRD.md](docs/PRD.md), [docs/TECH_SPEC.md](docs/TECH_SPEC.md) a
 ## Repo map
 
 Built in 0.2.0 (milestones M1 to M6). Unit tests: Vitest for `packages/*` (`*.test.ts` next to the code) and
-`cargo test` in `src-tauri`. Other TypeScript tests are deferred and not present.
+`cargo test` in `src-tauri`. Playwright acceptance checks are in `e2e` (`pnpm e2e`). Other TypeScript tests are deferred and not present.
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
   `objects/`, `backgrounds/`, `input/`, `quality/`, `update/`, `persistence/`, `test/`.
@@ -26,7 +26,7 @@ Built in 0.2.0 (milestones M1 to M6). Unit tests: Vitest for `packages/*` (`*.te
   a Core Audio tap in-process and the media goes through `osascript` with fixed scripts. Zero
   trust: see Security.
 - `homebase.json` - the manifest HomeBase reads (start command, notifications).
-- `e2e` - Playwright specs, planned. `scripts` - start and check scripts.
+- `e2e` - Playwright specs (a first set). `scripts` - start and check scripts.
 - `docs` - PRD, tech spec, architecture, one doc per feature, plans.
 
 No React and no Zustand.
@@ -53,10 +53,11 @@ pnpm desktop:build   # unsigned installers in src-tauri/target/release/bundle
 pnpm docs-check
 pnpm version-check   # add `--base origin/main` to compare
 pnpm paths-check
-pnpm check           # everything, in CI order
+pnpm check           # everything, in CI order (not e2e)
+pnpm e2e             # Playwright checks; needs a browser: pnpm exec playwright install chromium
 ```
 
-Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
+Not yet present, because those tests are deferred: `test:scripts`.
 
 ## Security
 
@@ -159,8 +160,9 @@ Only `services/system-helper` reads the operating system. Only `persistence/` to
 
 ## Testing
 
-Vitest unit tests for `packages/*` are written and gated in `pnpm check` and CI. Playwright and the
-script tests are deferred by the owner; the rules below are the plan for them.
+Vitest unit tests for `packages/*` are written and gated in `pnpm check` and CI. A first set of
+Playwright checks runs in the CI `e2e` job (not in `pnpm check`). The script tests are deferred by
+the owner; the rules below are the plan for them.
 
 - Vitest, with tests next to the code. 90% line coverage gate on `packages/*`.
 - Playwright for acceptance checks. Never hard-code a browser path.
