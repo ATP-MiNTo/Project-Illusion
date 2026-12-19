@@ -120,9 +120,13 @@ still shows only while that layer's Breathe or Rainbow is on, not for the sound 
 
 ## Tests
 
-Planned: unit for derivation across the full hue and strength range, including the Fraser middle tone
-at strength 0, and for the object roles following the object colour and the background roles the
-background colour; settings migration from one saved colour to two; the colour clock (per-layer
+Present: Vitest in `packages/colour/src/*.test.ts` (`pnpm test`): derivation across the full hue
+and strength range, including the Fraser middle tone at strength 0, the object roles following the
+object colour and the background roles the background colour, contrast, the presets, and the colour
+animation maths in `fx.ts`. The migration from one saved colour to two is tested in
+`packages/schema/src/settings.test.ts`.
+
+Planned: the colour clock (per-layer
 Breathe range and period, hue rate cap, frozen at 0, easing ends); Playwright switches the colour
 layer, toggles Breathe, both Rainbows and both Colour speed sliders without console errors, and reads
 the panel accent twice while Rainbow runs. Tests are not written yet (deferred by the owner).

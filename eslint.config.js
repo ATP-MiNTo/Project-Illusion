@@ -117,7 +117,7 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['services/**/*.ts', 'vite.config.ts'],
+    files: ['services/**/*.ts', 'vite.config.ts', 'vitest.config.ts'],
     languageOptions: { globals: globals.node },
   },
   {

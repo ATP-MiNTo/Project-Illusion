@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { PRESETS } from '@pi/colour';
+import {
+  BACKGROUND_IDS,
+  DEFAULT_SETTINGS,
+  INTERVALS,
+  OBJECT_IDS,
+  QUALITY_IDS,
+  SPEEDS,
+  parseSettings,
+} from './settings.ts';
+import type { Settings } from './settings.ts';
+
+describe('parseSettings', () => {
+  it('returns the defaults for anything that is not an object', () => {
+    for (const raw of [undefined, null, 42, 'text', true, [], [1, 2]]) {
+      expect(parseSettings(raw)).toEqual(DEFAULT_SETTINGS);
+    }
+  });
+
+  it('returns the defaults for an empty object', () => {
+    expect(parseSettings({})).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('keeps a complete valid save as it is', () => {
+    const custom: Settings = {
+      ...DEFAULT_SETTINGS,
+      object: 'cube',
+      background: 'moire',
+      objectHue: 100,
+      backgroundStrength: 10,
+      objectSpeed: 4,
+      spin: 'ccw',
+      quality: 'ultra',
+      interval: 100,
+      bubblePosition: 'topLeft',
+      size: 1.25,
+    };
+    expect(parseSettings(custom)).toEqual(custom);
+  });
+
+  it('falls back field by field and keeps the good fields', () => {
+    const parsed = parseSettings({
+      object: 'trident',
+      background: 'grid',
+      objectHue: 400,
+      objectStrength: 'high',
+      spin: 'ccw',
+      floating: 'yes',
+      size: 3,
+    });
+    expect(parsed.object).toBe(DEFAULT_SETTINGS.object);
+    expect(parsed.background).toBe('grid');
+    expect(parsed.objectHue).toBe(PRESETS.midnight.hue);
+    expect(parsed.objectStrength).toBe(PRESETS.midnight.strength);
+    expect(parsed.spin).toBe('ccw');
+    expect(parsed.floating).toBe(DEFAULT_SETTINGS.floating);
+    expect(parsed.size).toBe(DEFAULT_SETTINGS.size);
+  });
+
+  it('never turns a non-boolean into a boolean', () => {
+    const parsed = parseSettings({ hidden: 1, whiteDwarf: 'true', cursorReactions: 0 });
+    expect(parsed.hidden).toBe(false);
+    expect(parsed.whiteDwarf).toBe(false);
+    expect(parsed.cursorReactions).toBe(true);
+  });
+
+  it('accepts every listed id, speed and interval and rejects others', () => {
+    for (const object of OBJECT_IDS) expect(parseSettings({ object }).object).toBe(object);
+    for (const background of BACKGROUND_IDS) {
+      expect(parseSettings({ background }).background).toBe(background);
+    }
+    for (const quality of QUALITY_IDS) expect(parseSettings({ quality }).quality).toBe(quality);
+    for (const interval of INTERVALS) expect(parseSettings({ interval }).interval).toBe(interval);
+    expect(parseSettings({ interval: 10 }).interval).toBe(DEFAULT_SETTINGS.interval);
+    for (const objectSpeed of SPEEDS) {
+      expect(parseSettings({ objectSpeed }).objectSpeed).toBe(objectSpeed);
+    }
+    expect(parseSettings({ objectSpeed: 3 }).objectSpeed).toBe(1);
+    expect(parseSettings({ backgroundSpeed: 0 }).backgroundSpeed).toBe(0);
+  });
+
+  it('checks the numeric ranges at their edges', () => {
+    expect(parseSettings({ size: 0.5 }).size).toBe(0.5);
+    expect(parseSettings({ size: 1.5 }).size).toBe(1.5);
+    expect(parseSettings({ size: 0.49 }).size).toBe(1);
+    expect(parseSettings({ size: 1.51 }).size).toBe(1);
+    expect(parseSettings({ soundSensitivity: 0.25 }).soundSensitivity).toBe(0.25);
+    expect(parseSettings({ soundSensitivity: 2.1 }).soundSensitivity).toBe(1);
+    expect(parseSettings({ objectHue: 0 }).objectHue).toBe(0);
+    expect(parseSettings({ objectHue: 360 }).objectHue).toBe(360);
+    expect(parseSettings({ backgroundStrength: -1 }).backgroundStrength).toBe(55);
+    expect(parseSettings({ backgroundStrength: Number.NaN }).backgroundStrength).toBe(55);
+  });
+
+  it('reads the background mode switches and defaults them to on', () => {
+    expect(DEFAULT_SETTINGS.bgPauseFullscreen).toBe(true);
+    expect(DEFAULT_SETTINGS.bgPauseBattery).toBe(true);
+    expect(DEFAULT_SETTINGS.bgSlowCovered).toBe(true);
+    const off = parseSettings({
+      bgPauseFullscreen: false,
+      bgPauseBattery: false,
+      bgSlowCovered: false,
+    });
+    expect(off.bgPauseFullscreen).toBe(false);
+    expect(off.bgPauseBattery).toBe(false);
+    expect(off.bgSlowCovered).toBe(false);
+    const bad = parseSettings({ bgPauseFullscreen: 'no', bgPauseBattery: 0, bgSlowCovered: null });
+    expect(bad.bgPauseFullscreen).toBe(true);
+    expect(bad.bgPauseBattery).toBe(true);
+    expect(bad.bgSlowCovered).toBe(true);
+  });
+
+  describe('saves from before 0.5.0 (one colour for both layers)', () => {
+    it('uses the single preset, hue and strength for both layers', () => {
+      const parsed = parseSettings({ preset: 'ember', hue: 90, strength: 20 });
+      expect(parsed.objectPreset).toBe('ember');
+      expect(parsed.backgroundPreset).toBe('ember');
+      expect(parsed.objectHue).toBe(90);
+      expect(parsed.backgroundHue).toBe(90);
+      expect(parsed.objectStrength).toBe(20);
+      expect(parsed.backgroundStrength).toBe(20);
+    });
+
+    it('takes hue and strength from the preset when only the preset was saved', () => {
+      const parsed = parseSettings({ preset: 'lagoon' });
+      expect(parsed.objectHue).toBe(PRESETS.lagoon.hue);
+      expect(parsed.backgroundStrength).toBe(PRESETS.lagoon.strength);
+    });
+
+    it('checks each legacy value alone', () => {
+      const parsed = parseSettings({ preset: 'nope', hue: 400, strength: 30 });
+      expect(parsed.objectPreset).toBe('midnight');
+      expect(parsed.objectHue).toBe(PRESETS.midnight.hue);
+      expect(parsed.objectStrength).toBe(30);
+    });
+
+    it('lets the new per-layer fields win over the legacy ones', () => {
+      const parsed = parseSettings({
+        preset: 'ember',
+        hue: 90,
+        objectPreset: 'lagoon',
+        objectHue: 10,
+      });
+      expect(parsed.objectPreset).toBe('lagoon');
+      expect(parsed.objectHue).toBe(10);
+      expect(parsed.backgroundPreset).toBe('ember');
+      expect(parsed.backgroundHue).toBe(90);
+    });
+
+    it('takes a bad per-layer hue from the preset of that layer', () => {
+      const parsed = parseSettings({ backgroundPreset: 'graphite', backgroundHue: 'x' });
+      expect(parsed.backgroundHue).toBe(PRESETS.graphite.hue);
+      expect(parsed.backgroundStrength).toBe(0);
+    });
+
+    it('uses the single colourSpeed for both colour speeds', () => {
+      const parsed = parseSettings({ colourSpeed: 2 });
+      expect(parsed.objectColourSpeed).toBe(2);
+      expect(parsed.backgroundColourSpeed).toBe(2);
+      const own = parseSettings({ colourSpeed: 2, objectColourSpeed: 4 });
+      expect(own.objectColourSpeed).toBe(4);
+      expect(own.backgroundColourSpeed).toBe(2);
+      expect(parseSettings({ colourSpeed: 3 }).objectColourSpeed).toBe(1);
+    });
+  });
+});

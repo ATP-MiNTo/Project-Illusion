@@ -146,7 +146,8 @@ frame.
 
 ## Tests
 
-Planned: geometry unit tests; unit tests for angle continuity on speed and direction changes, for
+Present: Vitest in `packages/geometry/src/*.test.ts` (`pnpm test`) for the shape data and meshes.
+Planned: unit tests for angle continuity on speed and direction changes, for
 `canSpin` and for the float ease; Playwright switches every object, turns the cube's Spin on and off
 and checks the Rotation button, and checks Floating on and off; owner approves each by eye, spinning shapes in both directions.
 Tests are not written yet (deferred by the owner).
