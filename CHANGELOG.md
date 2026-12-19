@@ -6,6 +6,21 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.22.1] - 2026-12-19
+
+### Added
+
+- Vitest unit tests for the four pure packages (`schema`, `geometry`, `quality`, `colour`), next
+  to the code, with `pnpm test` and `pnpm test:coverage`.
+- A 90% line coverage gate on `packages/*`, for all packages together and for each package alone.
+- `pnpm test:coverage` in the CI `checks` job.
+
+### Changed
+
+- `pnpm check` runs the coverage gate after lint.
+- The testing docs, CLAUDE.md and the quality, colour, settings and objects docs describe the
+  Vitest tests that now exist.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

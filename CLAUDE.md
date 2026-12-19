@@ -6,8 +6,8 @@ Background: [docs/PRD.md](docs/PRD.md), [docs/TECH_SPEC.md](docs/TECH_SPEC.md) a
 
 ## Repo map
 
-Built in 0.2.0 (milestones M1 to M6). TypeScript tests are deferred and not present; the Rust
-desktop app has unit tests (`cargo test` in `src-tauri`).
+Built in 0.2.0 (milestones M1 to M6). Unit tests: Vitest for `packages/*` (`*.test.ts` next to the code) and
+`cargo test` in `src-tauri`. Other TypeScript tests are deferred and not present.
 
 - `apps/web` - Vite and TypeScript, Three.js, plain DOM menu. `app/`, `store/`, `viewport/`,
   `objects/`, `backgrounds/`, `input/`, `quality/`, `update/`, `persistence/`, `test/`.
@@ -47,6 +47,7 @@ pnpm install
 pnpm dev             # development server
 pnpm start           # build if the source changed, serve, open the browser [--port N] [--no-browser]
 pnpm typecheck       # also: lint, format:check, build, bundle-check
+pnpm test            # Vitest unit tests; test:coverage adds the 90% line gate on packages/*
 pnpm desktop:dev     # the desktop app in development (needs Rust)
 pnpm desktop:build   # unsigned installers in src-tauri/target/release/bundle
 pnpm docs-check
@@ -55,7 +56,7 @@ pnpm paths-check
 pnpm check           # everything, in CI order
 ```
 
-Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scripts`, `e2e`.
+Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
 
 ## Security
 
@@ -142,7 +143,8 @@ Only `services/system-helper` reads the operating system. Only `persistence/` to
 
 ## Testing
 
-Tests are deferred by the owner and not written yet; the rules below are the plan.
+Vitest unit tests for `packages/*` are written and gated in `pnpm check` and CI. Playwright and the
+script tests are deferred by the owner; the rules below are the plan for them.
 
 - Vitest, with tests next to the code. 90% line coverage gate on `packages/*`.
 - Playwright for acceptance checks. Never hard-code a browser path.

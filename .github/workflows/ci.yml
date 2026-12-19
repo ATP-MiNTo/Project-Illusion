@@ -17,6 +17,7 @@ jobs:
       - run: pnpm paths-check
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm test:coverage
       - run: pnpm format:check
       - run: pnpm build
       - run: pnpm bundle-check

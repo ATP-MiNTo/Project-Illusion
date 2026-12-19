@@ -79,9 +79,13 @@ and takes time as an argument.
 
 ## Tests
 
-Planned: unit for every threshold, hysteresis, back-off, power rules, no oscillation, samples
-ignored when both speeds are 0. Playwright with a fake helper. Tests are not written yet (deferred
-by the owner).
+Present: Vitest in `packages/quality/src/*.test.ts` (`pnpm test`): the level table, every CPU and
+memory threshold, the raise margin and readings, power rules, manual Max and Ultra without mains
+power, `setCapHigh`, compute pressure, the overload and calm timers, the failed-lift back-off and its
+cap, and the ignore windows after a change and a disturb.
+
+Planned: Playwright with a fake helper, and a test that samples are not sent when both speeds are 0
+(the caller's rule). Not written yet (deferred by the owner).
 
 ## Known gaps and decisions
 

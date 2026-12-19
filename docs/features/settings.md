@@ -60,7 +60,9 @@ slice they select changed. An ESLint rule bans `localStorage` outside `persisten
 
 ## Tests
 
-Planned: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed`, the legacy `colourSpeed`, `updateCheck` and `screenAwake`, a non-boolean
+Present: Vitest in `packages/schema/src/*.test.ts` (`pnpm test`) covers the defaults, field by field
+fallback, the speed set, the legacy colour and `colourSpeed` saves, the background mode switches,
+the storage envelope and version, the notice guards and `cleanText`. Planned beyond that: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed`, the legacy `colourSpeed`, `updateCheck` and `screenAwake`, a non-boolean
 becoming true), the speed
 set (4 and 8 valid, 3 invalid), speed 0 kept, an entry from 0.3.0 loading with new defaults, the Low
 hold leaving the saved speed alone, reduced motion
