@@ -6,6 +6,36 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.23.0] - 2026-12-19
+
+### Added
+
+- Start at sign-in (Windows and macOS): a switch in the settings window's new Startup group. The
+  system's own entry is used (the Windows Run value `Project Illusion`, which the uninstaller
+  removes, or a macOS LaunchAgent), and the app reads it back every time.
+- Where the app starts: Last used, Window or Background, and an option to keep the window hidden when
+  the system starts the app at sign-in. The tray gets "Show Illusion" in window mode.
+- Settings export, import and reset (General page). Export saves `illusion-settings.json` in the
+  Downloads folder, import checks the whole file strictly and asks before replacing the settings, and
+  reset asks first and can export first.
+- "Delete data…" in the About page: removes the settings and the app's saved data and quits, so the
+  next start is like a new install.
+- A box in the Windows installer's uninstaller: "Also delete my settings, presets and saved data"
+  (unticked by default).
+- A first-run welcome: how to run Illusion, four starting looks, and the tray and start at sign-in.
+  It shows once; "Show the welcome again" is in the About page.
+- New routes `POST /api/app/autostart/on` and `/off`, `/start-in/last`, `/window` and
+  `/background`, `/start-hidden/on` and `/off` and `/delete-data`, and four more fields in
+  `GET /api/app`. The Node helper answers 404 for the routes.
+
+### Changed
+
+- `app.json` also keeps `startIn` and `startHidden`; an older file with only `mode` keeps working.
+- The desktop app allows one download, the settings export (a `blob:` link of its own page, saved in
+  Downloads, never overwriting a file).
+- New feature doc `welcome.md`; the desktop app, background mode, settings, app shell, system helper
+  and testing docs and CLAUDE.md describe the new files, routes and rules.
+
 ## [0.22.1] - 2026-12-19
 
 ### Added

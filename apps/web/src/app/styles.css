@@ -1638,6 +1638,134 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
   display: inline;
 }
 
+/* Small questions (confirm dialogs) and the welcome reuse the update dialog's look. */
+.confirm-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.update-danger {
+  border-color: transparent;
+  background: var(--notice-alert);
+  color: #141414;
+}
+
+.update-danger:hover:not(:disabled) {
+  background: #ff8a8a;
+}
+
+.wide-btn-danger {
+  color: var(--notice-alert);
+}
+
+.welcome-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 190px;
+}
+
+.welcome-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.welcome-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.welcome-choice:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.welcome-choice[aria-checked='true'] {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.welcome-choice-label {
+  font-weight: 650;
+}
+
+.welcome-choice-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.welcome-tray {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.welcome-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.welcome-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.welcome-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.welcome-dot.is-on {
+  background: #fff;
+}
+
+.welcome-progress {
+  margin: 0;
+  text-align: center;
+}
+
+.welcome-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.welcome-gap {
+  flex: 1 1 auto;
+}
+
+.welcome-skip {
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.welcome-skip:hover {
+  color: var(--text);
+}
+
+.reduce-motion .welcome-choice,
 .reduce-motion .update-dialog,
 .reduce-motion .update-pill,
 .reduce-motion .update-pill svg,
@@ -1649,6 +1777,7 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .welcome-choice,
   .update-dialog,
   .update-pill,
   .update-pill svg,

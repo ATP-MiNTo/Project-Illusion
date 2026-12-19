@@ -3,7 +3,7 @@
 //! ever sent, no request data reaches a command line, and nothing about the media, the audio or
 //! the notices is logged.
 
-use crate::appmode::{AppService, Mode, Switch};
+use crate::appmode::{AppService, Change, Mode, Switch};
 use crate::assets;
 use crate::audio::{AudioFrame, AudioService, AudioSink, AudioSource};
 use crate::guard::{
@@ -290,12 +290,22 @@ fn notify_route(ctx: &Ctx, route: Route) -> Response<Body> {
 }
 
 /// `GET /api/app` and its stream, the two mode switches (`202`, `429` when one happened under
-/// 2 s ago, `409` when background mode is not available) and the settings opener (`202`).
+/// 2 s ago, `409` when background mode is not available), the settings opener (`202`), the
+/// start-up choices (`202`, `429` when one of the same kind happened under 1 s ago, `409` where
+/// they do not exist) and the delete-data request (`202`, `409` when refused).
 fn app_route(ctx: &Ctx, route: Route) -> Response<Body> {
     let mode = match route {
         Route::App => return json(200, ctx.app.body(), None),
         Route::AppStream => return ctx.app.open(),
         Route::AppSettings => return started(ctx.app.open_settings()),
+        Route::AppPref(pref) => {
+            return match ctx.app.set_pref(pref) {
+                Change::Done => started(true),
+                Change::TooSoon => json(429, "{\"ok\":false}", None),
+                Change::Unavailable => started(false),
+            }
+        }
+        Route::AppDeleteData => return started(ctx.app.delete_data() == Change::Done),
         Route::AppModeWindow => Mode::Window,
         Route::AppModeBackground => Mode::Background,
         _ => return json_error(404, "not found", None),
@@ -1462,6 +1472,17 @@ mod tests {
         fn open_settings(&self) {
             self.0.fetch_add(10, Ordering::SeqCst);
         }
+        fn autostart_enabled(&self) -> Option<bool> {
+            Some(false)
+        }
+        fn set_autostart(&self, _: bool) -> bool {
+            self.0.fetch_add(100, Ordering::SeqCst);
+            true
+        }
+        fn delete_data(&self) -> bool {
+            self.0.fetch_add(1000, Ordering::SeqCst);
+            true
+        }
     }
 
     fn ctx_with_app(available: bool) -> (Arc<Ctx>, Arc<FakeApp>, Arc<AppService>) {
@@ -1521,6 +1542,67 @@ mod tests {
         let r = send(&c, page("POST", "/api/app/settings", &ORIGIN)).await;
         assert_eq!(r.status(), 202);
         assert_eq!(fake.0.load(Ordering::SeqCst), 11);
+    }
+
+    #[tokio::test]
+    async fn the_start_up_routes_check_first_then_act_and_rate_limit() {
+        let (c, fake, _app) = ctx_with_app(true);
+        let r = send(&c, page("GET", "/api/app", &[])).await;
+        assert!(text(r).await.ends_with(
+            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"desktop\":true}"
+        ));
+        // The guard comes first, for every one of them.
+        for path in [
+            "/api/app/autostart/on",
+            "/api/app/start-in/window",
+            "/api/app/start-hidden/off",
+            "/api/app/delete-data",
+        ] {
+            for (m, uri, extra, status) in [
+                ("POST", path.to_string(), &[][..], 403),
+                ("POST", format!("{path}?x=1"), &ORIGIN[..], 400),
+                ("GET", path.to_string(), &[][..], 405),
+            ] {
+                let r = send(&c, page(m, &uri, extra)).await;
+                assert_eq!(r.status(), status, "{m} {uri}");
+            }
+        }
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0, "nothing ran");
+        // No data folder here, so the saved choices answer 409; autostart goes to the system.
+        let r = send(&c, page("POST", "/api/app/autostart/on", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 100);
+        let r = send(&c, page("POST", "/api/app/autostart/off", &ORIGIN)).await;
+        assert_eq!(
+            r.status(),
+            429,
+            "same group inside 1 s (the clock is fixed)"
+        );
+        let r = send(&c, page("POST", "/api/app/start-in/window", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        let r = send(&c, page("POST", "/api/app/start-hidden/on", &ORIGIN)).await;
+        assert_eq!(r.status(), 409);
+        let r = send(&c, page("POST", "/api/app/delete-data", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 1100);
+    }
+
+    #[tokio::test]
+    async fn the_start_up_routes_are_refused_when_unavailable() {
+        let (c, fake, _app) = ctx_with_app(false);
+        for path in [
+            "/api/app/autostart/on",
+            "/api/app/start-in/background",
+            "/api/app/start-hidden/on",
+        ] {
+            let r = send(&c, page("POST", path, &ORIGIN)).await;
+            assert_eq!(r.status(), 409, "{path}");
+        }
+        assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+        // Deleting the data does not need background support.
+        let r = send(&c, page("POST", "/api/app/delete-data", &ORIGIN)).await;
+        assert_eq!(r.status(), 202);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 1000);
     }
 
     #[tokio::test]

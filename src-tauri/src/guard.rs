@@ -1,6 +1,7 @@
 //! Zero-trust checks for every page request to the helper's routes, in a fixed order, failing
 //! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
 
+use crate::appmode::{Pref, StartIn};
 use hyper::header::{HeaderMap, HeaderName};
 use std::collections::VecDeque;
 
@@ -24,6 +25,14 @@ pub const APP_STREAM_PATH: &str = "/api/app/stream";
 pub const APP_MODE_WINDOW_PATH: &str = "/api/app/mode/window";
 pub const APP_MODE_BACKGROUND_PATH: &str = "/api/app/mode/background";
 pub const APP_SETTINGS_PATH: &str = "/api/app/settings";
+pub const APP_AUTOSTART_ON_PATH: &str = "/api/app/autostart/on";
+pub const APP_AUTOSTART_OFF_PATH: &str = "/api/app/autostart/off";
+pub const APP_START_IN_LAST_PATH: &str = "/api/app/start-in/last";
+pub const APP_START_IN_WINDOW_PATH: &str = "/api/app/start-in/window";
+pub const APP_START_IN_BACKGROUND_PATH: &str = "/api/app/start-in/background";
+pub const APP_START_HIDDEN_ON_PATH: &str = "/api/app/start-hidden/on";
+pub const APP_START_HIDDEN_OFF_PATH: &str = "/api/app/start-hidden/off";
+pub const APP_DELETE_DATA_PATH: &str = "/api/app/delete-data";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
 /// The only commands the helper will ever send to a media player.
@@ -97,6 +106,10 @@ pub enum Route {
     AppModeBackground,
     /// `POST /api/app/settings`: show the settings window.
     AppSettings,
+    /// `POST /api/app/autostart/...`, `/start-in/...` and `/start-hidden/...`.
+    AppPref(Pref),
+    /// `POST /api/app/delete-data`: remove the app's data and quit.
+    AppDeleteData,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +192,20 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
+/// The start-up choices by their exact paths.
+fn app_pref(path: &str) -> Option<Pref> {
+    Some(match path {
+        APP_AUTOSTART_ON_PATH => Pref::Autostart(true),
+        APP_AUTOSTART_OFF_PATH => Pref::Autostart(false),
+        APP_START_IN_LAST_PATH => Pref::StartIn(StartIn::Last),
+        APP_START_IN_WINDOW_PATH => Pref::StartIn(StartIn::Window),
+        APP_START_IN_BACKGROUND_PATH => Pref::StartIn(StartIn::Background),
+        APP_START_HIDDEN_ON_PATH => Pref::StartHidden(true),
+        APP_START_HIDDEN_OFF_PATH => Pref::StartHidden(false),
+        _ => return None,
+    })
+}
+
 /// Zero-trust checks for the media, audio, wake, update, notice and app routes, in a fixed order: path, Host,
 /// method, query, client header, Origin, Sec-Fetch-Site, body.
 pub fn check_request(req: &GuardInput<'_>) -> Verdict {
@@ -229,6 +256,10 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::AppModeBackground
     } else if path == APP_SETTINGS_PATH {
         Route::AppSettings
+    } else if let Some(pref) = app_pref(path) {
+        Route::AppPref(pref)
+    } else if path == APP_DELETE_DATA_PATH {
+        Route::AppDeleteData
     } else {
         return Err(deny(404));
     };
@@ -245,6 +276,8 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
             | Route::AppModeWindow
             | Route::AppModeBackground
             | Route::AppSettings
+            | Route::AppPref(_)
+            | Route::AppDeleteData
     );
 
     // 2. Host: this machine's loopback name with the served port. One Host header only.
@@ -635,7 +668,36 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    const POSTS: [(&str, Route); 11] = [
+    const POSTS: [(&str, Route); 19] = [
+        (
+            "/api/app/autostart/on",
+            Route::AppPref(Pref::Autostart(true)),
+        ),
+        (
+            "/api/app/autostart/off",
+            Route::AppPref(Pref::Autostart(false)),
+        ),
+        (
+            "/api/app/start-in/last",
+            Route::AppPref(Pref::StartIn(StartIn::Last)),
+        ),
+        (
+            "/api/app/start-in/window",
+            Route::AppPref(Pref::StartIn(StartIn::Window)),
+        ),
+        (
+            "/api/app/start-in/background",
+            Route::AppPref(Pref::StartIn(StartIn::Background)),
+        ),
+        (
+            "/api/app/start-hidden/on",
+            Route::AppPref(Pref::StartHidden(true)),
+        ),
+        (
+            "/api/app/start-hidden/off",
+            Route::AppPref(Pref::StartHidden(false)),
+        ),
+        ("/api/app/delete-data", Route::AppDeleteData),
         ("/api/app/mode/window", Route::AppModeWindow),
         ("/api/app/mode/background", Route::AppModeBackground),
         ("/api/app/settings", Route::AppSettings),
@@ -918,6 +980,21 @@ mod tests {
             "/api/app/settingsx",
             "/api/app/other",
             "/api/App",
+            "/api/app/autostart",
+            "/api/app/autostart/",
+            "/api/app/autostart/On",
+            "/api/app/autostart/on/",
+            "/api/app/autostart/toggle",
+            "/api/app/start-in",
+            "/api/app/start-in/Last",
+            "/api/app/start-in/other",
+            "/api/app/start-in/window/",
+            "/api/app/start-hidden",
+            "/api/app/start-hidden/yes",
+            "/api/app/delete-data/",
+            "/api/app/delete",
+            "/api/app/delete-data/now",
+            "/api/app/Delete-data",
         ] {
             assert_eq!(run("POST", path, &page_post()), Err(deny(404)), "{path}");
             assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");

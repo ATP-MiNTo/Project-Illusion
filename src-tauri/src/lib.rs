@@ -10,6 +10,7 @@ mod assets;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod audio;
 mod desktop;
+mod download;
 mod guard;
 mod http;
 mod install;
@@ -31,6 +32,12 @@ use tauri::{Manager, RunEvent};
 use tokio::sync::watch;
 
 const DEFAULT_PORT: u16 = 5173;
+/// What the start at sign-in adds to the command line.
+const AUTOSTART_ARG: &str = "--autostart";
+/// The Windows Run value name, and the macOS launch agent's. It must be exactly the product name:
+/// the NSIS uninstaller deletes the Run value `${PRODUCTNAME}` by that name.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+const AUTOSTART_NAME: &str = "Project Illusion";
 
 /// `--port N` or `--port=N`. Anything else is ignored; a bad number is an error.
 fn parse_port(args: &[String]) -> Result<u16, String> {
@@ -50,6 +57,12 @@ fn parse_port(args: &[String]) -> Result<u16, String> {
             .ok_or_else(|| "--port needs a whole number from 1 to 65535.".to_string())?;
     }
     Ok(port)
+}
+
+/// The system starts the app at sign-in with `--autostart` (see `AUTOSTART_ARG`). Read here like
+/// the other arguments; nothing forwards it.
+fn launched_by_autostart(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == AUTOSTART_ARG)
 }
 
 /// `HOMEBASE` is on only when it is exactly "1".
@@ -197,6 +210,7 @@ pub fn run() {
     // the release build overlay carries. Without one (or with the placeholder key) it is not
     // registered and the update routes report "not supported".
     let updater = update::updater_config_enabled(context.config().plugins.0.get("updater"));
+    let launched_by_system = launched_by_autostart(&args);
     let mut builder = tauri::Builder::default()
         // Registered first: a second launch hands over to the running copy and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -207,6 +221,18 @@ pub fn run() {
         // Ctrl+Alt+I opens the settings window. Registered and handled here only: there is no
         // capability file, so the page cannot reach the plugin.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    // Start at sign-in: registered here and used in Rust only (no capability, so the page cannot
+    // reach it). The Windows Run value is named like the product so the uninstaller removes it. On
+    // macOS the plugin's default is the launch agent (a plist in ~/Library/LaunchAgents).
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        builder = builder.plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(AUTOSTART_NAME)
+                .args([AUTOSTART_ARG])
+                .build(),
+        );
+    }
     if updater {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
@@ -232,19 +258,25 @@ pub fn run() {
             // A deferred update and the what's-new marker live in `<app data>/update`.
             let data_dir = app.path().app_data_dir().ok();
             let update_dir = data_dir.as_ref().map(|d| d.join("update"));
-            // The saved mode is read before any window exists. Without background support (Linux)
-            // it is always the window.
-            let mode = if desktop::background_supported() {
-                data_dir
-                    .as_deref()
-                    .map_or(appmode::Mode::Window, appmode::read_mode)
-            } else {
-                appmode::Mode::Window
-            };
-            let app_service = appmode::AppService::new(
+            // The saved choices are read before any window exists. Where the app starts follows
+            // `startIn`; without background support (Linux) it is always the window.
+            let prefs = data_dir
+                .as_deref()
+                .map_or_else(appmode::Prefs::default, appmode::read_prefs);
+            let start = appmode::decide_start(
+                prefs.mode,
+                prefs.start_in,
+                prefs.start_hidden,
+                launched_by_system,
+                desktop::background_supported(),
+            );
+            let mode = start.mode;
+            let app_service = appmode::AppService::with_storage(
                 Arc::clone(&clock),
                 desktop::background_supported(),
                 mode,
+                prefs,
+                data_dir.clone(),
             );
             let backends = server::Backends::platform(
                 &clock,
@@ -291,7 +323,7 @@ pub fn run() {
                 data_dir,
             );
             app.manage(Arc::clone(&desktop));
-            desktop.build_main(mode)?;
+            desktop.build_main(mode, start.visible)?;
             // The tray and the shortcut are extras: the app runs without them.
             let _ = desktop.build_tray();
             desktop.register_shortcut();
@@ -446,6 +478,32 @@ mod tests {
         assert_eq!(hub(true, None, url, Some(TOKEN)), None);
         assert_eq!(hub(true, Some("1"), None, Some(TOKEN)), None);
         assert_eq!(hub(true, Some("1"), url, None), None);
+    }
+
+    #[test]
+    fn the_autostart_flag_is_read_from_the_arguments_after_the_program() {
+        assert!(launched_by_autostart(&args(&["--autostart"])));
+        assert!(launched_by_autostart(&args(&[
+            "--port",
+            "1",
+            "--autostart"
+        ])));
+        assert!(!launched_by_autostart(&args(&[])));
+        assert!(!launched_by_autostart(&args(&[
+            "--Autostart",
+            "--autostart=1"
+        ])));
+        assert!(
+            !launched_by_autostart(&["--autostart".to_string()]),
+            "the program name"
+        );
+    }
+
+    #[test]
+    fn the_autostart_name_is_the_product_name_the_uninstaller_removes() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["productName"], AUTOSTART_NAME);
     }
 
     #[test]

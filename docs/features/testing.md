@@ -56,7 +56,7 @@ test:coverage` adds v8 coverage over `packages/*/src/**` and fails below 90% of 
 packages together and for each package alone (`schema`, `geometry`, `quality`, `colour`). Tests
 pass time in and use no clock, random numbers, files or network, so they run unchanged on Linux,
 macOS and Windows. They are type-checked by `pnpm typecheck` and linted like the rest, and the web
-build never imports them. The CI `checks` job runs `pnpm test:coverage` on Linux.
+build never imports them. The strict settings import check ([import.test.ts](../../packages/schema/src/import.test.ts)) is among them. The CI `checks` job runs `pnpm test:coverage` on Linux.
 
 Planned: Playwright acceptance checks; each check script with its own `*.test.mjs`; system helper
 tests on macOS and Windows runners. These are not written yet (deferred by the owner), so the

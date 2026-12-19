@@ -14,6 +14,7 @@ export {
   SOUND_SENSITIVITY_STEP,
   SPEEDS,
   SPIN_IDS,
+  fieldSchemas,
   parseSettings,
 } from './settings.ts';
 export type {
@@ -39,3 +40,10 @@ export {
 export type { NoticePriority, NoticeType } from './notice.ts';
 export { cleanText } from './text.ts';
 export { STORAGE_KEY, STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';
+export {
+  EXPORT_APP,
+  IMPORT_MAX_BYTES,
+  buildSettingsExport,
+  parseSettingsImport,
+} from './import.ts';
+export type { ImportFailure, ImportResult } from './import.ts';

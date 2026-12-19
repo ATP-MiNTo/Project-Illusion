@@ -21,7 +21,7 @@ command in flight, or 5 started in a second) or 503 (the command failed).
 keeps the display awake; see [desktop-app.md](desktop-app.md)). `POST /api/wake/on` and
 `POST /api/wake/off` (the page's "Screen awake" switch) answer `{"held":false}` here and do nothing.
 
-`GET /api/app`: `{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false}` here (only the desktop app has a background mode, a tray and a settings window; see [background-mode.md](background-mode.md)). `GET /api/app/stream`, `POST /api/app/mode/window`, `POST /api/app/mode/background` and `POST /api/app/settings` pass the same checks and then answer 404 here.
+`GET /api/app`: `{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"autostart":false,"startIn":"last","startHidden":false,"desktop":false}` here (only the desktop app has a background mode, a tray and a settings window; see [background-mode.md](background-mode.md)). `GET /api/app/stream`, `POST /api/app/mode/window`, `POST /api/app/mode/background`, `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`, `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off` and `POST /api/app/delete-data` pass the same checks and then answer 404 here.
 
 `GET /api/update`, `POST /api/update/check`: `{"supported":false}` here; `POST /api/update/download`,
 `/defer` and `/install`: 409 `{"ok":false}`; `POST /api/update/seen`: 204. Only the desktop app
@@ -203,7 +203,7 @@ folder checks. Not written yet (deferred by the owner).
 - `/api/update` exists here as a stub (`services/system-helper/src/update/handler.ts`, mounted in
   both the dev and the preview server), so the page has one contract. The page shows no update
   control when `supported` is false.
-- `/api/app` exists here as a stub (`services/system-helper/src/app/handler.ts`): the state says `available: false`, so the page shows no app-mode control; the other four routes answer 404 after the checks.
+- `/api/app` exists here as a stub (`services/system-helper/src/app/handler.ts`): the state says `available: false`, so the page shows no app-mode control; the other routes answer 404 after the checks.
 - `GET /api/wake` and `POST /api/wake/on` and `/off` exist here too, with the same guard, and always
   answer `{"held":false}`: only the desktop app holds a power assertion. The page then uses the
   browser's own wake lock, and the switch only changes the page's own request.

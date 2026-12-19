@@ -68,3 +68,83 @@ export function saveUpdateCheckedAt(at: number): void {
     // Storage may be full or blocked; the next start then checks once more.
   }
 }
+
+/** Every key this app writes starts with this; nothing else in localStorage is ever touched. */
+const KEY_PREFIX = 'project-illusion:';
+
+/**
+ * Replaces the stored settings with `settings` as they are (not merged into what is there). For
+ * an import and a reset. The other window takes it through the `storage` event. Returns false
+ * when storage refused.
+ */
+export function replaceSettings(settings: Settings): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, serialiseSettings(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Puts every setting back to its default. The update check time and the welcome marker stay. */
+export function resetSettings(): boolean {
+  return replaceSettings({ ...DEFAULT_SETTINGS });
+}
+
+/**
+ * Removes every key of this app (`project-illusion:...`) and no other. For "Delete data": after
+ * it the next start is like a new install. Returns false when storage refused.
+ */
+export function clearAllStoredData(): boolean {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(KEY_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const WELCOME_KEY = 'project-illusion:welcomed';
+const WELCOME_PENDING = 'pending';
+const WELCOME_DONE = /^done:\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+
+/**
+ * Whether the first-run welcome shows now. Read once at start, before anything else can write a
+ * key of this app (the update check stores one). The welcome shows when the app has stored
+ * nothing at all (a new install, or one whose data was deleted), and again while an earlier
+ * welcome was shown but never finished. It never shows once it finished or was skipped, and
+ * never for a person who already has settings or an update check stored. Showing it writes the
+ * pending marker at once, so a quit in the middle does not lose it.
+ */
+export function beginWelcome(): boolean {
+  try {
+    const marker = window.localStorage.getItem(WELCOME_KEY);
+    if (marker !== null && WELCOME_DONE.test(marker)) return false;
+    if (marker !== WELCOME_PENDING) {
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key !== null && key.startsWith(KEY_PREFIX) && key !== WELCOME_KEY) return false;
+      }
+      window.localStorage.setItem(WELCOME_KEY, WELCOME_PENDING);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The welcome finished or was skipped: it does not show again. `version` is `x.y.z`. */
+export function finishWelcome(version: string): void {
+  try {
+    if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) {
+      window.localStorage.setItem(WELCOME_KEY, `done:${version}`);
+    }
+  } catch {
+    // The welcome may show once more at the next start.
+  }
+}
