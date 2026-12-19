@@ -40,3 +40,12 @@ export function parseWallParams(search: string): WallParams {
 export function wallCap(screens: number): Level {
   return screens >= 3 ? 'medium' : 'high';
 }
+
+/**
+ * The preset the screensaver window shows (`?view=saver&look=<id>`), or null for the current look.
+ * The app builds the address; the id is checked here anyway.
+ */
+export function parseSaverLook(search: string): string | null {
+  const look = new URLSearchParams(search).get('look');
+  return look !== null && LOOK_ID_PATTERN.test(look) ? look : null;
+}

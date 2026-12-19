@@ -11,6 +11,8 @@ export interface AppInfo {
   readonly locked: boolean;
   readonly covered: boolean;
   readonly paused: boolean;
+  /** The screensaver window is showing. */
+  readonly saver: boolean;
 }
 
 /** Where the app starts: the mode it was last in, or always the window or the background. */
@@ -50,7 +52,18 @@ export interface AppStartup {
   readonly span: boolean;
   /** One scene can span the screens (Windows, more than one screen). */
   readonly canSpan: boolean;
+  /** The screensaver can run here (Windows and macOS desktop app). */
+  readonly saverAvailable: boolean;
+  readonly saverOn: boolean;
+  readonly saverAfter: SaverAfter;
+  readonly saverLook: SaverLook;
 }
+
+/** The minutes of idle time before the screensaver opens. */
+export const SAVER_AFTER_CHOICES = [1, 5, 10, 15, 30] as const;
+export type SaverAfter = (typeof SAVER_AFTER_CHOICES)[number];
+/** What the screensaver shows: the current look, or a preset's look. */
+export type SaverLook = 'same' | `look:${string}`;
 
 export type AppCommand = 'next-object' | 'next-background';
 
@@ -66,6 +79,7 @@ export const NO_APP: AppInfo = {
   locked: false,
   covered: false,
   paused: false,
+  saver: false,
 };
 
 const REQUEST_TIMEOUT_MS = 4000;
@@ -82,7 +96,8 @@ export function parseAppInfo(data: unknown): AppInfo | null {
     typeof d.fullscreenApp !== 'boolean' ||
     typeof d.locked !== 'boolean' ||
     typeof d.covered !== 'boolean' ||
-    typeof d.paused !== 'boolean'
+    typeof d.paused !== 'boolean' ||
+    typeof d.saver !== 'boolean'
   ) {
     return null;
   }
@@ -93,6 +108,7 @@ export function parseAppInfo(data: unknown): AppInfo | null {
     locked: d.locked,
     covered: d.covered,
     paused: d.paused,
+    saver: d.saver,
   };
 }
 
@@ -100,6 +116,17 @@ function isShows(value: unknown): value is ScreenShows {
   if (value === 'same' || value === 'nothing') return true;
   return (
     typeof value === 'string' && value.startsWith('look:') && LOOK_ID_PATTERN.test(value.slice(5))
+  );
+}
+
+function isSaverAfter(value: unknown): value is SaverAfter {
+  return SAVER_AFTER_CHOICES.some((n) => n === value);
+}
+
+function isSaverLook(value: unknown): value is SaverLook {
+  return (
+    value === 'same' ||
+    (typeof value === 'string' && value.startsWith('look:') && LOOK_ID_PATTERN.test(value.slice(5)))
   );
 }
 
@@ -152,6 +179,10 @@ export function parseAppStartup(data: unknown): AppStartup {
     screens: parseScreens(d.screens),
     span: d.span === true,
     canSpan: d.canSpan === true,
+    saverAvailable: d.saverAvailable === true,
+    saverOn: d.saverOn === true,
+    saverAfter: isSaverAfter(d.saverAfter) ? d.saverAfter : 10,
+    saverLook: isSaverLook(d.saverLook) ? d.saverLook : 'same',
   };
 }
 
@@ -249,6 +280,29 @@ export async function setScreenShows(index: number, shows: ScreenShows): Promise
 /** `POST /api/app/span/on|off`: true when the app took it (202). */
 export async function setSpan(on: boolean): Promise<boolean> {
   return (await request(`/api/app/span/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/saver/on|off`: true when the app took it (202). */
+export async function setSaverOn(on: boolean): Promise<boolean> {
+  return (await request(`/api/app/saver/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/saver/after/<minutes>`: true when the app took it (202). */
+export async function setSaverAfter(minutes: SaverAfter): Promise<boolean> {
+  if (!isSaverAfter(minutes)) return false;
+  return (await request(`/api/app/saver/after/${String(minutes)}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/saver/look/same|<id>`: true when the app took it (202). */
+export async function setSaverLook(look: SaverLook): Promise<boolean> {
+  if (!isSaverLook(look)) return false;
+  const tail = look === 'same' ? 'same' : look.slice(5);
+  return (await request(`/api/app/saver/look/${tail}`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/saver/preview`: true when the app took it (202) and opens the saver. */
+export async function previewSaver(): Promise<boolean> {
+  return (await request('/api/app/saver/preview', 'POST'))?.status === 202;
 }
 
 /** `POST /api/app/delete-data`: true when the app took it (202) and is about to quit. */

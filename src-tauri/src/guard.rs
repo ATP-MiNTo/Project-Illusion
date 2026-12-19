@@ -2,6 +2,7 @@
 //! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
 
 use crate::appmode::{Pref, StartIn};
+use crate::saver::{self, SaverPref};
 use crate::screens::{Choice, LookId};
 use hyper::header::{HeaderMap, HeaderName};
 use std::collections::VecDeque;
@@ -37,6 +38,12 @@ pub const APP_SPAN_ON_PATH: &str = "/api/app/span/on";
 pub const APP_SPAN_OFF_PATH: &str = "/api/app/span/off";
 /// `POST /api/app/screen/<n>/same`, `/nothing` and `/look/<id>`.
 pub const APP_SCREEN_PREFIX: &str = "/api/app/screen/";
+pub const APP_SAVER_ON_PATH: &str = "/api/app/saver/on";
+pub const APP_SAVER_OFF_PATH: &str = "/api/app/saver/off";
+pub const APP_SAVER_PREVIEW_PATH: &str = "/api/app/saver/preview";
+/// `POST /api/app/saver/after/<1|5|10|15|30>` and `/look/same|<id>`.
+pub const APP_SAVER_AFTER_PREFIX: &str = "/api/app/saver/after/";
+pub const APP_SAVER_LOOK_PREFIX: &str = "/api/app/saver/look/";
 pub const APP_DELETE_DATA_PATH: &str = "/api/app/delete-data";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
@@ -112,7 +119,7 @@ pub enum Route {
     /// `POST /api/app/settings`: show the settings window.
     AppSettings,
     /// `POST /api/app/autostart/...`, `/start-in/...`, `/start-hidden/...`, `/screen/<n>/...` and
-    /// `/span/...`.
+    /// `/span/...` and `/saver/...`.
     AppPref(Pref),
     /// `POST /api/app/delete-data`: remove the app's data and quit.
     AppDeleteData,
@@ -216,12 +223,32 @@ fn app_screen(rest: &str) -> Option<Pref> {
     Some(Pref::Screen(index, choice))
 }
 
-/// The start-up and screen choices by their exact paths.
+/// `same` or a preset id (the part after `/api/app/saver/look/`). `same` is reserved: a preset
+/// with that id cannot be chosen for the screensaver.
+fn saver_look(rest: &str) -> Option<Pref> {
+    let look = if rest == "same" {
+        Choice::Same
+    } else {
+        Choice::Look(LookId::parse(rest)?)
+    };
+    Some(Pref::Saver(SaverPref::Look(look)))
+}
+
+/// The start-up, screen and screensaver choices by their exact paths.
 fn app_pref(path: &str) -> Option<Pref> {
+    if let Some(rest) = path.strip_prefix(APP_SAVER_AFTER_PREFIX) {
+        return saver::parse_after(rest).map(|m| Pref::Saver(SaverPref::After(m)));
+    }
+    if let Some(rest) = path.strip_prefix(APP_SAVER_LOOK_PREFIX) {
+        return saver_look(rest);
+    }
     if let Some(rest) = path.strip_prefix(APP_SCREEN_PREFIX) {
         return app_screen(rest);
     }
     Some(match path {
+        APP_SAVER_ON_PATH => Pref::Saver(SaverPref::On(true)),
+        APP_SAVER_OFF_PATH => Pref::Saver(SaverPref::On(false)),
+        APP_SAVER_PREVIEW_PATH => Pref::SaverPreview,
         APP_SPAN_ON_PATH => Pref::Span(true),
         APP_SPAN_OFF_PATH => Pref::Span(false),
         APP_AUTOSTART_ON_PATH => Pref::Autostart(true),
@@ -697,7 +724,7 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    fn posts() -> [(&'static str, Route); 26] {
+    fn posts() -> [(&'static str, Route); 33] {
         [
             (
                 "/api/app/autostart/on",
@@ -756,6 +783,33 @@ mod tests {
                         LookId::parse("0123456789012345678901234567890123456789").unwrap(),
                     ),
                 )),
+            ),
+            (
+                "/api/app/saver/on",
+                Route::AppPref(Pref::Saver(SaverPref::On(true))),
+            ),
+            (
+                "/api/app/saver/off",
+                Route::AppPref(Pref::Saver(SaverPref::On(false))),
+            ),
+            ("/api/app/saver/preview", Route::AppPref(Pref::SaverPreview)),
+            (
+                "/api/app/saver/after/1",
+                Route::AppPref(Pref::Saver(SaverPref::After(1))),
+            ),
+            (
+                "/api/app/saver/after/30",
+                Route::AppPref(Pref::Saver(SaverPref::After(30))),
+            ),
+            (
+                "/api/app/saver/look/same",
+                Route::AppPref(Pref::Saver(SaverPref::Look(Choice::Same))),
+            ),
+            (
+                "/api/app/saver/look/night-calm",
+                Route::AppPref(Pref::Saver(SaverPref::Look(Choice::Look(
+                    LookId::parse("night-calm").unwrap(),
+                )))),
             ),
             ("/api/app/delete-data", Route::AppDeleteData),
             ("/api/app/mode/window", Route::AppModeWindow),
@@ -1091,6 +1145,36 @@ mod tests {
             "/api/app/screen/1/looks/a",
             "/api/app/screen/1/other",
             "/api/app/Screen/1/same",
+            "/api/app/saver",
+            "/api/app/saver/",
+            "/api/app/saver/On",
+            "/api/app/saver/on/",
+            "/api/app/saver/off/",
+            "/api/app/saver/toggle",
+            "/api/app/saver/preview/",
+            "/api/app/saver/Preview",
+            "/api/app/saver/after",
+            "/api/app/saver/after/",
+            "/api/app/saver/after/0",
+            "/api/app/saver/after/00",
+            "/api/app/saver/after/01",
+            "/api/app/saver/after/05",
+            "/api/app/saver/after/2",
+            "/api/app/saver/after/20",
+            "/api/app/saver/after/60",
+            "/api/app/saver/after/+5",
+            "/api/app/saver/after/5/",
+            "/api/app/saver/after/5/extra",
+            "/api/app/saver/look",
+            "/api/app/saver/look/",
+            "/api/app/saver/look/Same",
+            "/api/app/saver/look/nothing/",
+            "/api/app/saver/look/Graphite",
+            "/api/app/saver/look/same/",
+            "/api/app/saver/look/a/b",
+            "/api/app/saver/look/a_b",
+            "/api/app/saver/look/01234567890123456789012345678901234567890",
+            "/api/app/Saver/on",
         ] {
             assert_eq!(run("POST", path, &page_post()), Err(deny(404)), "{path}");
             assert_eq!(run("GET", path, &good()), Err(deny(404)), "{path}");

@@ -15,6 +15,7 @@ const BACKOFF_MAX_MS = 30_000;
 export interface WallpaperInputs {
   readonly locked: boolean;
   readonly appPaused: boolean;
+  readonly appSaver: boolean;
   readonly fullscreenApp: boolean;
   readonly covered: boolean;
   readonly power: Power;
@@ -32,13 +33,14 @@ export interface WallpaperPlan {
 
 /**
  * What the wallpaper does with what the app reports and the settings. Always paused while the
- * screen is locked or the tray's Pause is on; paused for a full-screen app or on battery only when
+ * screen is locked, the screensaver shows or the tray's Pause is on; paused for a full-screen app or on battery only when
  * those settings are on; slowed while a window covers the desktop when that setting is on.
  */
 export function planWallpaper(i: WallpaperInputs): WallpaperPlan {
   const paused =
     i.locked ||
     i.appPaused ||
+    i.appSaver ||
     (i.fullscreenApp && i.bgPauseFullscreen) ||
     (i.power === 'battery' && i.bgPauseBattery);
   return { paused, slow: !paused && i.covered && i.bgSlowCovered };
@@ -48,6 +50,7 @@ function inputsOf(s: Readonly<AppState>): WallpaperInputs {
   return {
     locked: s.appLocked,
     appPaused: s.appPaused,
+    appSaver: s.appSaver,
     fullscreenApp: s.appFullscreenApp,
     covered: s.appCovered,
     power: s.power,
@@ -137,6 +140,7 @@ export class AppLink {
           appLocked: false,
           appCovered: false,
           appPaused: false,
+          appSaver: false,
         });
         window.clearTimeout(this.retryTimer);
         this.retryTimer = window.setTimeout(
@@ -169,6 +173,7 @@ export class AppLink {
       appLocked: i.locked,
       appCovered: i.covered,
       appPaused: i.paused,
+      appSaver: i.saver,
     });
   }
 }

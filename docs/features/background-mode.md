@@ -12,11 +12,11 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Data model
 
-- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`.
+- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"}}`.
   Read once at start before any window exists; a missing, unreadable, non-object or over-4 KiB file
   means the defaults, and each field is read on its own (`mode` window, `startIn` `last`,
   `startHidden` false, `screens` empty, `span` false), so a file from 0.22 with only `mode` keeps
-  working. `screens` and `span` are described in [screens.md](screens.md). Written, as a whole file
+  working. `screens` and `span` are described in [screens.md](screens.md), and `saver` (0.26.0, per-field defaults) in [screensaver.md](screensaver.md). Written, as a whole file
   in one read-modify-write under a lock (a temp file, then a rename), when the mode or a start choice
   changes. Never logged. It is the fifth file the app writes (see [desktop-app.md](desktop-app.md)).
 - Start choices (0.23.0, Windows and macOS): `startIn` (where the app starts: the last mode, always
@@ -53,7 +53,7 @@ mode there (the tray, the shortcut and the settings window still work).
   readings.
 - [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the
   `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`, `start-in/last|window|background`,
-  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`). The Node helper answers the state in
+  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`; from 0.26.0 also `saver/...`). The Node helper answers the state in
   [app/handler.ts](../../services/system-helper/src/app/handler.ts) and 404 for the rest.
 - Page: [app-client.ts](../../apps/web/src/app/app-client.ts) (requests and the stream),
   [wallpaper.ts](../../apps/web/src/app/wallpaper.ts) (the plan, `WallpaperController`, `AppLink`),
@@ -170,6 +170,7 @@ TypeScript side has no tests yet (deferred).
 
 ## Known gaps and decisions
 
+- The screensaver (0.26.0, [screensaver.md](screensaver.md)) works in both modes. While it shows, the main wallpaper pauses (`saver` in the state) and the other wallpaper windows hide.
 - The Windows attach, the detection and the macOS window level are not verified on a real machine.
   Windows 11 24H2 is the layout most likely to need a fix.
 - The wallpaper covers every screen since 0.25.0; `covered` and the pause readings still look at the primary screen only (see [screens.md](screens.md)).

@@ -21,6 +21,8 @@ use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS,
     DESKTOP_SWITCHDESKTOP, UOI_NAME,
 };
+use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetParent,
@@ -278,4 +280,24 @@ pub fn sample() -> Detected {
         locked: locked(),
         covered: covered(),
     }
+}
+
+/// How long the person has had no keyboard or mouse input in this session, in milliseconds
+/// (`GetLastInputInfo` against `GetTickCount64`). None when the system gives no reading.
+pub fn idle_ms() -> Option<u64> {
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a local with its size set, and `GetTickCount64` takes no arguments.
+    unsafe {
+        GetLastInputInfo(&mut info)
+            .as_bool()
+            .then(|| crate::saver::idle_from_ticks(GetTickCount64(), info.dwTime))
+    }
+}
+
+/// A full-screen app or a locked session: the screensaver does not open then.
+pub fn saver_blocked() -> bool {
+    fullscreen_app() || locked()
 }
