@@ -6,6 +6,32 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.27.0] - 2026-12-19
+
+### Added
+
+- A Looks home for the menu. Opening the menu now lands on Home: a grid of your saved looks (the
+  four starters until you save one), a "Surprise me" button, "Save as a look" with an inline name
+  field, and three quick sliders (Calm ↔ Lively, Colour, Size). A click on a card applies the look.
+- A Customise studio, opened from Home: Shape, Scene, Colour, Motion, Effects, Reactions and Sound,
+  one section at a time, with a back button. The effects and reactions are picture tiles. Pointing at
+  one (or focusing it with the keyboard) tries it on the scene and a click keeps it; leaving puts it
+  back. A touch tap just toggles. The Sound tiles never try.
+- An App view, opened with the gear on Home: app mode, quality, update interval, notifications,
+  the auto-hide and daily-check switches, All settings and the CPU and memory figures.
+- Playwright checks for Home, saving a look, Surprise me, the hover try and the studio
+  (`e2e/looks.spec.ts`).
+
+### Changed
+
+- The two menu pages and their chevron are gone, replaced by the three views. The settings window
+  still shows every control, grouped as before (Look, Motion, Music, Notifications, Performance,
+  General).
+- The picker thumbnails are drawn when their studio section first shows, not when the menu opens.
+- The Home and Presets page share one module for the look list, applying a look and saving one
+  (`app/looks.ts`). The looks storage format is unchanged.
+- The feature docs, the PRD and the tech spec describe the new menu.
+
 ## [0.26.1] - 2026-12-19
 
 ### Added

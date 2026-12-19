@@ -164,8 +164,7 @@ button {
 }
 
 .panel-header,
-.panel > .separator,
-.page-bar {
+.panel > .separator {
   flex: none;
 }
 
@@ -184,10 +183,51 @@ button {
 
 .panel-header {
   display: grid;
-  grid-template-columns: 36px 1fr 36px;
+  grid-template-columns: 36px 1fr auto;
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* In the studio and the App view the back button takes the left and close moves to the right. */
+.panel.is-sub .panel-header .close-btn {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.panel.is-sub .back-btn {
+  grid-column: 1 / 3;
+  grid-row: 1;
+}
+
+.back-btn {
+  justify-self: start;
+  padding: 6px 10px 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.back-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.back-btn[hidden],
+.brand[hidden],
+.header-actions[hidden],
+.view[hidden],
+.studio-pane[hidden] {
+  display: none;
 }
 
 .brand {
@@ -982,51 +1022,15 @@ button {
   }
 }
 
-.page-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 40px;
+/* The three views. A view slides in a little when it is chosen. */
+.view {
+  animation: view-in var(--dur) var(--ease);
 }
 
-.page-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-
-.page-toggle {
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  transition:
-    background-color 0.15s,
-    transform var(--dur) var(--ease);
-}
-
-.page-toggle.is-flipped {
-  transform: rotate(180deg);
-}
-
-.page {
-  animation: page-in var(--dur) var(--ease);
-}
-
-.page[hidden] {
-  display: none;
-}
-
-.page-from-left {
-  --page-from: -28px;
-}
-
-.page-from-right {
-  --page-from: 28px;
-}
-
-@keyframes page-in {
+@keyframes view-in {
   from {
     opacity: 0;
-    transform: translateX(var(--page-from));
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -1038,17 +1042,13 @@ button {
   margin-top: 10px;
 }
 
-.reduce-motion .page,
-.reduce-motion .page-toggle {
+.reduce-motion .view {
   animation: none;
-  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page,
-  .page-toggle {
+  .view {
     animation: none;
-    transition: none;
   }
 }
 
@@ -2124,4 +2124,242 @@ html.settings-window #app {
 .screen-select {
   flex: none;
   max-width: 60%;
+}
+
+/* The Customise studio: wider than Home, clamped to the window. */
+.panel.is-studio {
+  width: min(600px, calc(100vw - 24px));
+}
+
+.studio {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.studio-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.studio-nav-item {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.studio-nav-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.studio-nav-item[aria-current='page'] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.studio-nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.studio-content {
+  min-width: 0;
+}
+
+.studio-about {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The nav names the section, so the group's own heading is kept for assistive technology only. */
+.studio-pane .section-head {
+  min-height: 0;
+  justify-content: flex-end;
+}
+
+.studio-pane .section-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.studio-pane .half > .group-title {
+  display: none;
+}
+
+.studio-pane[data-target='object'] .for-background,
+.studio-pane[data-target='background'] .for-object {
+  display: none;
+}
+
+.half + .half {
+  margin-top: 8px;
+}
+
+.try-note {
+  position: sticky;
+  bottom: 0;
+  min-height: 18px;
+  margin: 8px 0 0;
+  padding: 4px 0;
+  background: var(--panel-bg);
+}
+
+@media (max-width: 640px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .studio-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* Effect tiles: a picture over a name. The switch input covers the tile and stays focusable. */
+.effect-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+
+.effect-grid.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.effect-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 4px 6px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.18s,
+    background-color 0.18s;
+}
+
+.effect-tile:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.effect-tile.is-on {
+  border-color: var(--accent);
+}
+
+.effect-tile.is-trying {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.effect-tile:has(.tile-input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tile-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.effect-pic {
+  width: 100%;
+  max-width: 72px;
+  height: auto;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.effect-tile.is-on .effect-pic {
+  color: var(--text);
+}
+
+.effect-name {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.effect-tile.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.effect-tile.is-disabled .tile-input {
+  cursor: not-allowed;
+}
+
+.reduce-motion .effect-tile {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effect-tile {
+    transition: none;
+  }
+}
+
+/* Home: two look cards across, the two buttons side by side, the name field under them. */
+.look-grid.is-home {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.is-home .look-label {
+  padding-right: 8px;
+}
+
+.home-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.home-actions .wide-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  margin: 8px 0 6px;
+  text-align: center;
+}
+
+.customise-btn {
+  justify-content: center;
+  margin-top: 14px;
+  text-align: center;
+}
+
+.view-app > .section + .section {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
 }

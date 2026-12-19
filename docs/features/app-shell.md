@@ -13,8 +13,8 @@ open panel, plus launch scripts and the [homebase.json](../../homebase.json) tha
 `autoHide`, `showBubble`, `bubbleAutoHide`, `bubblePosition`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
 `keyboardReactions`, `soundLevel`, `soundFrequency`, `soundSensitivity`, `soundSensitivityObject`, `soundSensitivityBackground`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `breatheObject`,
 `breatheBackground`, `rainbowObject`, `rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
-`size`, `quality`, `interval`, `hidden`, `updateCheck` and `screenAwake` from settings. Whether the panel is open, which page it shows
-(`page`: `shapes` or `motion`, not saved, `shapes` on every load), which layer the colour controls
+`size`, `quality`, `interval`, `hidden`, `updateCheck` and `screenAwake` from settings. Whether the panel is open, which view it shows
+(`view`: `home`, `studio` or `app`, and in the studio `studioSection`: `shape`, `scene`, `colour`, `motion`, `effects`, `reactions` or `sound`; neither is saved, opening the menu always lands on Home), which layer the colour controls
 edit (`colourLayer`: `object`, `background` or `both`, not saved, `both` on every load), and the reduced-motion holds on
 each layer (`objectHeld`, `backgroundHeld`, `objectColourHeld`, `backgroundColourHeld`), are runtime state in
 [state.ts](../../apps/web/src/store/state.ts), as are `soundAvailable`, `soundReason` and
@@ -37,7 +37,8 @@ The page runs as one of three views, chosen in [main.ts](../../apps/web/src/main
 
 - [app.ts](../../apps/web/src/app/app.ts): wires store, renderer, loop, panel and services; Esc and
   outside click; the scene theme (never the panel's colours); reduced-motion query.
-- [panel.ts](../../apps/web/src/app/panel.ts): the burger button and the two-page panel, in PRD order.
+- [panel.ts](../../apps/web/src/app/panel.ts): the burger button and the three-view panel (Home, the Customise studio, App), in PRD order.
+- [looks.ts](../../apps/web/src/app/looks.ts): the saved-look rules shared by Home and the settings window's Presets page: the list (starters while none is saved), applying a look as one commit, saving the current look under a unique name, and a selector that changes only when a look field does.
 - [segmented.ts](../../apps/web/src/app/segmented.ts): the segmented control (the Object | Background | Both colour selector, and the music bubble's Position grid).
 - [sliders.ts](../../apps/web/src/app/sliders.ts), [dom.ts](../../apps/web/src/app/dom.ts): native
   range sliders with stops, DOM and icon helpers. No `innerHTML`.
@@ -61,28 +62,23 @@ The page runs as one of three views, chosen in [main.ts](../../apps/web/src/main
 3. Esc, outside click or the close button "X" closes it, returns focus to the burger button, and the
    object moves back to the window centre. The closed panel is `inert`, so its controls cannot take
    focus.
-4. The eye button on the "Object" row hides the object (eye with a slash) or reveals it (plain eye). While hidden, page 1 keeps only the heading row: the picker and Size
-   slider sit in a `collapse` wrapper that folds (grid rows and opacity, `--dur`, instant with reduce
+4. The eye button (Home header, and the Shape section's heading) hides the object (eye with a slash) or reveals it (plain eye). While hidden, the Shape section keeps only its heading row and a note: the picker, Size, Spin and Floating sit in a `collapse` wrapper that folds (grid rows and opacity, `--dur`, instant with reduce
    motion) and is `inert`. The Colour selector switches to Background with Object and Both disabled (title
-   "The object is hidden") and the previous selection returns on show. Page 2's Object group and its
-   separator get `hidden`, and with it the object's Colour speed slider. Focus stays on
-   the eye button. Nothing is saved but `hidden`.
-5. The chevron button in the page row swaps the page. The old page gets `hidden`, the other page is
-   shown and plays a short CSS slide in (transform and opacity only), and the same button turns half
-   a turn (CSS transition, `--dur` and `--ease`) with its name changing between "Show motion and
-   effects" and "Show shapes and colour". Focus stays on the button. The page is kept when the
-   panel closes and reopens, and the object picker is laid out again when page 1 becomes visible.
-6. Page 2 motion sliders have 11 index-based steps (0 to 8x). A motion slider sets that layer's
+   "The object is hidden") and the previous selection returns on show. The Object halves of Motion and Effects get `hidden`, the Object option of their target switches is disabled and the switches move to Background, and with it the object's Colour speed slider is gone. Nothing is saved but `hidden`.
+5. The menu has three views in the same `aside.panel#panel` (0.27.0), switched by `view` in the store; the old view gets `hidden`, the new one plays a short CSS rise (`view-in`, off with reduce motion) and the focus moves to the control that took the pressed one's place (the active nav item, the back button, "Customise…" or the gear). **Home** (340 px): the header (close, name, hide-object eye, fullscreen, the gear `app-btn` "App settings"), a "Looks" grid of cards, "Surprise me" and "Save as a look", three quick sliders and "Customise…" (`customise-btn`). **Customise** (`studio`, 600 px, clamped to the window; `.panel.is-studio`): the header holds the back button (`back-btn`, "‹ Customise", name "Back to looks") and close, a side list (`nav` "Customise", `studio-nav-item` with `data-section`, `aria-current="page"` on the active one) and one pane at a time. Under 640 px the list stacks on top. **App** (340 px): "‹ App" back, then the Menu group (App mode, Auto-hide menu button, Check for updates daily, All settings), the Performance group (Quality with its note, Update interval, CPU and Memory) and Notifications (hidden until available). The footer (Screen awake, update pill, version) and the fullscreen note stay at the bottom of the panel in every view. Opening the menu (or Escape, close, outside click and a back to Home) always leaves the studio: opening lands on Home, Customise opens on the section used last this session. Escape and an outside click close the whole menu from any view; Escape in the Save name field only cancels the name.
+   The Home cards are the saved looks, or the four starters while none is saved (`looks.ts`, the same rule as the Presets page), read once each time the menu opens and again after a save, never from a store subscription. A card applies its look as one commit (`ctx.commit({...look})`, like the Presets page) and then asks for the picker tiles to be drawn again; the card of the look that equals the settings has `aria-pressed="true"` and `.is-active`, recomputed only when a look field changes (`createLookVersion`, a field-by-field compare with no allocation). Names go in through `textContent`. Card thumbnails are asked for (`thumbs.requestLook`) only while Home shows with the menu open, and a card whose look has not changed keeps its drawn image (keyed by `lookKey`). "Surprise me" is one commit of a random object, a random background (each different from the current one) and a random hue for each layer. "Save as a look" opens an inline name field (`maxlength` 40; Enter or Save saves, Escape cancels); the name is made unique, the id is made, the list (starters included, until the person saves) is written once with `saveLooks`; at 24 looks it refuses with a note, and a storage refusal says so. The storage format is unchanged. The quick sliders are second instances bound to the store: "Calm ↔ Lively" is one index over the same 11 `SPEEDS` that writes `objectSpeed` and `backgroundSpeed` together (preview while dragging, commit on release, the same Low cap and reduced-motion hold as the Motion sliders, shown by the object's effective speed), "Colour" is one hue for both layers through `layerPatch('both', ...)` and `colourSettled` (greyed while any Rainbow runs), and "Size" is the size setting. The full controls stay in Customise.
+   Studio sections: **Shape** (object picker, Size, Spin for the cube, Floating, and the eye), **Scene** (background picker, Rotation, Direction), **Colour** (Colour for, presets, Hue, Strength), **Motion** (an Object | Background switch, then that layer's Motion and, while its Breathe or Rainbow is on, Colour speed), **Effects** (an Object | Background switch, then picture tiles: object Breathe, Rainbow, White dwarf, Gravity, Sound pulse, Sound hue; background Breathe, Rainbow, Sound pulse, Sound hue; each layer's Sound sensitivity under them while a sound effect is on), **Reactions** (tiles Cursor, Keyboard, Sound level, Sound frequency, Sound sensitivity and the sound status) and **Sound** (the Music bubble group). Each pane starts with one line of text. The target switches are pane-only state: the halves are `.half.for-object` and `.half.for-background` and a `data-target` on the pane hides the other by CSS, so the settings window, which moves the halves out of the pane, shows both.
+   Effect tiles: a `label.effect-tile` holds the same `input[role=switch]` and id as the switch it replaced (`#white-dwarf`, `#gravity`, `#breathe-object`, `#cursor-reactions` and so on; visually hidden over the tile, focusable), a small static SVG picture made with `createElementNS` and the name. Every disabled rule and reason is unchanged. Hover or focus try: on `pointerenter` with a mouse or pen, or `:focus-visible` on the input, and if the tile is not disabled, the tile remembers the saved value `s`, calls `ctx.preview({[key]: !s})`, gets `.is-trying` and the one shared live note (`p.try-note`, `role=status`, polite) says "Trying <name>. Click to keep it." While trying, the store subscription of that tile does not touch the checkbox, so it keeps showing `s` and the click toggles the right way. A click or change commits `!s` and ends the try without a restore. `pointerleave` (unless the input has keyboard focus) or `blur` ends it and previews `s` back, only if the scene still holds the tried value. Switching section or target, going back, closing the menu (Escape, outside click, close) and any view change also restore an open try. A touch tap just toggles. One try at a time. The sound tiles (those whose key starts with `sound`) never try, because a try would open the audio capture for a hover, and the settings window never tries (it has no scene).
+6. The Motion sliders (and Home's Calm ↔ Lively) have 11 index-based steps (0 to 8x). A motion slider sets that layer's
    speed; 0 freezes it. While quality is Low, the 4x and 8x stops are greyed and cannot be chosen,
    the slider shows the held 2x and a note appears when the saved speed is above 2x.
 7. The Rotation button switches `spin` and shows the direction. The Direction button switches
    `backgroundDirection`; its text comes from the active background (see
    [backgrounds.md](backgrounds.md)) and it is disabled for the warped grid. The Cursor and Keyboard
    switches save `cursorReactions` and `keyboardReactions`.
-   Page 2's Object group also has the Spin switch (shown only for the cube), the Floating switch
-   (disabled for the Mobius strip), the White dwarf and Gravity switches, and Breathe and Rainbow
-   for the object colour, followed by the object's Colour speed slider; its Background group has Breathe and Rainbow for the background colour, followed by the background's Colour speed slider. Each slider shows only while that layer's Breathe or Rainbow is on and saves only its own field. Page 1's Colour group sits under
-   the background picker, in the Background section, and has an Object | Background | Both selector
+   The Shape section also has the Spin switch (shown only for the cube) and the Floating switch
+   (disabled for the Mobius strip); Effects has the White dwarf and Gravity tiles, and Breathe and Rainbow
+   for each layer; Motion has the layer's Colour speed slider. Each Colour speed slider shows only while that layer's Breathe or Rainbow is on and saves only its own field. The Colour section has an Object | Background | Both selector
    (default Both) above the presets, Hue and Strength, which edit and show the selected layer (Both
    shows the object's values and edits both layers). Rules (0.10.0), all worked out in one place from
    `rainbowObject`, `rainbowBackground`, `colourLayer` and `hidden` (never saved): Both and Object are
@@ -102,7 +98,7 @@ The page runs as one of three views, chosen in [main.ts](../../apps/web/src/main
 9. With auto-hide on, 3 s without movement fades the burger button while the panel is closed; movement
    or focus restores it.
    One timer, re-armed from the last activity time, not one per event. The music bubble uses the same
-   class with its own switch. Page 2 has a Music group after Reactions, before Performance and Menu, with its Show switch at the right of the heading and the other rows collapsing while it is off (see [music-bubble.md](music-bubble.md)).
+   class with its own switch. The Sound section has the Music group, with its Show switch at the right of the heading and the other rows collapsing while it is off (see [music-bubble.md](music-bubble.md)).
 10. `scripts/start.*` check Node 22 and pnpm, install and build only when a hash of the sources
    changed (kept in `.start-cache`) or no build exists yet, serve the build on `127.0.0.1` with a strict port, and open the
    browser. Options `--port N` and `--no-browser`. pnpm runs without a shell
@@ -111,14 +107,14 @@ The page runs as one of three views, chosen in [main.ts](../../apps/web/src/main
     scripts never run git) and opens the app itself. Its proxy sends `Host: 127.0.0.1:N`, which Vite
     and the helper's Host check accept.
 
-Notifications (0.8.0): page 2 has a Notifications group after Music, before Performance, with a
+Notifications (0.8.0; in the App view since 0.27.0, after Performance): the Notifications group has a
 "Show notifications" switch at the right of the heading; "Notification reactions" and a status line
 ("Off", "Waiting for HomeBase" or "Connected") fold away with it (see
 [notifications.md](notifications.md)). The whole group and its separator are hidden while the app
 cannot reach HomeBase (`notifyAvailable` false) and shown when it can (0.16.0).
 `app.ts` creates the `NotifyController`, the notice toast and the reactions.
 
-Sound (0.7.0): page 2 Reactions has "Sound level" and "Sound frequency" switches after Keyboard, and
+Sound (0.7.0): the Reactions section has "Sound level" and "Sound frequency" switches after Keyboard, and
 a status line under them: "Not available on this system", "Needs System Audio Recording
 permission", "Needs Xcode command line tools", "Paused at Low quality", "Listening", "Starting" or
 "Off". Without audio from the helper the two switches are disabled and greyed. The status "wanted" check
@@ -129,14 +125,14 @@ background colour). They are disabled and greyed, with the reason as the title, 
 as the Reactions sound switches. They do not show the Colour speed slider, which stays tied to
 Breathe and Rainbow. The Object group switches hide with the object.
 
-Sound sensitivity (0.9.0): page 2 Reactions has a "Sound sensitivity" slider right after Sound
+Sound sensitivity (0.9.0): the Reactions section has a "Sound sensitivity" slider right after Sound
 frequency, with stops 0.25×, 1× and 2× and the value shown as for example "1.00×". Its track runs
 0 to 100 with 1x in the middle (0 to 50 is 0.25 to 1, 50 to 100 is 1 to 2); the saved value is
 rounded to 0.05. Dragging previews without saving, release saves, and the arrow keys move the saved
 value by 0.05 (Page Up and Down by 0.25; Home and End go to the ends). It is disabled and greyed,
 with the same reason as the sound switches, when audio is not available.
-Per-layer Sound sensitivity (0.10.0): the Object and Background groups on page 2 each have a
-"Sound sensitivity" slider right after the layer's Sound hue switch (accessible names "Sound
+Per-layer Sound sensitivity (0.10.0): the Object and Background halves of Effects each have a
+"Sound sensitivity" slider under the layer's tiles (accessible names "Sound
 sensitivity object colour" and "Sound sensitivity background colour"), shown only while that layer's
 Sound pulse or Sound hue is on. It shares the track, step, keys and text of the global slider
 through one helper (`createSensitivity`) and saves `soundSensitivityObject` or
@@ -154,22 +150,19 @@ None.
 
 ## Rules and invariants
 
-The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header, page row and
-bottom (fullscreen note and footer) are shared by both pages. The Menu group is the last group on page 2,
-after Performance. Its "Auto-hide menu button" switch comes first, followed in the desktop app only by the "Check for updates daily" switch (see [updates.md](updates.md)). The footer (0.19.0) has the `wake-pill` switch on its left ("Screen awake", "Screen can sleep" or "Screen awake unavailable"; see [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)) and, on its right before the version, the `update-pill` (desktop app only): "Check for updates", "Checking…", "Up to date", "Couldn't check", "Update ready", "Downloading N%", "Updates on next start" or "Installing…". It checks by hand or opens the update dialog. The footer wraps onto two lines when both pills and the version do not fit. The update dialog and the what's-new dialog sit inside the menu element so a click in them does not close the panel. Closed panel controls are not focusable.
-While the object is hidden its controls (picker, Size, page 2 Object group) are not focusable. The page is runtime state and is not saved. The panel header, its separator and the page row stay pinned at the top (0.10.0): `.panel` is a flex column with `overflow: hidden` and only the `div.panel-scroll` below them scrolls (both pages and the bottom block, scrollbar at the panel's edge) when the window is short. The Rotation button is disabled for
+The panel order is exactly that of [PRD 5.1](../PRD.md#51-layout-and-menu). The header and the
+bottom (fullscreen note and footer) are shared by the three views. In the App view the Menu group comes first and Performance after it. Its "Auto-hide menu button" switch comes first, followed in the desktop app only by the "Check for updates daily" switch (see [updates.md](updates.md)). The footer (0.19.0) has the `wake-pill` switch on its left ("Screen awake", "Screen can sleep" or "Screen awake unavailable"; see [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)) and, on its right before the version, the `update-pill` (desktop app only): "Check for updates", "Checking…", "Up to date", "Couldn't check", "Update ready", "Downloading N%", "Updates on next start" or "Installing…". It checks by hand or opens the update dialog. The footer wraps onto two lines when both pills and the version do not fit. The update dialog and the what's-new dialog sit inside the menu element so a click in them does not close the panel. Closed panel controls are not focusable.
+While the object is hidden its controls (picker, Size, Spin, Floating, the Object halves) are not focusable. The view and the studio section are runtime state and are not saved. The panel header and its separator stay pinned at the top (0.10.0): `.panel` is a flex column with `overflow: hidden` and only the `div.panel-scroll` below them scrolls (the views and the bottom block, scrollbar at the panel's edge) when the window is short. The Rotation button is disabled for
 objects that do not spin. The interval label and slider show only when quality is Auto; the saved
 interval still applies in manual modes. The background stays full window when the object moves. Icon
-buttons have accessible names. With reduce motion on, skip the panel transition, swap pages instantly without
-turning the chevron, move the object without a transition, keep the logo still, and start the object, the background and the colour stopped as in [TECH_SPEC section
+buttons have accessible names. With reduce motion on, skip the panel transition, swap views instantly, move the object without a transition, keep the logo still, and start the object, the background and the colour stopped as in [TECH_SPEC section
 10](../TECH_SPEC.md#10-front-end). The object is placed from CSS pixels; `size` changes move it
 without a transition.
 
 ## Tests
 
-Planned: Playwright for the Spin, Floating, White dwarf, Gravity, Breathe, Rainbow, the colour layer selector and Colour speed controls
-(shown, hidden and disabled as described), open, close by each route, control order on both pages, page swap (title,
-chevron name, focus kept, page kept across close and reopen, reset on reload, instant with reduced
+Present since 0.27.0 ([looks.spec.ts](../../e2e/looks.spec.ts), [app-shell.spec.ts](../../e2e/app-shell.spec.ts)): Home shows the cards and the active one follows a click, Save as a look (Escape cancels, Enter saves, a reload keeps it), Surprise me, the hover try (note, restore, keep), a try restored on a section change and on close, the Customise list and target switch, Escape from the studio, and the three views and Home on every open. Planned beyond that: Playwright for the Spin, Floating, White dwarf, Gravity, Breathe, Rainbow, the colour layer selector and Colour speed controls
+(shown, hidden and disabled as described), open, close by each route, control order in each view, view swap (focus moved, Home on every open, instant with reduced
 motion), keyboard use, show and hide, motion sliders including 4x and 8x and the Low hold (greyed
 stops, note, saved speed kept), rotation button enabled and disabled, direction button labels per
 background and disabled on the warped grid, reaction switches, object position open and closed, reduced
@@ -184,6 +177,7 @@ sound colour switches (disabled and named), the stream opening only while needed
 
 - Assumption: where the object at the chosen size does not fit the uncovered area, it is shrunk to
   fit while the panel is open. The saved size does not change.
+- Decision (0.27.0): the Notifications group lives in the App view only (a DOM node has one place), not in the Sound section. The Rotation button sits in Scene, with the background controls.
 - A window so narrow that the panel leaves almost no uncovered area is not designed for.
 - Assumption: the header logo is not controlled by the motion sliders. It is the triangle from
   `packages/geometry`, drawn as inline SVG with a CSS spin, so it needs no second graphics context.

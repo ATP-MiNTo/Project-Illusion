@@ -123,7 +123,7 @@ previews live without a storage write.
 | `screenAwake` | boolean | true |
 
 A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
-`triangle`. The level Auto picks is never saved. The panel page is runtime state and is never saved. The
+`triangle`. The level Auto picks is never saved. The panel view and studio section are runtime state and are never saved. The
 storage version stays 1: a field missing from an older entry falls back to its default alone. A saved
 `colourSpeed` from before the colour speed split is not a field: it is only the fallback of
 `objectColourSpeed` and `backgroundColourSpeed`.
@@ -538,12 +538,19 @@ and may press the background's key reaction (see [notifications.md](features/not
 - `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
-- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a fixed header and page row,
-  two pages and a shared bottom. A page swap hides the old page and shows the other, which plays a
-  short CSS slide (transform and opacity only). The chevron is one button that turns half a turn
-  with a CSS transition; with reduced motion the swap is instant and the button does not turn. Focus
-  stays on the chevron. The page is runtime state in the store. Icon buttons are real
-  buttons with accessible names. The header logo needs no second graphics context.
+- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a header and a shared bottom
+  around three views (Home, the Customise studio, App), in one `aside.panel`. `view` and
+  `studioSection` are runtime state in the store; opening the menu resets the view to Home. The
+  studio widens the panel (`.panel.is-studio`, 600 px clamped to the window, no width transition so
+  the object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
+  change plays a short CSS rise (transform and opacity only), instant with reduced motion, and moves
+  focus to the control that replaces the pressed one. Home reads the saved looks once per open
+  (`app/looks.ts` holds the list, apply and save rules, shared with the settings window's Presets
+  page) and keeps its cards until an id, name or look changes. The effect tiles keep their switch
+  input and id, show the saved value while a hover or focus try previews the other one with
+  `preview` (restored on leave, blur, section or view change and close; a click commits it), and the
+  sound tiles never try. Icon buttons are real buttons with accessible names. The header logo needs no
+  second graphics context.
 - Sliders are native range inputs; the quality, interval and motion sliders are index based with
   labelled stops and a dot thumb.
 - `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
@@ -572,7 +579,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   that layer, and its new value saves on release. Until then the saved speed is kept.
 - Each Colour speed slider is the motion slider with a different label (`objectColourSpeed` with
   `objectColourHeld`, `backgroundColourSpeed` with `backgroundColourHeld`, the same Low hold). It
-  sits in its layer's group on page 2, after the Breathe and Rainbow switches, and shows only while
+  sits in its layer's half of the Motion section and shows only while
   one of that layer's two is on. A saved `colourSpeed` from before the split is the fallback of
   both fields and is no longer written. The Object | Background colour selector is a segmented control (a group of buttons,
   each with `aria-pressed`); the layer is runtime state (`colourLayer`) and is never saved. The
@@ -589,7 +596,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   edge (panel right plus 24 px, 0 when closed) to `setFreeLeft`, which sets one CSS variable;
   left positions sit at that edge, centre positions are centred in the free area, and the left
   edge animates over 320 ms only on a panel toggle. The Windows helper cleans the app id
-  (`friendlyAppName`). Page 2 has a "Music" group after Reactions, before the Performance and Menu groups. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
+  (`friendlyAppName`). The Sound section of the studio has the "Music" group. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is. With
   the Screen awake setting (`screenAwake`) off, the page releases its lock, requests none and sends
@@ -627,7 +634,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   Notifications: the webhook checks in order, the signature and timestamp, the envelope, dedupe,
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
-- Playwright: start-up, menu and its order, the page swap and chevron label, direction labels per
+- Playwright: start-up, menu and its order, the three views, Home's looks and the hover try, direction labels per
   background, reaction switches, Spin shown only for the cube and the Rotation button following it,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
@@ -644,7 +651,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Present since 0.26.1: a first set of Playwright checks in `e2e/` (`pnpm e2e`): start-up, the menu
-  and page toggle, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
+  and its three views and the looks, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
   settings window, the helper guard answers and a fake helper for the music bubble and Max on battery.
   The rest of the Playwright list above is still the plan. `test:scripts` does not exist yet and the
   e2e build with test hooks is not made. The Rust desktop app has unit tests (`cargo test` in

@@ -25,23 +25,46 @@ test('the burger opens the panel and the close button closes it', async ({ page 
   await expect(panel).toHaveAttribute('inert', '');
 });
 
-test('the page toggle swaps the two menu pages and its label', async ({ page }) => {
+test('opening the menu lands on Home with the looks, and Customise and App reach their views', async ({
+  page,
+}) => {
   await page.locator('button.burger').click();
-  const toggle = page.locator('button.page-toggle');
-  const shapes = page.locator('#page-shapes');
-  const motion = page.locator('#page-motion');
+  const home = page.locator('#view-home');
+  const studio = page.locator('#view-studio');
+  const app = page.locator('#view-app');
+  await expect(home).toBeVisible();
+  await expect(studio).toBeHidden();
+  await expect(app).toBeHidden();
 
-  await expect(shapes).toBeVisible();
-  await expect(motion).toBeHidden();
-  const before = await toggle.getAttribute('aria-label');
-  expect(before).toBe('Show motion and effects');
+  await page.locator('button.customise-btn').click();
+  await expect(studio).toBeVisible();
+  await expect(home).toBeHidden();
+  await expect(page.locator('#panel')).toHaveClass(/is-studio/);
+  await expect(page.locator('button.back-btn')).toHaveAttribute('aria-label', 'Back to looks');
 
-  await toggle.click();
-  await expect(motion).toBeVisible();
-  await expect(shapes).toBeHidden();
-  await expect(toggle).not.toHaveAttribute('aria-label', before ?? '');
+  await page.locator('button.back-btn').click();
+  await expect(home).toBeVisible();
+  await expect(page.locator('#panel')).not.toHaveClass(/is-studio/);
 
-  await toggle.click();
-  await expect(shapes).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-label', before ?? '');
+  await page.locator('button.app-btn').click();
+  await expect(app).toBeVisible();
+  await expect(home).toBeHidden();
+  await page.locator('button.back-btn').click();
+  await expect(home).toBeVisible();
+});
+
+test('closing the menu and opening it again lands on Home', async ({ page }) => {
+  await page.locator('button.burger').click();
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('button.close-btn').click();
+  await page.locator('button.burger').click();
+  await expect(page.locator('#view-home')).toBeVisible();
+  await expect(page.locator('#view-studio')).toBeHidden();
+  // Customise opens on the section used last.
+  await page.locator('button.customise-btn').click();
+  await expect(page.locator('.studio-nav-item[data-section=effects]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 });

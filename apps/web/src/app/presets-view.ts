@@ -8,10 +8,11 @@ import {
   uniqueLookName,
 } from '@pi/schema';
 import type { LookEntry, Settings } from '@pi/schema';
-import { loadLooks, saveLooks } from '../persistence/storage.ts';
+import { saveLooks } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { el, icon } from './dom.ts';
+import { applyLook, listLooks, saveLook } from './looks.ts';
 import type { LookThumbSource } from './settings-thumbs.ts';
 
 export interface PresetsContext {
@@ -44,7 +45,7 @@ let counter = 0;
 export function createPresetsView(ctx: PresetsContext): PresetsView {
   counter += 1;
   const uid = `presets-${String(counter)}`;
-  let entries: LookEntry[] = loadLooks();
+  let entries: LookEntry[] = listLooks();
   const cards = new Map<string, HTMLElement>();
   const applyButtons = new Map<string, HTMLButtonElement>();
   let visible = false;
@@ -121,7 +122,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
   };
 
   const apply = (entry: LookEntry): void => {
-    ctx.commit({ ...entry.look });
+    applyLook(ctx, entry);
     say(`Applied ${entry.name}.`);
   };
 
@@ -338,22 +339,13 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
   };
 
   const saveCurrent = (): void => {
-    const name = uniqueLookName(
-      nameInput.value,
-      entries.map((e) => e.name),
-    );
-    if (name === null || entries.length >= LOOKS_MAX) return;
-    const entry: LookEntry = {
-      id: makeLookId(
-        name,
-        entries.map((e) => e.id),
-      ),
-      name,
-      look: lookOf(ctx.store.get()),
-    };
-    if (store([...entries, entry])) {
+    const outcome = saveLook(entries, nameInput.value, lookOf(ctx.store.get()));
+    if (outcome.status === 'saved') {
+      entries = outcome.entries;
       nameInput.value = '';
-      say(`Saved ${name}.`);
+      say(`Saved ${outcome.entry.name}.`);
+    } else if (outcome.status === 'failed') {
+      say("Presets couldn't be saved.");
     }
     render();
   };
@@ -415,7 +407,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
   return {
     root,
     reload: () => {
-      entries = loadLooks();
+      entries = listLooks();
       for (const id of [...cards.keys()]) ctx.thumbs.forgetLook(id);
       render();
     },
