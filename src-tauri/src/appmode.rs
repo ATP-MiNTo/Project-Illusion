@@ -4,11 +4,13 @@
 //! (start at sign-in, where the app starts, the hidden start) and the delete-data request. The
 //! mode, the two start choices and the screen choices are kept in `<app data>/app.json`
 //! (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,
-//! "screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`): read once at start, written
+//! "screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,
+//! "saver":{"on":bool,"after":n,"look":"same"|"look:<id>"}}`): read once at start, written
 //! atomically, never logged. Nothing here reads the operating system.
 
 use crate::http::{ndjson_response, stream, Body, Overflow, StreamWriter};
 use crate::notify::HEARTBEAT_LINE;
+use crate::saver::{SaverPref, SaverPrefs};
 use crate::screens::{self, Choice, Choices, Screen};
 use crate::update::store::write_atomic;
 use crate::util::Clock;
@@ -29,6 +31,8 @@ const MAX_PENDING_LINES: usize = 20;
 const SWITCH_GAP_MS: u64 = 2000;
 /// One change in any 1 s, for each of the three start-up choices.
 const PREF_GAP_MS: u64 = 1000;
+/// The least time between two screensaver previews.
+const PREVIEW_GAP_MS: u64 = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -94,6 +98,8 @@ pub struct Prefs {
     pub screens: Choices,
     /// Background mode on Windows: one scene across all the screens.
     pub span: bool,
+    /// The screensaver (Windows and macOS).
+    pub saver: SaverPrefs,
 }
 
 /// The saved choices. Missing, unreadable, invalid or oversized is the defaults; a field that is
@@ -127,6 +133,7 @@ pub fn read_prefs(dir: &Path) -> Prefs {
                 .get("span")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            saver: SaverPrefs::from_json(object.get("saver")),
         })
     };
     read().unwrap_or_default()
@@ -135,12 +142,13 @@ pub fn read_prefs(dir: &Path) -> Prefs {
 /// The whole file's text.
 fn render(prefs: &Prefs) -> String {
     format!(
-        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{}}}",
+        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"saver\":{}}}",
         prefs.mode.name(),
         prefs.start_in.name(),
         prefs.start_hidden,
         prefs.screens.to_json(),
-        prefs.span
+        prefs.span,
+        prefs.saver.to_json()
     )
 }
 
@@ -238,24 +246,29 @@ pub struct Snapshot {
     pub mode: Mode,
     pub detected: Detected,
     pub paused: bool,
+    /// The screensaver window is showing.
+    pub saver: bool,
 }
 
 /// The body of `GET /api/app` and the payload of a `state` line.
 fn fields(available: bool, s: &Snapshot) -> String {
     format!(
-        "\"available\":{available},\"mode\":\"{}\",\"fullscreenApp\":{},\"locked\":{},\"covered\":{},\"paused\":{}",
+        "\"available\":{available},\"mode\":\"{}\",\"fullscreenApp\":{},\"locked\":{},\"covered\":{},\"paused\":{},\"saver\":{}",
         s.mode.name(),
         s.detected.fullscreen_app,
         s.detected.locked,
         s.detected.covered,
-        s.paused
+        s.paused,
+        s.saver
     )
 }
 
 /// Whether the other screens' windows are hidden: background mode while the main wallpaper is
-/// paused, locked or has a full-screen app over it.
+/// paused, locked or has a full-screen app over it, and any mode while the screensaver shows.
 fn hides_secondary(s: &Snapshot) -> bool {
-    s.mode == Mode::Background && (s.paused || s.detected.locked || s.detected.fullscreen_app)
+    s.saver
+        || (s.mode == Mode::Background
+            && (s.paused || s.detected.locked || s.detected.fullscreen_app))
 }
 
 /// The `screens` array of `GET /api/app`.
@@ -314,6 +327,11 @@ pub trait AppActions: Send + Sync {
     /// Hides (or shows again) the wallpaper windows other than the main one, while the main
     /// wallpaper is paused.
     fn set_secondary_hidden(&self, hidden: bool);
+    /// The saved screensaver choices changed: the idle watcher starts or stops (the work happens
+    /// off the caller's thread).
+    fn saver_changed(&self);
+    /// Opens the screensaver now, for a preview. False when it cannot.
+    fn saver_preview(&self) -> bool;
 }
 
 /// What a start-up choice or the delete-data request did.
@@ -335,9 +353,21 @@ pub enum Pref {
     Screen(u8, Choice),
     /// One scene across all the screens (Windows).
     Span(bool),
+    /// A screensaver choice (all of them share one rate limit).
+    Saver(SaverPref),
+    /// Open the screensaver now (its own rate limit).
+    SaverPreview,
 }
 
 impl Pref {
+    /// The least time between two requests of the same group.
+    const fn gap_ms(self) -> u64 {
+        match self {
+            Self::SaverPreview => PREVIEW_GAP_MS,
+            _ => PREF_GAP_MS,
+        }
+    }
+
     const fn group(self) -> usize {
         match self {
             Self::Autostart(_) => 0,
@@ -345,6 +375,8 @@ impl Pref {
             Self::StartHidden(_) => 2,
             Self::Screen(..) => 3,
             Self::Span(_) => 4,
+            Self::Saver(_) => 5,
+            Self::SaverPreview => 6,
         }
     }
 }
@@ -364,7 +396,7 @@ struct Inner {
     stream: Option<StreamWriter>,
     last_switch: Option<u64>,
     prefs: Prefs,
-    last_pref: [Option<u64>; 5],
+    last_pref: [Option<u64>; 7],
     /// The connected screens, as the desktop code last read them (background mode only).
     screens: Vec<Screen>,
     can_span: bool,
@@ -427,7 +459,7 @@ impl AppService {
                 stream: None,
                 last_switch: None,
                 prefs,
-                last_pref: [None; 5],
+                last_pref: [None; 7],
                 screens: Vec::new(),
                 can_span: false,
             }),
@@ -454,6 +486,11 @@ impl AppService {
         self.lock().prefs.clone()
     }
 
+    /// The saved screensaver choices.
+    pub fn saver_prefs(&self) -> SaverPrefs {
+        self.lock().prefs.saver
+    }
+
     /// The connected screens, as the desktop code just read them, and whether one scene can span
     /// them.
     pub fn set_screens(&self, screens: Vec<Screen>, can_span: bool) {
@@ -474,7 +511,7 @@ impl AppService {
         let inner = self.lock();
         let background = inner.snap.mode == Mode::Background;
         format!(
-            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"desktop\":true}}",
+            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"saverAvailable\":{},\"saverOn\":{},\"saverAfter\":{},\"saverLook\":\"{}\",\"desktop\":true}}",
             fields(self.available, &inner.snap),
             inner.prefs.start_in.name(),
             inner.prefs.start_hidden,
@@ -484,7 +521,11 @@ impl AppService {
                 "[]".to_string()
             },
             inner.prefs.span,
-            background && inner.can_span
+            background && inner.can_span,
+            self.available,
+            inner.prefs.saver.on,
+            inner.prefs.saver.after_min,
+            inner.prefs.saver.look.name()
         )
     }
 
@@ -519,6 +560,11 @@ impl AppService {
     #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     pub fn set_detected(&self, detected: Detected) {
         self.modify(|s| s.detected = detected);
+    }
+
+    /// The screensaver window opened or closed.
+    pub fn set_saver_open(&self, open: bool) {
+        self.modify(|s| s.saver = open);
     }
 
     pub fn set_mode(&self, mode: Mode) {
@@ -592,7 +638,7 @@ impl AppService {
         let before = {
             let mut inner = self.lock();
             let now = (self.clock)();
-            if inner.last_pref[group].is_some_and(|at| now.saturating_sub(at) < PREF_GAP_MS) {
+            if inner.last_pref[group].is_some_and(|at| now.saturating_sub(at) < pref.gap_ms()) {
                 return Change::TooSoon;
             }
             inner.last_pref[group].replace(now)
@@ -603,9 +649,18 @@ impl AppService {
             Pref::StartHidden(hidden) => self.save(|p| p.start_hidden = hidden),
             Pref::Screen(index, choice) => self.set_screen(index, choice),
             Pref::Span(on) => self.set_span(on),
+            Pref::Saver(change) => self.save(|p| match change {
+                SaverPref::On(on) => p.saver.on = on,
+                SaverPref::After(minutes) => p.saver.after_min = minutes,
+                SaverPref::Look(look) => p.saver.look = look,
+            }),
+            Pref::SaverPreview => actions.saver_preview(),
         };
         if done && matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
             actions.screens_changed();
+        }
+        if done && matches!(pref, Pref::Saver(_)) {
+            actions.saver_changed();
         }
         if done {
             Change::Done
@@ -748,11 +803,12 @@ mod tests {
             start_hidden: true,
             screens: Choices::default(),
             span: true,
+            saver: SaverPrefs::default(),
         };
         assert!(write_prefs(&dir, &all));
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
-            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true}"
+            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true,\"saver\":{\"on\":false,\"after\":10,\"look\":\"same\"}}"
         );
         assert_eq!(read_prefs(&dir), all);
         assert!(!dir.join("app.json.tmp").exists(), "no temp file left");
@@ -880,6 +936,8 @@ mod tests {
         autostart: AtomicBool,
         deleted: AtomicUsize,
         rebuilt: AtomicUsize,
+        saver_changes: AtomicUsize,
+        previews: AtomicUsize,
         hidden: Mutex<Vec<bool>>,
         ok: bool,
     }
@@ -908,6 +966,13 @@ mod tests {
         fn set_secondary_hidden(&self, hidden: bool) {
             self.hidden.lock().unwrap().push(hidden);
         }
+        fn saver_changed(&self) {
+            self.saver_changes.fetch_add(1, Ordering::SeqCst);
+        }
+        fn saver_preview(&self) -> bool {
+            self.previews.fetch_add(1, Ordering::SeqCst);
+            self.ok
+        }
     }
 
     fn fake(ok: bool) -> Arc<Fake> {
@@ -917,6 +982,8 @@ mod tests {
             autostart: AtomicBool::new(false),
             deleted: AtomicUsize::new(0),
             rebuilt: AtomicUsize::new(0),
+            saver_changes: AtomicUsize::new(0),
+            previews: AtomicUsize::new(0),
             hidden: Mutex::new(Vec::new()),
             ok,
         })
@@ -939,7 +1006,7 @@ mod tests {
         let s = service(true, Arc::new(AtomicU64::new(0)));
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
         );
         s.set_mode(Mode::Background);
         s.set_detected(Detected {
@@ -950,7 +1017,7 @@ mod tests {
         assert!(s.toggle_paused());
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
         );
         // Leaving background mode clears what only the wallpaper uses.
         s.set_mode(Mode::Window);
@@ -1013,7 +1080,7 @@ mod tests {
         s.set_actions(a.clone());
         assert!(s
             .body()
-            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"));
+            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"));
         // Autostart goes to the system and is read back from it; no file holds it.
         assert_eq!(s.set_pref(Pref::Autostart(true)), Change::Done);
         assert!(a.autostart.load(Ordering::SeqCst));
@@ -1024,7 +1091,7 @@ mod tests {
         assert_eq!(s.set_pref(Pref::StartHidden(false)), Change::Done);
         assert!(s
             .body()
-            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"));
+            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"));
         assert_eq!(read_prefs(&dir).start_in, StartIn::Window);
         assert!(!read_prefs(&dir).start_hidden);
         assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::TooSoon);
@@ -1116,7 +1183,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
             format!(
-                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true}}"
+                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true,\"saver\":{{\"on\":false,\"after\":10,\"look\":\"same\"}}}}"
             )
         );
         assert_eq!(read_prefs(&dir), prefs);
@@ -1172,7 +1239,7 @@ mod tests {
         let (s, _) = screen_service(None, Arc::new(AtomicU64::new(0)));
         let key = two_screens()[1].key.clone();
         assert!(s.body().contains(
-            "\"screens\":[{\"index\":0,\"primary\":true,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"},{\"index\":1,\"primary\":false,\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"}],\"span\":false,\"canSpan\":true,\"desktop\":true}"
+            "\"screens\":[{\"index\":0,\"primary\":true,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"},{\"index\":1,\"primary\":false,\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"}],\"span\":false,\"canSpan\":true,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
         ), "{}", s.body());
         s.lock()
             .prefs
@@ -1228,6 +1295,81 @@ mod tests {
         now.store(30_000, Ordering::SeqCst);
         assert_eq!(s.set_pref(nothing), Change::Unavailable);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_largest_prefs_file_with_the_saver_stays_under_4_kib() {
+        let id = "0123456789012345678901234567890123456789";
+        let mut entries = Vec::new();
+        for n in 0..crate::screens::MAX_SCREENS {
+            // A screen key is a short hash text; 32 characters is more than any real one.
+            entries.push(format!("\"{n:0>32}\":\"look:{id}\""));
+        }
+        let value: serde_json::Value =
+            serde_json::from_str(&format!("{{{}}}", entries.join(","))).unwrap();
+        let prefs = Prefs {
+            start_in: StartIn::Background,
+            start_hidden: true,
+            screens: Choices::from_json(Some(&value)),
+            span: true,
+            saver: SaverPrefs {
+                on: true,
+                after_min: 30,
+                look: Choice::parse(&format!("look:{id}")).unwrap(),
+            },
+            ..Prefs::default()
+        };
+        assert!(render(&prefs).len() < 3000, "{}", render(&prefs).len());
+    }
+
+    #[test]
+    fn the_saver_choices_are_saved_and_the_watcher_is_told() {
+        let dir = temp_dir("saver");
+        let now = Arc::new(AtomicU64::new(10_000));
+        let (s, a) = screen_service(Some(dir.clone()), now.clone());
+        let look = Choice::parse("look:night-calm").unwrap();
+        assert_eq!(s.set_pref(Pref::Saver(SaverPref::On(true))), Change::Done);
+        assert_eq!(
+            s.set_pref(Pref::Saver(SaverPref::After(15))),
+            Change::TooSoon,
+            "one group"
+        );
+        now.store(11_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Saver(SaverPref::After(15))), Change::Done);
+        now.store(12_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Saver(SaverPref::Look(look))), Change::Done);
+        let saved = read_prefs(&dir).saver;
+        assert!(saved.on && saved.after_min == 15 && saved.look == look);
+        assert_eq!(a.saver_changes.load(Ordering::SeqCst), 3);
+        assert!(s.body().contains(
+            "\"saverAvailable\":true,\"saverOn\":true,\"saverAfter\":15,\"saverLook\":\"look:night-calm\""
+        ));
+        // The preview is its own group, one in 2 s, and does not change what is saved.
+        assert_eq!(s.set_pref(Pref::SaverPreview), Change::Done);
+        now.store(13_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::SaverPreview), Change::TooSoon);
+        now.store(14_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::SaverPreview), Change::Done);
+        assert_eq!(a.previews.load(Ordering::SeqCst), 2);
+        assert_eq!(a.saver_changes.load(Ordering::SeqCst), 3);
+        // The state line and the body say the saver shows, and the other screens hide.
+        s.set_saver_open(true);
+        assert!(s.body().contains("\"saver\":true"));
+        assert_eq!(a.hidden.lock().unwrap().last(), Some(&true));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_saver_is_unavailable_where_the_app_modes_are() {
+        let s =
+            AppService::with_storage(Arc::new(|| 0), false, Mode::Window, Prefs::default(), None);
+        s.set_actions(fake(true));
+        assert_eq!(s.set_pref(Pref::SaverPreview), Change::Unavailable);
+        assert_eq!(
+            s.set_pref(Pref::Saver(SaverPref::On(true))),
+            Change::Unavailable
+        );
+        assert!(s.body().contains("\"saverAvailable\":false"));
     }
 
     #[test]

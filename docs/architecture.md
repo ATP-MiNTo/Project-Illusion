@@ -239,6 +239,7 @@ written yet, deferred by the owner, see
 | Desktop app | [features/desktop-app.md](features/desktop-app.md) | Partial |
 | Background mode | [features/background-mode.md](features/background-mode.md) | Built |
 | Screens | [features/screens.md](features/screens.md) | Built |
+| Screensaver | [features/screensaver.md](features/screensaver.md) | Built |
 | First-run welcome | [features/welcome.md](features/welcome.md) | Built |
 | Presets | [features/presets.md](features/presets.md) | Built |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |

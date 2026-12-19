@@ -46,7 +46,7 @@ function showFatal(root: HTMLElement, message: string): void {
 }
 
 /** `window`: the app as it always was. `background`: the wallpaper, with no controls. */
-export type SceneView = 'window' | 'background';
+export type SceneView = 'window' | 'background' | 'saver';
 
 /**
  * Wires the store, the renderer, the loop, the panel and the background services together. As the
@@ -58,17 +58,26 @@ export type SceneView = 'window' | 'background';
  * stream, update check, notice stream, sound capture, system poller or welcome, and never saves
  * anything. It follows the saved settings, or shows a preset's look over them (kept in memory
  * only). The app hides it while the main wallpaper is paused, and its loop stops with the page.
+ *
+ * The screensaver window (`view` is `saver`) draws like that too (no app stream, update check,
+ * notice stream, sound capture, system poller, panel, music bubble or welcome), ignores the cursor
+ * and the keyboard, never saves, shows the preset it was given over the saved settings and hides
+ * the cursor. The window view stops its own loop while the screensaver shows.
  */
 export function startApp(
   root: HTMLElement,
   view: SceneView = 'window',
   wallParams: WallParams = MAIN_WALL,
+  saverLook: string | null = null,
 ): void {
+  const saver = view === 'saver';
   const wall = view === 'background';
   const secondary = wall && wallParams.screen >= 1;
+  // Only draws: no services of its own.
+  const drawOnly = secondary || saver;
   // The preset this screen shows (secondary windows only), or null for the saved settings. A
   // preset that no longer exists means the same look as the main screen, for good.
-  let lookId: string | null = secondary ? wallParams.look : null;
+  let lookId: string | null = secondary ? wallParams.look : saver ? saverLook : null;
   const withLook = (base: Settings, looks: readonly LookEntry[] = loadLooks()): Settings => {
     if (lookId === null) return base;
     const entry = looks.find((e) => e.id === lookId);
@@ -79,14 +88,14 @@ export function startApp(
     return { ...base, ...entry.look };
   };
   // Decided first of all: the update check stores a key of its own, which would hide a first run.
-  const welcome = !wall && beginWelcome();
+  const welcome = !wall && !saver && beginWelcome();
   const settings = withLook(loadSettings());
   const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const store = createAppStore(settings, reducedQuery.matches);
   const theme = new RenderTheme();
   const placement = new Placement();
   const input = new DomInputSource();
-  if (wall) document.documentElement.classList.add('wallpaper');
+  if (wall || saver) document.documentElement.classList.add('wallpaper');
   const target: Target = { x: 0, y: 0, radius: 100 };
 
   // Set once everything they need exists. Callbacks that can fire earlier check for null.
@@ -145,7 +154,7 @@ export function startApp(
   fx.reset(settings);
   const stage = new Stage(viewport, theme, fx);
   // The wallpaper has no menu, so no tiles.
-  const thumbs = wall ? null : new Thumbnails(viewport, stage, theme);
+  const thumbs = wall || saver ? null : new Thumbnails(viewport, stage, theme);
   /** True once the open panel has finished its opening transition: queued thumbnails may draw. */
   let panelSettled = false;
 
@@ -179,7 +188,7 @@ export function startApp(
       commit(commandPatch(command, store.get()));
     }).start();
   };
-  const fullscreen = wall ? null : new FullscreenController(store);
+  const fullscreen = wall || saver ? null : new FullscreenController(store);
   const updates = new UpdateController(store, true);
   const panel = thumbs
     ? createPanel({
@@ -341,7 +350,7 @@ export function startApp(
   );
   store.subscribe(
     // The wallpaper never reacts to the cursor or the keyboard (the saved settings stay).
-    (s) => s.cursorReactions && !wall,
+    (s) => s.cursorReactions && !wall && !saver,
     (on) => {
       input.setCursorEnabled(on);
     },
@@ -355,7 +364,7 @@ export function startApp(
     { immediate: true },
   );
   store.subscribe(
-    (s) => s.keyboardReactions && !wall,
+    (s) => s.keyboardReactions && !wall && !saver,
     (on) => {
       input.setKeyboardEnabled(on);
     },
@@ -397,12 +406,14 @@ export function startApp(
   quality.start(loop);
   // Auto stays at High (Medium with three or more windows) behind the desktop icons. Runtime only.
   if (wall) quality.capAt(wallCap(wallParams.screens));
+  // The screensaver is the only window then: High at most, like a wallpaper.
+  if (saver) quality.capAt(wallCap(1));
   updatePlacement(false);
 
   const poller = new SystemPoller((sample) => {
     quality.reading(sample.cpu, sample.memory, sample.power, performance.now());
   });
-  if (!secondary) {
+  if (!drawOnly) {
     store.subscribe(
       (s) => s.interval,
       (v) => {
@@ -422,7 +433,7 @@ export function startApp(
   // visible. State goes to the store; the bubble reacts to store changes only. The wallpaper has
   // no bubble and no poller.
   let bubbleHide: AutoHide | null = null;
-  if (!wall) {
+  if (!wall && !saver) {
     const mediaPoller = new MediaPoller((m) => {
       store.set({
         mediaAvailable: m.available,
@@ -449,11 +460,11 @@ export function startApp(
     mediaPoller.start();
     bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
   }
-  if (!secondary) sound.start();
+  if (!drawOnly) sound.start();
 
   // Notices from HomeBase: a toast, and a short reaction in the background. Timers and store
   // changes only; nothing here runs in the frame loop.
-  if (!secondary) {
+  if (!drawOnly) {
     const toast = createNoticeToast();
     root.append(toast.root, toast.liveRegion);
     const reactions = new NoticeReactions(input, () => {
@@ -488,14 +499,14 @@ export function startApp(
     );
   }
   fullscreen?.start();
-  if (!wall) new WakeLockController(store).start();
-  if (!secondary) {
+  if (!wall && !saver) new WakeLockController(store).start();
+  if (!drawOnly) {
     updates.start();
     poller.start(store.get().interval);
   }
-  if (secondary) {
-    // Another screen's window: the app hides it while the main wallpaper is paused, and a hidden
-    // page draws nothing.
+  if (drawOnly) {
+    // Another screen's window or the screensaver: the app hides the first while the main
+    // wallpaper is paused, and a hidden page draws nothing.
     const follow = (): void => {
       if (document.hidden) {
         loop.stop();
@@ -514,6 +525,20 @@ export function startApp(
     new WallpaperController(store, loop, quality).start();
   } else {
     loop.start();
+    // The screensaver covers the window: nothing draws behind it, and the loop starts again when
+    // it closes. Subscription only; the stream that reports it is opened with the panel.
+    store.subscribe(
+      (s) => s.appSaver,
+      (showing) => {
+        if (showing) {
+          loop.stop();
+          return;
+        }
+        loop.resetClock();
+        loop.markDirty();
+        loop.start();
+      },
+    );
   }
   // Prepare the thumbnail tiles in idle time, so the first menu open has little left to do.
   thumbs?.warmUp();
@@ -522,7 +547,7 @@ export function startApp(
   watchSettings((next) => {
     store.set(withLook(next));
   });
-  if (secondary) {
+  if (drawOnly) {
     // A preset that changes shows at once; one that is deleted gives way to the saved settings.
     watchLooks((looks) => {
       if (lookId === null) return;

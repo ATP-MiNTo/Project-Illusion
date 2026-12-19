@@ -7,6 +7,7 @@ import { createCommitter } from './commit.ts';
 import { el, glitchText } from './dom.ts';
 import { createPanel } from './panel.ts';
 import { createPresetsView } from './presets-view.ts';
+import { createSaverGroup } from './saver-view.ts';
 import { createScreensGroup } from './screens-view.ts';
 import {
   createDeleteDataGroup,
@@ -23,6 +24,7 @@ type PageId =
   | 'presets'
   | 'motion'
   | 'background'
+  | 'screensaver'
   | 'music'
   | 'notifications'
   | 'performance'
@@ -34,6 +36,7 @@ const PAGES: readonly { id: PageId; label: string }[] = [
   { id: 'presets', label: 'Presets' },
   { id: 'motion', label: 'Motion' },
   { id: 'background', label: 'Background' },
+  { id: 'screensaver', label: 'Screensaver' },
   { id: 'music', label: 'Music' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'performance', label: 'Performance' },
@@ -65,8 +68,11 @@ export function startSettings(root: HTMLElement): void {
     startup.show(setup.info.available, setup.startup);
     deleteData.setShown(setup.startup.desktop);
     screens.show(setup.startup);
+    saver.show(setup.startup);
+    setSaverShown(setup.startup.saverAvailable);
   };
   const screens = createScreensGroup(refreshApp);
+  const saver = createSaverGroup(refreshApp);
   const presets = createPresetsView({ store, thumbs, commit });
   // A whole new set of settings was saved (import, reset): the tiles may need redrawing.
   const settingsData = createSettingsDataGroup({
@@ -114,6 +120,7 @@ export function startSettings(root: HTMLElement): void {
   page('presets', presets.root);
   page('motion', ...s.motion);
   page('background', s.background, screens.root);
+  page('screensaver', saver.root);
   page('music', s.music);
   page('notifications', ...s.notifications.slice(0, 1));
   page('performance', s.performance);
@@ -165,7 +172,7 @@ export function startSettings(root: HTMLElement): void {
     if (id === 'presets') presets.show();
     else presets.hide();
     // The presets may have changed since the screens were last drawn.
-    if (id === 'background') void refreshApp();
+    if (id === 'background' || id === 'screensaver') void refreshApp();
     content.scrollTop = 0;
   };
   for (const p of PAGES) {
@@ -191,6 +198,14 @@ export function startSettings(root: HTMLElement): void {
     { immediate: true },
   );
 
+  // The screensaver exists only in the desktop app on Windows and macOS: the page and its entry
+  // stay hidden until the app says so.
+  const setSaverShown = (available: boolean): void => {
+    const b = buttons.get('screensaver');
+    if (b) b.hidden = !available;
+    if (!available && current === 'screensaver') show('general');
+  };
+  setSaverShown(false);
   const content = el('main', { class: 'settings-content' }, title);
   for (const section of pages.values()) content.append(section);
   const brand = el(

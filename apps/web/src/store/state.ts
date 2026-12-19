@@ -96,6 +96,8 @@ export interface AppState extends Settings {
   appCovered: boolean;
   /** The tray's pause toggle. Runtime only. */
   appPaused: boolean;
+  /** The screensaver window shows (the main wallpaper or window pauses). Runtime only. */
+  appSaver: boolean;
   /** True while the wallpaper's frame loop is stopped (locked, paused, a full-screen app, battery). */
   wallPaused: boolean;
 }
@@ -157,6 +159,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     appLocked: false,
     appCovered: false,
     appPaused: false,
+    appSaver: false,
     wallPaused: false,
   });
 }

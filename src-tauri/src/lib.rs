@@ -19,6 +19,7 @@ mod macos_exec;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod media;
 mod notify;
+mod saver;
 mod screens;
 mod server;
 mod system;
@@ -325,6 +326,7 @@ pub fn run() {
             );
             app.manage(Arc::clone(&desktop));
             desktop.build_main(mode, start.visible)?;
+            desktop.sync_saver();
             // The tray and the shortcut are extras: the app runs without them.
             let _ = desktop.build_tray();
             desktop.register_shortcut();

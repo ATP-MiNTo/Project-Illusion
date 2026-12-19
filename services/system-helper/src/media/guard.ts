@@ -35,10 +35,16 @@ export const APP_PREF_PATHS: ReadonlySet<string> = new Set([
   '/api/app/start-hidden/off',
   '/api/app/span/on',
   '/api/app/span/off',
+  '/api/app/saver/on',
+  '/api/app/saver/off',
+  '/api/app/saver/preview',
   '/api/app/delete-data',
 ]);
 /** `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`: desktop-only, 404 here. */
 const APP_SCREEN_PATH = /^\/api\/app\/screen\/[1-7]\/(?:same|nothing|look\/[a-z0-9-]{1,40})$/;
+/** `POST /api/app/saver/after/<1|5|10|15|30>` and `/look/same|<id>`: desktop-only, 404 here. */
+const APP_SAVER_PATH =
+  /^\/api\/app\/saver\/(?:after\/(?:1|5|10|15|30)|look\/(?:same|[a-z0-9-]{1,40}))$/;
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -192,7 +198,7 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'app-mode-background' };
   } else if (path === APP_SETTINGS_PATH) {
     route = { kind: 'app-settings' };
-  } else if (APP_PREF_PATHS.has(path) || APP_SCREEN_PATH.test(path)) {
+  } else if (APP_PREF_PATHS.has(path) || APP_SCREEN_PATH.test(path) || APP_SAVER_PATH.test(path)) {
     route = { kind: 'app-pref' };
   } else {
     return deny(404);

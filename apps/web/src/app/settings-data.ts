@@ -289,6 +289,10 @@ export function createStartupGroup(): {
     screens: [],
     span: false,
     canSpan: false,
+    saverAvailable: false,
+    saverOn: false,
+    saverAfter: 10,
+    saverLook: 'same',
   };
   const draw = (): void => {
     autostart.input.checked = current.autostart;

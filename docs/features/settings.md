@@ -24,6 +24,7 @@ state and are never saved. Stored as one entry, `project-illusion:settings`, hol
   store with subscribe and selectors, and the runtime state.
 - [storage.ts](../../apps/web/src/persistence/storage.ts): the only code that touches `localStorage`: `loadSettings`, `saveSettings(patch)` and `watchSettings`, and the time of the last update check (`loadUpdateCheckedAt`, `saveUpdateCheckedAt`: one number under its own key, not a setting).
 - [import.ts](../../packages/schema/src/import.ts): `parseSettingsImport`, `buildSettingsExport`.
+- [saver-view.ts](../../apps/web/src/app/saver-view.ts): the Screensaver page of the settings window (0.26.0, after Background; hidden when `saverAvailable` is false; see [screensaver.md](screensaver.md)).
 - [settings-data.ts](../../apps/web/src/app/settings-data.ts): the Settings group, the Startup group
   and the Delete data group; [confirm-dialog.ts](../../apps/web/src/app/confirm-dialog.ts): the small
   confirmation dialog they share. `persistence/storage.ts` also has `replaceSettings`,

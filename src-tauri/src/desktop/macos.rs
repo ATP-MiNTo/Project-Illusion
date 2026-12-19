@@ -44,6 +44,8 @@ extern "C" {
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CfRef;
     fn CGRectMakeWithDictionaryRepresentation(dict: CfRef, rect: *mut CgRect) -> bool;
     fn CGSessionCopyCurrentDictionary() -> CfRef;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    fn CGShieldingWindowLevel() -> i32;
 }
 
 // CFBase.h, CFArray.h, CFDictionary.h, CFString.h, CFNumber.h, CFBoolean (`Boolean` is `u8`).
@@ -84,6 +86,44 @@ pub unsafe fn apply(ns_window: *mut c_void) {
     let _: () = msg_send![window, setLevel: level];
     let _: () = msg_send![window, setCollectionBehavior: COLLECTION_BEHAVIOUR];
     let _: () = msg_send![window, setIgnoresMouseEvents: Bool::YES];
+}
+
+/// `NSWindowCollectionBehaviorCanJoinAllSpaces | FullScreenAuxiliary`.
+const SAVER_COLLECTION_BEHAVIOUR: usize = (1 << 0) | (1 << 8);
+/// `kCGEventSourceStateCombinedSessionState`.
+const COMBINED_SESSION_STATE: i32 = 0;
+/// `kCGAnyInputEventType` (`~0`).
+const ANY_INPUT_EVENT: u32 = !0;
+
+/// Puts the screensaver window above everything (the shielding level) on every Space, and lets
+/// it take the mouse. Call it on the main thread.
+///
+/// # Safety
+/// `ns_window` must be the live `NSWindow` pointer of this app's window.
+pub unsafe fn apply_saver(ns_window: *mut c_void) {
+    if ns_window.is_null() {
+        return;
+    }
+    let window = ns_window.cast::<AnyObject>();
+    let level = isize::try_from(CGShieldingWindowLevel()).unwrap_or(0);
+    let _: () = msg_send![window, setLevel: level];
+    let _: () = msg_send![window, setCollectionBehavior: SAVER_COLLECTION_BEHAVIOUR];
+    let _: () = msg_send![window, setIgnoresMouseEvents: Bool::NO];
+}
+
+/// How long the person has had no keyboard or mouse input, in milliseconds.
+pub fn idle_ms() -> Option<u64> {
+    // SAFETY: a query with plain arguments.
+    let seconds =
+        unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION_STATE, ANY_INPUT_EVENT) };
+    // A negative or NaN reading is not a reading. Milliseconds fit `u64` for any real value.
+    (seconds.is_finite() && seconds >= 0.0).then(|| (seconds * 1000.0) as u64)
+}
+
+/// A full-screen app or a locked session: the screensaver does not open then.
+pub fn saver_blocked() -> bool {
+    let detected = sample();
+    detected.fullscreen_app || detected.locked
 }
 
 /// A CoreFoundation object that is released when dropped.

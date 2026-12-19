@@ -1,7 +1,8 @@
 //! The desktop app's windows and tray: the main window in either app mode (in background mode one
 //! wallpaper window for each screen that shows something), the settings window, the tray (menu
 //! bar) icon, the Ctrl+Alt+I shortcut and, in background mode only, the one polling thread that
-//! reads the full-screen, locked and covered states and notices when the monitors change. Everything here runs in
+//! reads the full-screen, locked and covered states and notices when the monitors change. The
+//! screensaver has its own thread, running only while it is on or previewing (see `saver.rs`). Everything here runs in
 //! Rust; the page has no Tauri IPC and reaches it only through the guarded `/api/app` routes.
 //!
 //! The start at sign-in is registered with the system from here (Windows and macOS only), and the
@@ -20,14 +21,15 @@ mod macos;
 mod win32;
 
 use crate::appmode::{self, AppActions, AppService, Command, Detected, Mode};
-use crate::screens::{self, Planned, RawMonitor, Screen};
+use crate::saver::{self, Action, OpenInfo};
+use crate::screens::{self, Choice, Planned, RawMonitor, Screen};
 use crate::update::UpdateService;
 use crate::wake::{Platform, WakeHold};
 use layout::Rect;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
@@ -97,6 +99,91 @@ impl Drop for Poller {
     }
 }
 
+/// The one thread that reads the idle time for the screensaver. It exists only while the
+/// screensaver is on or previewing; it ends itself when neither holds. Dropping it stops it (it is
+/// not waited for).
+struct IdleWatcher {
+    stop: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl IdleWatcher {
+    fn start(desktop: Arc<Desktop>) -> Self {
+        let stop = Arc::new((Mutex::new(false), Condvar::new()));
+        let signal = Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let (flag, wake) = &*signal;
+            loop {
+                {
+                    let mut guard = locked(flag);
+                    // Nothing to watch: leave. The check and the flag are one step under the
+                    // lock, so a preview that starts at the same time restarts the thread.
+                    if *guard {
+                        break;
+                    }
+                    if !desktop.wants_watcher() {
+                        *guard = true;
+                        break;
+                    }
+                    let every = saver::poll_every(desktop.saver_open_info().is_some());
+                    let (guard, _) = wake
+                        .wait_timeout_while(guard, every, |stopped| !*stopped)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if *guard {
+                        break;
+                    }
+                }
+                // One reading at a time: the next wait starts after this one is done.
+                desktop.watch_tick(flag);
+            }
+        });
+        Self { stop }
+    }
+
+    fn finished(&self) -> bool {
+        *locked(&self.stop.0)
+    }
+}
+
+impl Drop for IdleWatcher {
+    fn drop(&mut self) {
+        let (flag, wake) = &*self.stop;
+        *locked(flag) = true;
+        wake.notify_all();
+    }
+}
+
+/// The idle time in milliseconds, or None when the system gives no reading.
+#[cfg(windows)]
+fn idle_ms() -> Option<u64> {
+    win32::idle_ms()
+}
+
+#[cfg(target_os = "macos")]
+fn idle_ms() -> Option<u64> {
+    macos::idle_ms()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn idle_ms() -> Option<u64> {
+    None
+}
+
+/// A full-screen app or a locked session.
+#[cfg(windows)]
+fn saver_blocked() -> bool {
+    win32::saver_blocked()
+}
+
+#[cfg(target_os = "macos")]
+fn saver_blocked() -> bool {
+    macos::saver_blocked()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn saver_blocked() -> bool {
+    false
+}
+
 #[cfg(windows)]
 fn sample() -> Detected {
     win32::sample()
@@ -110,6 +197,15 @@ fn sample() -> Detected {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn sample() -> Detected {
     Detected::default()
+}
+
+/// The screensaver window while it is built or showing.
+#[derive(Clone, Copy)]
+struct SaverState {
+    /// When the window was shown (set again once it is built).
+    at: Instant,
+    preview: bool,
+    built: bool,
 }
 
 /// One wallpaper window: the main one (label `main`) or another screen's (`screen-<n>`), the
@@ -142,6 +238,9 @@ pub struct Desktop {
     data_dir: Option<PathBuf>,
     switching: AtomicBool,
     poller: Mutex<Option<Poller>>,
+    /// The idle watcher, present while the screensaver is on or previewing.
+    watcher: Mutex<Option<IdleWatcher>>,
+    saver_open: Mutex<Option<SaverState>>,
     tray: Mutex<Option<TrayItems>>,
     /// The wallpaper windows that exist (background mode). Never held across a call that waits on
     /// the event loop: the work takes the list out and puts it back.
@@ -230,6 +329,8 @@ impl Desktop {
             data_dir,
             switching: AtomicBool::new(false),
             poller: Mutex::new(None),
+            watcher: Mutex::new(None),
+            saver_open: Mutex::new(None),
             tray: Mutex::new(None),
             walls: Mutex::new(Vec::new()),
             reconciling: Mutex::new(()),
@@ -584,6 +685,186 @@ impl Desktop {
         }
     }
 
+    /// Whether the idle watcher has anything to do: the screensaver is on or a saver shows.
+    fn wants_watcher(&self) -> bool {
+        self.app.saver_prefs().on || locked(&self.saver_open).is_some()
+    }
+
+    /// What the showing saver is, once its window is built.
+    fn saver_open_info(&self) -> Option<OpenInfo> {
+        locked(&self.saver_open)
+            .filter(|state| state.built)
+            .map(|state| OpenInfo {
+                elapsed_ms: u64::try_from(state.at.elapsed().as_millis()).unwrap_or(u64::MAX),
+                preview: state.preview,
+            })
+    }
+
+    /// Starts the idle watcher when none runs (or the last one has ended itself).
+    fn ensure_watcher(self: &Arc<Self>) {
+        if !background_supported() {
+            return;
+        }
+        let mut slot = locked(&self.watcher);
+        if slot.as_ref().is_some_and(|w| !w.finished()) {
+            return;
+        }
+        *slot = Some(IdleWatcher::start(Arc::clone(self)));
+    }
+
+    /// Puts the watcher right for the saved choice: running while the screensaver is on, stopped
+    /// when it is off and no saver shows (a showing one ends the thread when it closes).
+    pub fn sync_saver(self: &Arc<Self>) {
+        if self.app.saver_prefs().on {
+            self.ensure_watcher();
+        } else if locked(&self.saver_open).is_none() {
+            *locked(&self.watcher) = None;
+        }
+    }
+
+    /// One tick of the idle watcher: one idle reading, and only when it is about to open, one
+    /// reading of the full-screen and locked state.
+    fn watch_tick(self: &Arc<Self>, stop: &Mutex<bool>) {
+        let open = self.saver_open_info();
+        if open.is_none() && locked(&self.saver_open).is_some() {
+            // Being built: nothing to decide yet.
+            return;
+        }
+        let prefs = self.app.saver_prefs();
+        if open.is_none() && !prefs.on {
+            return;
+        }
+        let Some(idle) = idle_ms() else {
+            return;
+        };
+        let after = prefs.after_ms();
+        let blocked = open.is_none() && idle >= after && saver_blocked();
+        // The readings may have outlasted a stop: act on nothing then.
+        if *locked(stop) {
+            return;
+        }
+        match saver::decide(idle, after, blocked, open) {
+            Action::Open if !self.is_switching() => {
+                self.open_saver(false);
+            }
+            Action::Close => self.close_saver(),
+            _ => {}
+        }
+    }
+
+    /// The primary screen's rectangle in physical pixels.
+    fn primary_rect(&self) -> Rect {
+        self.read_screens()
+            .first()
+            .map_or_else(fallback_rect, |screen| screen.rect)
+    }
+
+    /// Builds the screensaver window over the primary screen and shows it. Runs off the event
+    /// loop's thread.
+    fn build_saver(&self) -> tauri::Result<()> {
+        let query = match self.app.saver_prefs().look {
+            Choice::Look(id) => format!("?view=saver&look={}", id.as_str()),
+            _ => "?view=saver".to_string(),
+        };
+        let url = self
+            .url(&query)
+            .ok_or(tauri::Error::InvalidWebviewUrl("invalid address"))?;
+        let rect = self.primary_rect();
+        let window = WebviewWindowBuilder::new(&self.handle, "saver", WebviewUrl::External(url))
+            .title("Project Illusion")
+            .on_navigation(Self::guard_navigation(self.port))
+            .on_download(Self::download_hook(self.port))
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(true)
+            .visible(false)
+            .build()?;
+        // Closing it (Alt+F4) only ends the saver: never an exit request.
+        let target = window.clone();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = target.destroy();
+            }
+        });
+        let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
+        let _ = window.set_size(tauri::PhysicalSize::new(
+            u32::try_from(rect.width()).unwrap_or(0),
+            u32::try_from(rect.height()).unwrap_or(0),
+        ));
+        #[cfg(target_os = "macos")]
+        {
+            let target = window.clone();
+            let _ = self.handle.run_on_main_thread(move || {
+                if let Ok(ns_window) = target.ns_window() {
+                    // SAFETY: the pointer is this window's `NSWindow`, used on the main thread.
+                    unsafe { macos::apply_saver(ns_window) };
+                }
+                let _ = target.show();
+                let _ = target.set_focus();
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        Ok(())
+    }
+
+    /// Opens the screensaver (a preview opens at once). It never holds the display awake, so the
+    /// system's own sleep and lock still apply. Runs off the event loop's thread. Returns whether
+    /// a saver shows afterwards.
+    fn open_saver(self: &Arc<Self>, preview: bool) -> bool {
+        {
+            let mut state = locked(&self.saver_open);
+            if state.is_some() {
+                return true;
+            }
+            *state = Some(SaverState {
+                at: Instant::now(),
+                preview,
+                built: false,
+            });
+        }
+        self.ensure_watcher();
+        if self.build_saver().is_err() {
+            *locked(&self.saver_open) = None;
+            return false;
+        }
+        if let Some(state) = locked(&self.saver_open).as_mut() {
+            state.at = Instant::now();
+            state.built = true;
+        }
+        self.app.set_saver_open(true);
+        true
+    }
+
+    /// Destroys the screensaver window (no close request, so the app does not quit) and waits for
+    /// it to go. Safe when none shows.
+    fn close_saver(&self) {
+        *locked(&self.saver_open) = None;
+        if let Some(window) = self.handle.get_webview_window("saver") {
+            let _ = window.destroy();
+        }
+        self.wait_until_gone(std::iter::once("saver"));
+        self.app.set_saver_open(false);
+    }
+
+    /// The Preview button: opens the saver now, on its own thread.
+    fn start_preview(self: &Arc<Self>) -> bool {
+        if !background_supported() || self.is_switching() {
+            return false;
+        }
+        let this = Arc::clone(self);
+        std::thread::spawn(move || {
+            this.open_saver(true);
+        });
+        true
+    }
+
     /// Shows the settings window, building it the first time.
     pub fn show_settings(self: &Arc<Self>) {
         if let Some(window) = self.handle.get_webview_window("settings") {
@@ -651,6 +932,7 @@ impl Desktop {
                 let _ = appmode::update_prefs(dir, |p| p.mode = mode);
             }
             *locked(&this.poller) = None;
+            this.close_saver();
             {
                 // No rebuild runs while the old windows go and the mode changes.
                 let _one = locked(&this.reconciling);
@@ -792,9 +1074,13 @@ impl Desktop {
         );
     }
 
-    /// Stops the polling. Called when the app exits.
+    /// Stops the polling and the idle watcher. Called when the app exits.
     pub fn dispose(&self) {
         *locked(&self.poller) = None;
+        *locked(&self.watcher) = None;
+        if let Some(window) = self.handle.get_webview_window("saver") {
+            let _ = window.destroy();
+        }
         locked(&self.walls).clear();
     }
 }
@@ -854,6 +1140,8 @@ impl Desktop {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
+            *locked(&this.watcher) = None;
+            this.close_saver();
             let _ = this.set_autostart(false);
             // The page already removed its own keys; this also flushes the webview's store.
             let target = this
@@ -898,5 +1186,13 @@ impl AppActions for Arc<Desktop> {
     fn set_secondary_hidden(&self, hidden: bool) {
         self.hide_secondary.store(hidden, Ordering::SeqCst);
         self.apply_hidden(false);
+    }
+
+    fn saver_changed(&self) {
+        self.sync_saver();
+    }
+
+    fn saver_preview(&self) -> bool {
+        self.start_preview()
     }
 }

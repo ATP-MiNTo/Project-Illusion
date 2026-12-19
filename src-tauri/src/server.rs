@@ -1487,6 +1487,13 @@ mod tests {
             self.0.fetch_add(10_000, Ordering::SeqCst);
         }
         fn set_secondary_hidden(&self, _: bool) {}
+        fn saver_changed(&self) {
+            self.0.fetch_add(100_000, Ordering::SeqCst);
+        }
+        fn saver_preview(&self) -> bool {
+            self.0.fetch_add(1_000_000, Ordering::SeqCst);
+            true
+        }
     }
 
     fn ctx_with_app(available: bool) -> (Arc<Ctx>, Arc<FakeApp>, Arc<AppService>) {
@@ -1553,7 +1560,7 @@ mod tests {
         let (c, fake, _app) = ctx_with_app(true);
         let r = send(&c, page("GET", "/api/app", &[])).await;
         assert!(text(r).await.ends_with(
-            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
+            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
         ));
         // The guard comes first, for every one of them.
         for path in [

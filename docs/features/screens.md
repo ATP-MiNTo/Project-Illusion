@@ -146,6 +146,7 @@ attach and the monitor reads are not unit-tested; the Windows code compiles with
 
 ## Known gaps and decisions
 
+- The screensaver (0.26.0, [screensaver.md](screensaver.md)) covers the primary screen only; while it shows, `hides_secondary` is also true, so the other wallpaper windows are hidden.
 - Not verified on a real machine with more than one monitor, on Windows or macOS (the attach of
   several windows, a monitor unplugged while running, mixed scaling).
 - The pause rule hides the other windows for a full-screen app even when the "Pause for a

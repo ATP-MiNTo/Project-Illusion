@@ -6,6 +6,30 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.26.0] - 2026-12-19
+
+### Added
+
+- A screensaver mode for the desktop app on Windows and macOS. After the computer has been idle for
+  1, 5, 10, 15 or 30 minutes, Illusion covers the main screen, full screen, and closes at the first
+  key press or mouse move. It works in both window and background mode, and is off by default.
+- A "Screensaver" page in the settings window: the on switch, how long to wait, which look to show
+  (the current one or one of your presets), and a Preview button.
+- It does not open over a full-screen app or a locked session, and it never keeps the computer
+  awake, so your own sleep and lock settings still apply.
+
+### Changed
+
+- While the screensaver shows, the wallpaper and the window pause, and the other screens' wallpaper
+  windows are hidden.
+- `GET /api/app` and its state lines gain the screensaver fields, and the app's one small file gains
+  a `saver` entry.
+
+### Notes
+
+- Only the main screen is covered. It is not registered as a system screensaver.
+- Not tried on a real Windows or macOS machine yet.
+
 ## [0.25.0] - 2026-12-19
 
 ### Added

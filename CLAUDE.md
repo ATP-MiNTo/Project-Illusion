@@ -69,7 +69,8 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
   `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
   `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`,
-  `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`
+  `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`,
+  `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same` and `/look/<id>` and `/preview`
   and `POST /api/app/delete-data`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
@@ -103,7 +104,7 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
   in install mode only, `install.exe` (the verified installer, removed by the next start). The
-  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`,
+  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":1|5|10|15|30,"look":"same"|"look:<id>"}}`,
   at most 4 KiB, a temp file then a rename; read once at start, each field with its own default).
   On Windows and macOS the start at sign-in is the system's own entry, made and removed by the
   app on request (Windows: the HKCU Run value `Project Illusion`; macOS: a LaunchAgent plist
@@ -126,6 +127,9 @@ Not yet present, because those tests are deferred: `test:scripts`, `e2e`.
   logs a window title. `GET /api/app/stream` is one at a time (a new one ends the old one), with a
   heartbeat timer that exists only while it is open and at most 20 lines waiting, and is ended when
   the server closes. The mode switch is rate limited (one in 2 s).
+  The screensaver adds one idle thread, only while it is on or previewing, that reads the idle time
+  (`GetLastInputInfo` on Windows, Core Graphics on macOS) with in-process calls, no shell and no
+  child, and one full-screen window (`saver`) on the primary screen; it never holds the system awake.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls, with one narrow exception: only the desktop app's Rust backend may
   make one request type, the update check and download against the GitHub releases of
