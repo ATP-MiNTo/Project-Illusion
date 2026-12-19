@@ -2082,3 +2082,46 @@ html.settings-window #app {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* The Screens group of the Background page: a picture of the screens, then a choice for each. */
+.screen-layout {
+  position: relative;
+  width: 100%;
+  margin: 8px 0 12px;
+}
+
+.screen-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.screen-box.is-main {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.screen-box[data-shows='nothing'] {
+  border-style: dashed;
+  opacity: 0.55;
+}
+
+.screen-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 0;
+}
+
+.screen-select {
+  flex: none;
+  max-width: 60%;
+}

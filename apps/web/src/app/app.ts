@@ -1,6 +1,13 @@
 import { deriveTheme } from '@pi/colour';
 import { DomInputSource } from '../input/input-source.ts';
-import { beginWelcome, loadSettings, watchSettings } from '../persistence/storage.ts';
+import type { LookEntry, Settings } from '@pi/schema';
+import {
+  beginWelcome,
+  loadLooks,
+  loadSettings,
+  watchLooks,
+  watchSettings,
+} from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
 import { MediaController } from '../media/media-controller.ts';
 import { MediaPoller } from '../media/media-poller.ts';
@@ -28,6 +35,8 @@ import { createMusicBubble } from './music-bubble.ts';
 import type { MusicBubble } from './music-bubble.ts';
 import { createNoticeToast } from './notice-toast.ts';
 import { createPanel } from './panel.ts';
+import { MAIN_WALL, wallCap } from './screen-params.ts';
+import type { WallParams } from './screen-params.ts';
 import { WakeLockController } from './wake-lock.ts';
 import { openWelcome } from './welcome.ts';
 import { AppLink, WallpaperController, commandPatch } from './wallpaper.ts';
@@ -44,12 +53,34 @@ export type SceneView = 'window' | 'background';
  * wallpaper (`view` is `background`) it has no panel, music bubble, update dialog or fullscreen
  * control, it ignores the cursor and the keyboard (never saved), and it follows the app: the tray's
  * commands and pause, a locked screen, a full-screen app, battery and covering windows.
+ *
+ * The wallpaper window of another screen (`wallParams.screen` 1 to 7) only draws: it has no app
+ * stream, update check, notice stream, sound capture, system poller or welcome, and never saves
+ * anything. It follows the saved settings, or shows a preset's look over them (kept in memory
+ * only). The app hides it while the main wallpaper is paused, and its loop stops with the page.
  */
-export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
+export function startApp(
+  root: HTMLElement,
+  view: SceneView = 'window',
+  wallParams: WallParams = MAIN_WALL,
+): void {
   const wall = view === 'background';
+  const secondary = wall && wallParams.screen >= 1;
+  // The preset this screen shows (secondary windows only), or null for the saved settings. A
+  // preset that no longer exists means the same look as the main screen, for good.
+  let lookId: string | null = secondary ? wallParams.look : null;
+  const withLook = (base: Settings, looks: readonly LookEntry[] = loadLooks()): Settings => {
+    if (lookId === null) return base;
+    const entry = looks.find((e) => e.id === lookId);
+    if (!entry) {
+      lookId = null;
+      return base;
+    }
+    return { ...base, ...entry.look };
+  };
   // Decided first of all: the update check stores a key of its own, which would hide a first run.
   const welcome = !wall && beginWelcome();
-  const settings = loadSettings();
+  const settings = withLook(loadSettings());
   const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const store = createAppStore(settings, reducedQuery.matches);
   const theme = new RenderTheme();
@@ -364,19 +395,21 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   late.loop = loop;
   input.attach();
   quality.start(loop);
-  // Auto never goes above High behind the desktop icons. Runtime only.
-  if (wall) quality.capAtHigh(true);
+  // Auto stays at High (Medium with three or more windows) behind the desktop icons. Runtime only.
+  if (wall) quality.capAt(wallCap(wallParams.screens));
   updatePlacement(false);
 
   const poller = new SystemPoller((sample) => {
     quality.reading(sample.cpu, sample.memory, sample.power, performance.now());
   });
-  store.subscribe(
-    (s) => s.interval,
-    (v) => {
-      poller.setInterval(v);
-    },
-  );
+  if (!secondary) {
+    store.subscribe(
+      (s) => s.interval,
+      (v) => {
+        poller.setInterval(v);
+      },
+    );
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       loop.resetClock();
@@ -416,29 +449,31 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
     mediaPoller.start();
     bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
   }
-  sound.start();
+  if (!secondary) sound.start();
 
   // Notices from HomeBase: a toast, and a short reaction in the background. Timers and store
   // changes only; nothing here runs in the frame loop.
-  const toast = createNoticeToast();
-  root.append(toast.root, toast.liveRegion);
-  const reactions = new NoticeReactions(input, () => {
-    loop.markDirty();
-  });
-  const notify = new NotifyController(store, (notice) => {
-    toast.show(notice);
-    if (store.get().notificationReactions) reactions.play(notice.type);
-  });
-  store.subscribe(
-    (s) => s.notifications,
-    (on) => {
-      if (!on) {
-        toast.clear();
-        reactions.cancel();
-      }
-    },
-  );
-  notify.start();
+  if (!secondary) {
+    const toast = createNoticeToast();
+    root.append(toast.root, toast.liveRegion);
+    const reactions = new NoticeReactions(input, () => {
+      loop.markDirty();
+    });
+    const notify = new NotifyController(store, (notice) => {
+      toast.show(notice);
+      if (store.get().notificationReactions) reactions.play(notice.type);
+    });
+    store.subscribe(
+      (s) => s.notifications,
+      (on) => {
+        if (!on) {
+          toast.clear();
+          reactions.cancel();
+        }
+      },
+    );
+    notify.start();
+  }
 
   if (panel) new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
   if (bubbleHide) {
@@ -454,9 +489,25 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   }
   fullscreen?.start();
   if (!wall) new WakeLockController(store).start();
-  updates.start();
-  poller.start(store.get().interval);
-  if (wall) {
+  if (!secondary) {
+    updates.start();
+    poller.start(store.get().interval);
+  }
+  if (secondary) {
+    // Another screen's window: the app hides it while the main wallpaper is paused, and a hidden
+    // page draws nothing.
+    const follow = (): void => {
+      if (document.hidden) {
+        loop.stop();
+        return;
+      }
+      loop.resetClock();
+      loop.markDirty();
+      loop.start();
+    };
+    document.addEventListener('visibilitychange', follow);
+    follow();
+  } else if (wall) {
     // The app's stream: tray commands (a saved change) and the detected states that pause or slow
     // the loop. The loop starts here unless the plan says paused.
     startAppLink();
@@ -469,8 +520,15 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
 
   // Another window saved a setting (the settings window): take it, and do not save it again.
   watchSettings((next) => {
-    store.set(next);
+    store.set(withLook(next));
   });
+  if (secondary) {
+    // A preset that changes shows at once; one that is deleted gives way to the saved settings.
+    watchLooks((looks) => {
+      if (lookId === null) return;
+      store.set(withLook(loadSettings(), looks));
+    });
+  }
 
   // The first run only: the welcome, over the scene.
   if (welcome) {

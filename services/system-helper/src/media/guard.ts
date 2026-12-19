@@ -23,7 +23,7 @@ export const APP_MODE_BACKGROUND_PATH = '/api/app/mode/background';
 export const APP_SETTINGS_PATH = '/api/app/settings';
 /**
  * The other `POST /api/app/...` routes the desktop app has (start at sign-in, where it starts,
- * the hidden start, and deleting its data). Here they pass the same checks and answer 404.
+ * the hidden start, one scene across the screens, and deleting its data). Here they pass the same checks and answer 404.
  */
 export const APP_PREF_PATHS: ReadonlySet<string> = new Set([
   '/api/app/autostart/on',
@@ -33,8 +33,12 @@ export const APP_PREF_PATHS: ReadonlySet<string> = new Set([
   '/api/app/start-in/background',
   '/api/app/start-hidden/on',
   '/api/app/start-hidden/off',
+  '/api/app/span/on',
+  '/api/app/span/off',
   '/api/app/delete-data',
 ]);
+/** `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`: desktop-only, 404 here. */
+const APP_SCREEN_PATH = /^\/api\/app\/screen\/[1-7]\/(?:same|nothing|look\/[a-z0-9-]{1,40})$/;
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -188,7 +192,7 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'app-mode-background' };
   } else if (path === APP_SETTINGS_PATH) {
     route = { kind: 'app-settings' };
-  } else if (APP_PREF_PATHS.has(path)) {
+  } else if (APP_PREF_PATHS.has(path) || APP_SCREEN_PATH.test(path)) {
     route = { kind: 'app-pref' };
   } else {
     return deny(404);

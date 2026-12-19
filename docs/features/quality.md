@@ -61,7 +61,7 @@ label.
 
 ## Rules and invariants
 
-Background mode (0.21.0, see [background-mode.md](background-mode.md)): the wallpaper page calls `governor.setCapHigh(true)`, so Auto never goes above High (the ladder's Max step is skipped); a manual Max or Ultra is left alone. It is runtime only and never saved. The frame loop has a second cap (`setSlowCap`, 10 fps) that the wallpaper sets while a window covers the desktop; the loop uses the lower of it and the level's cap. The wallpaper also stops the loop (and the sound capture) while paused. Neither changes any saved setting.
+Background mode (0.21.0, see [background-mode.md](background-mode.md)): the wallpaper page calls `governor.setCap(level)` (`setCap(null)` removes it): High with one or two wallpaper windows and Medium with three or more (see [screens.md](screens.md)), so Auto never goes above that level (the ladder's Max step is skipped, and with Medium the High step too); a manual Max or Ultra is left alone. Before 0.25.0 this was the boolean `setCapHigh`. It is runtime only and never saved. The frame loop has a second cap (`setSlowCap`, 10 fps) that the wallpaper sets while a window covers the desktop; the loop uses the lower of it and the level's cap. The wallpaper also stops the loop (and the sound capture) while paused. Neither changes any saved setting.
 
 See TECH_SPEC section 6. A frame sample is sent only for a frame the loop actually drew while
 something animated: a motion speed above 0 (reduced motion counts as speed 0), a colour or effect
@@ -81,7 +81,7 @@ and takes time as an argument.
 
 Present: Vitest in `packages/quality/src/*.test.ts` (`pnpm test`): the level table, every CPU and
 memory threshold, the raise margin and readings, power rules, manual Max and Ultra without mains
-power, `setCapHigh`, compute pressure, the overload and calm timers, the failed-lift back-off and its
+power, `setCap` (High, Medium, moving between caps, off, Ultra as no cap), compute pressure, the overload and calm timers, the failed-lift back-off and its
 cap, and the ignore windows after a change and a disturb.
 
 Planned: Playwright with a fake helper, and a test that samples are not sent when both speeds are 0

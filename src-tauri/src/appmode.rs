@@ -2,12 +2,14 @@
 //! showing, the tray's pause toggle, and the page's side of it: `GET /api/app`, the one
 //! `GET /api/app/stream`, the two mode switches, the settings opener, the start-up choices
 //! (start at sign-in, where the app starts, the hidden start) and the delete-data request. The
-//! mode and the two start choices are kept in `<app data>/app.json`
-//! (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool}`):
-//! read once at start, written atomically, never logged. Nothing here reads the operating system.
+//! mode, the two start choices and the screen choices are kept in `<app data>/app.json`
+//! (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,
+//! "screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool}`): read once at start, written
+//! atomically, never logged. Nothing here reads the operating system.
 
 use crate::http::{ndjson_response, stream, Body, Overflow, StreamWriter};
 use crate::notify::HEARTBEAT_LINE;
+use crate::screens::{self, Choice, Choices, Screen};
 use crate::update::store::write_atomic;
 use crate::util::Clock;
 use bytes::Bytes;
@@ -82,12 +84,16 @@ impl StartIn {
 }
 
 /// Everything `app.json` holds. Each field is read on its own with its own default.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Prefs {
     pub mode: Mode,
     pub start_in: StartIn,
     /// Window mode only, and only when Windows or macOS started the app at sign-in.
     pub start_hidden: bool,
+    /// What each screen other than the main one shows (background mode), by the screen's key.
+    pub screens: Choices,
+    /// Background mode on Windows: one scene across all the screens.
+    pub span: bool,
 }
 
 /// The saved choices. Missing, unreadable, invalid or oversized is the defaults; a field that is
@@ -116,24 +122,36 @@ pub fn read_prefs(dir: &Path) -> Prefs {
                 .get("startHidden")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            screens: Choices::from_json(object.get("screens")),
+            span: object
+                .get("span")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
         })
     };
     read().unwrap_or_default()
 }
 
-/// Saves all the choices (temp file, then rename). Returns whether it was written.
-pub fn write_prefs(dir: &Path, prefs: &Prefs) -> bool {
-    write_atomic(
-        dir,
-        FILE,
-        format!(
-            "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{}}}",
-            prefs.mode.name(),
-            prefs.start_in.name(),
-            prefs.start_hidden
-        )
-        .as_bytes(),
+/// The whole file's text.
+fn render(prefs: &Prefs) -> String {
+    format!(
+        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{}}}",
+        prefs.mode.name(),
+        prefs.start_in.name(),
+        prefs.start_hidden,
+        prefs.screens.to_json(),
+        prefs.span
     )
+}
+
+/// Saves all the choices (temp file, then rename). Returns whether it was written. A file the
+/// reader would refuse (over 4 KiB) is never written.
+pub fn write_prefs(dir: &Path, prefs: &Prefs) -> bool {
+    let text = render(prefs);
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return false;
+    }
+    write_atomic(dir, FILE, text.as_bytes())
 }
 
 /// Reads the file, changes what `change` changes and writes the whole file back, in one call.
@@ -234,6 +252,33 @@ fn fields(available: bool, s: &Snapshot) -> String {
     )
 }
 
+/// Whether the other screens' windows are hidden: background mode while the main wallpaper is
+/// paused, locked or has a full-screen app over it.
+fn hides_secondary(s: &Snapshot) -> bool {
+    s.mode == Mode::Background && (s.paused || s.detected.locked || s.detected.fullscreen_app)
+}
+
+/// The `screens` array of `GET /api/app`.
+fn screens_json(list: &[Screen], choices: &Choices) -> String {
+    let mut out = String::from("[");
+    for (i, screen) in list.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"index\":{i},\"primary\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"shows\":\"{}\"}}",
+            screen.primary,
+            screen.rect.left,
+            screen.rect.top,
+            screen.rect.width(),
+            screen.rect.height(),
+            screens::shows(i, list, choices).name()
+        ));
+    }
+    out.push(']');
+    out
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     NextObject,
@@ -263,6 +308,12 @@ pub trait AppActions: Send + Sync {
     /// Removes the app's data and quits (the work happens off the caller's thread). False when
     /// it refused.
     fn delete_data(&self) -> bool;
+    /// The per-screen choices or the span changed: the wallpaper windows are put right (the work
+    /// happens off the caller's thread).
+    fn screens_changed(&self);
+    /// Hides (or shows again) the wallpaper windows other than the main one, while the main
+    /// wallpaper is paused.
+    fn set_secondary_hidden(&self, hidden: bool);
 }
 
 /// What a start-up choice or the delete-data request did.
@@ -274,12 +325,16 @@ pub enum Change {
     Unavailable,
 }
 
-/// The three start-up choices, each with its own rate limit.
+/// The start-up choices and the screen choices, each kind with its own rate limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pref {
     Autostart(bool),
     StartIn(StartIn),
     StartHidden(bool),
+    /// What screen `n` (1 to 7, its place in the list `GET /api/app` gives) shows.
+    Screen(u8, Choice),
+    /// One scene across all the screens (Windows).
+    Span(bool),
 }
 
 impl Pref {
@@ -288,6 +343,8 @@ impl Pref {
             Self::Autostart(_) => 0,
             Self::StartIn(_) => 1,
             Self::StartHidden(_) => 2,
+            Self::Screen(..) => 3,
+            Self::Span(_) => 4,
         }
     }
 }
@@ -307,7 +364,10 @@ struct Inner {
     stream: Option<StreamWriter>,
     last_switch: Option<u64>,
     prefs: Prefs,
-    last_pref: [Option<u64>; 3],
+    last_pref: [Option<u64>; 5],
+    /// The connected screens, as the desktop code last read them (background mode only).
+    screens: Vec<Screen>,
+    can_span: bool,
 }
 
 pub struct AppService {
@@ -367,7 +427,9 @@ impl AppService {
                 stream: None,
                 last_switch: None,
                 prefs,
-                last_pref: [None; 3],
+                last_pref: [None; 5],
+                screens: Vec::new(),
+                can_span: false,
             }),
         })
     }
@@ -387,8 +449,22 @@ impl AppService {
         self.lock().snap
     }
 
-    /// The body of `GET /api/app`: the state fields, then the start-up choices. The start at
-    /// sign-in is read from the system on each request (never kept here).
+    /// The saved choices as the page last changed them.
+    pub fn prefs(&self) -> Prefs {
+        self.lock().prefs.clone()
+    }
+
+    /// The connected screens, as the desktop code just read them, and whether one scene can span
+    /// them.
+    pub fn set_screens(&self, screens: Vec<Screen>, can_span: bool) {
+        let mut inner = self.lock();
+        inner.screens = screens;
+        inner.can_span = can_span;
+    }
+
+    /// The body of `GET /api/app`: the state fields, then the start-up choices and the screens
+    /// (only in background mode, the one mode that reads them). The start at sign-in is read from
+    /// the system on each request (never kept here).
     pub fn body(&self) -> String {
         let autostart = self
             .actions
@@ -396,11 +472,19 @@ impl AppService {
             .and_then(|a| a.autostart_enabled())
             .unwrap_or(false);
         let inner = self.lock();
+        let background = inner.snap.mode == Mode::Background;
         format!(
-            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"desktop\":true}}",
+            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"desktop\":true}}",
             fields(self.available, &inner.snap),
             inner.prefs.start_in.name(),
-            inner.prefs.start_hidden
+            inner.prefs.start_hidden,
+            if background {
+                screens_json(&inner.screens, &inner.prefs.screens)
+            } else {
+                "[]".to_string()
+            },
+            inner.prefs.span,
+            background && inner.can_span
         )
     }
 
@@ -411,15 +495,24 @@ impl AppService {
         ))
     }
 
-    /// Applies a change and, when something differs, tells the open stream.
+    /// Applies a change and, when something differs, tells the open stream. When the change
+    /// pauses (or un-pauses) the main wallpaper, the other screens' windows follow, after the lock
+    /// is let go.
     fn modify(&self, change: impl FnOnce(&mut Snapshot)) {
-        let mut inner = self.lock();
-        let before = inner.snap;
-        change(&mut inner.snap);
-        if inner.snap != before {
-            if let Some(w) = &inner.stream {
-                w.push(self.state_line(&inner.snap));
+        let hide = {
+            let mut inner = self.lock();
+            let before = inner.snap;
+            change(&mut inner.snap);
+            if inner.snap != before {
+                if let Some(w) = &inner.stream {
+                    w.push(self.state_line(&inner.snap));
+                }
             }
+            (hides_secondary(&before) != hides_secondary(&inner.snap))
+                .then(|| hides_secondary(&inner.snap))
+        };
+        if let (Some(hide), Some(actions)) = (hide, self.actions.get()) {
+            actions.set_secondary_hidden(hide);
         }
     }
 
@@ -495,23 +588,32 @@ impl AppService {
         if !self.available {
             return Change::Unavailable;
         }
-        {
+        let group = pref.group();
+        let before = {
             let mut inner = self.lock();
             let now = (self.clock)();
-            let group = pref.group();
             if inner.last_pref[group].is_some_and(|at| now.saturating_sub(at) < PREF_GAP_MS) {
                 return Change::TooSoon;
             }
-            inner.last_pref[group] = Some(now);
-        }
+            inner.last_pref[group].replace(now)
+        };
         let done = match pref {
             Pref::Autostart(on) => actions.set_autostart(on),
             Pref::StartIn(start_in) => self.save(|p| p.start_in = start_in),
             Pref::StartHidden(hidden) => self.save(|p| p.start_hidden = hidden),
+            Pref::Screen(index, choice) => self.set_screen(index, choice),
+            Pref::Span(on) => self.set_span(on),
         };
+        if done && matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
+            actions.screens_changed();
+        }
         if done {
             Change::Done
         } else {
+            // A refused screen choice does not use up the gap.
+            if matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
+                self.lock().last_pref[group] = before;
+            }
             Change::Unavailable
         }
     }
@@ -526,6 +628,34 @@ impl AppService {
         };
         self.lock().prefs = prefs;
         true
+    }
+
+    /// Saves what screen `index` shows. Only a screen in the current list other than the main
+    /// one, in background mode.
+    fn set_screen(&self, index: u8, choice: Choice) -> bool {
+        let (key, known) = {
+            let inner = self.lock();
+            if inner.snap.mode != Mode::Background || index == 0 {
+                return false;
+            }
+            let Some(screen) = inner.screens.get(usize::from(index)) else {
+                return false;
+            };
+            (screen.key.clone(), inner.screens.clone())
+        };
+        self.save(|p| p.screens.set(&key, choice, &known))
+    }
+
+    /// Saves the span choice. Turning it on needs background mode and more than one screen on
+    /// Windows; turning it off is always allowed.
+    fn set_span(&self, on: bool) -> bool {
+        if on {
+            let inner = self.lock();
+            if inner.snap.mode != Mode::Background || !inner.can_span {
+                return false;
+            }
+        }
+        self.save(|p| p.span = on)
     }
 
     /// `POST /api/app/delete-data`: the desktop code removes the data and quits.
@@ -616,11 +746,13 @@ mod tests {
             mode: Mode::Background,
             start_in: StartIn::Window,
             start_hidden: true,
+            screens: Choices::default(),
+            span: true,
         };
         assert!(write_prefs(&dir, &all));
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
-            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true}"
+            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true}"
         );
         assert_eq!(read_prefs(&dir), all);
         assert!(!dir.join("app.json.tmp").exists(), "no temp file left");
@@ -644,7 +776,7 @@ mod tests {
             Prefs {
                 mode: Mode::Window,
                 start_in: StartIn::Background,
-                start_hidden: false,
+                ..Prefs::default()
             }
         );
         for bad in [
@@ -675,8 +807,8 @@ mod tests {
             got,
             Prefs {
                 mode: Mode::Background,
-                start_in: StartIn::Last,
-                start_hidden: true
+                start_hidden: true,
+                ..Prefs::default()
             }
         );
         assert_eq!(read_prefs(&dir), got);
@@ -747,6 +879,8 @@ mod tests {
         opened: AtomicUsize,
         autostart: AtomicBool,
         deleted: AtomicUsize,
+        rebuilt: AtomicUsize,
+        hidden: Mutex<Vec<bool>>,
         ok: bool,
     }
     impl AppActions for Fake {
@@ -768,6 +902,12 @@ mod tests {
             self.deleted.fetch_add(1, Ordering::SeqCst);
             self.ok
         }
+        fn screens_changed(&self) {
+            self.rebuilt.fetch_add(1, Ordering::SeqCst);
+        }
+        fn set_secondary_hidden(&self, hidden: bool) {
+            self.hidden.lock().unwrap().push(hidden);
+        }
     }
 
     fn fake(ok: bool) -> Arc<Fake> {
@@ -776,6 +916,8 @@ mod tests {
             opened: AtomicUsize::new(0),
             autostart: AtomicBool::new(false),
             deleted: AtomicUsize::new(0),
+            rebuilt: AtomicUsize::new(0),
+            hidden: Mutex::new(Vec::new()),
             ok,
         })
     }
@@ -797,7 +939,7 @@ mod tests {
         let s = service(true, Arc::new(AtomicU64::new(0)));
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
         );
         s.set_mode(Mode::Background);
         s.set_detected(Detected {
@@ -808,7 +950,7 @@ mod tests {
         assert!(s.toggle_paused());
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"
         );
         // Leaving background mode clears what only the wallpaper uses.
         s.set_mode(Mode::Window);
@@ -864,13 +1006,14 @@ mod tests {
             mode: Mode::Window,
             start_in: StartIn::Background,
             start_hidden: true,
+            ..Prefs::default()
         };
         let s = AppService::with_storage(clock, true, Mode::Window, prefs, Some(dir.clone()));
         let a = fake(true);
         s.set_actions(a.clone());
         assert!(s
             .body()
-            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"desktop\":true}"));
+            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"));
         // Autostart goes to the system and is read back from it; no file holds it.
         assert_eq!(s.set_pref(Pref::Autostart(true)), Change::Done);
         assert!(a.autostart.load(Ordering::SeqCst));
@@ -881,7 +1024,7 @@ mod tests {
         assert_eq!(s.set_pref(Pref::StartHidden(false)), Change::Done);
         assert!(s
             .body()
-            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"desktop\":true}"));
+            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"desktop\":true}"));
         assert_eq!(read_prefs(&dir).start_in, StartIn::Window);
         assert!(!read_prefs(&dir).start_hidden);
         assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::TooSoon);
@@ -937,6 +1080,205 @@ mod tests {
         ok.set_actions(a.clone());
         assert_eq!(ok.delete_data(), Change::Done);
         assert_eq!(a.deleted.load(Ordering::SeqCst), 1);
+    }
+
+    fn two_screens() -> Vec<Screen> {
+        use crate::desktop::layout::Rect;
+        use crate::screens::{arrange, RawMonitor};
+        arrange(
+            vec![
+                RawMonitor {
+                    name: "A".into(),
+                    rect: Rect::new(0, 0, 1920, 1080),
+                },
+                RawMonitor {
+                    name: "B".into(),
+                    rect: Rect::new(1920, 0, 3840, 1080),
+                },
+            ],
+            None,
+        )
+    }
+
+    #[test]
+    fn the_prefs_file_keeps_screens_and_span_and_reads_them_leniently() {
+        let dir = temp_dir("screens");
+        let known = two_screens();
+        let key = known[1].key.clone();
+        let mut screens = Choices::default();
+        screens.set(&key, Choice::parse("look:night-calm").unwrap(), &known);
+        let prefs = Prefs {
+            screens,
+            span: true,
+            ..Prefs::default()
+        };
+        assert!(write_prefs(&dir, &prefs));
+        assert_eq!(
+            fs::read_to_string(dir.join("app.json")).unwrap(),
+            format!(
+                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true}}"
+            )
+        );
+        assert_eq!(read_prefs(&dir), prefs);
+        // A 0.24 file has neither field: both take their defaults.
+        fs::write(dir.join("app.json"), "{\"mode\":\"background\"}").unwrap();
+        let old = read_prefs(&dir);
+        assert!(!old.span && old.screens == Choices::default());
+        // A bad entry is dropped on its own; a bad `span` or `screens` falls back alone.
+        fs::write(
+            dir.join("app.json"),
+            format!(
+                "{{\"mode\":\"background\",\"screens\":{{\"{key}\":\"nothing\",\"BAD\":\"nothing\",\"{}\":\"look:Up\"}},\"span\":\"yes\"}}",
+                known[0].key
+            ),
+        )
+        .unwrap();
+        let got = read_prefs(&dir);
+        assert_eq!(got.mode, Mode::Background);
+        assert_eq!(got.screens.get(&key), Choice::Nothing);
+        assert_eq!(got.screens.get(&known[0].key), Choice::Same);
+        assert!(!got.span);
+        fs::write(
+            dir.join("app.json"),
+            "{\"mode\":\"background\",\"screens\":[1]}",
+        )
+        .unwrap();
+        assert_eq!(read_prefs(&dir).screens, Choices::default());
+        // A file that would pass 4 KiB is never written.
+        let mut huge = Choices::default();
+        huge.set(&key, Choice::Nothing, &known);
+        let big = Prefs {
+            screens: huge,
+            ..Prefs::default()
+        };
+        assert!(render(&big).len() < 4096);
+        let mut too_big = render(&big);
+        too_big.push_str(&" ".repeat(5000));
+        assert!(too_big.len() as u64 > MAX_FILE_BYTES);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn screen_service(dir: Option<PathBuf>, now: Arc<AtomicU64>) -> (Arc<AppService>, Arc<Fake>) {
+        let clock: Clock = Arc::new(move || now.load(Ordering::SeqCst));
+        let s = AppService::with_storage(clock, true, Mode::Background, Prefs::default(), dir);
+        let a = fake(true);
+        s.set_actions(a.clone());
+        s.set_screens(two_screens(), true);
+        (s, a)
+    }
+
+    #[test]
+    fn the_body_lists_the_screens_only_in_background_mode() {
+        let (s, _) = screen_service(None, Arc::new(AtomicU64::new(0)));
+        let key = two_screens()[1].key.clone();
+        assert!(s.body().contains(
+            "\"screens\":[{\"index\":0,\"primary\":true,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"},{\"index\":1,\"primary\":false,\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"}],\"span\":false,\"canSpan\":true,\"desktop\":true}"
+        ), "{}", s.body());
+        s.lock()
+            .prefs
+            .screens
+            .set(&key, Choice::parse("look:focus").unwrap(), &two_screens());
+        assert!(s.body().contains("\"shows\":\"look:focus\""));
+        // Window mode: nothing listed and no span.
+        s.set_mode(Mode::Window);
+        assert!(s
+            .body()
+            .contains("\"screens\":[],\"span\":false,\"canSpan\":false"));
+    }
+
+    #[test]
+    fn a_screen_choice_is_saved_rebuilds_the_windows_and_is_rate_limited() {
+        let dir = temp_dir("screen-set");
+        let now = Arc::new(AtomicU64::new(10_000));
+        let (s, a) = screen_service(Some(dir.clone()), now.clone());
+        let key = two_screens()[1].key.clone();
+        let nothing = Pref::Screen(1, Choice::Nothing);
+        assert_eq!(s.set_pref(nothing), Change::Done);
+        assert_eq!(a.rebuilt.load(Ordering::SeqCst), 1);
+        assert_eq!(read_prefs(&dir).screens.get(&key), Choice::Nothing);
+        assert!(s.body().contains("\"shows\":\"nothing\""));
+        assert_eq!(s.prefs().screens.get(&key), Choice::Nothing);
+        // The gap is one second for the screen choices, apart from the others.
+        assert_eq!(s.set_pref(Pref::Screen(1, Choice::Same)), Change::TooSoon);
+        assert_eq!(s.set_pref(Pref::StartHidden(true)), Change::Done);
+        now.store(11_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Screen(1, Choice::Same)), Change::Done);
+        assert_eq!(read_prefs(&dir).screens, Choices::default());
+        assert_eq!(a.rebuilt.load(Ordering::SeqCst), 2);
+        // The main screen, a screen that is not there and a missing place to save.
+        now.store(20_000, Ordering::SeqCst);
+        assert_eq!(
+            s.set_pref(Pref::Screen(0, Choice::Nothing)),
+            Change::Unavailable
+        );
+        now.store(21_000, Ordering::SeqCst);
+        assert_eq!(
+            s.set_pref(Pref::Screen(2, Choice::Nothing)),
+            Change::Unavailable
+        );
+        assert_eq!(
+            a.rebuilt.load(Ordering::SeqCst),
+            2,
+            "a refusal rebuilds nothing"
+        );
+        let (nowhere, _) = screen_service(None, Arc::new(AtomicU64::new(0)));
+        assert_eq!(nowhere.set_pref(nothing), Change::Unavailable);
+        // Window mode has no screens.
+        s.set_mode(Mode::Window);
+        now.store(30_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(nothing), Change::Unavailable);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn span_needs_background_mode_and_more_than_one_screen_to_turn_on() {
+        let dir = temp_dir("span");
+        let now = Arc::new(AtomicU64::new(10_000));
+        let (s, a) = screen_service(Some(dir.clone()), now.clone());
+        assert_eq!(s.set_pref(Pref::Span(true)), Change::Done);
+        assert!(read_prefs(&dir).span);
+        assert!(s.body().contains("\"span\":true,\"canSpan\":true"));
+        assert_eq!(a.rebuilt.load(Ordering::SeqCst), 1);
+        now.store(11_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Span(false)), Change::Done);
+        assert!(!read_prefs(&dir).span);
+        // One screen, or not on Windows: it cannot turn on.
+        s.set_screens(two_screens(), false);
+        now.store(12_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Span(true)), Change::Unavailable);
+        // Turning it off is always allowed.
+        now.store(13_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Span(false)), Change::Done);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_other_screens_hide_while_the_main_wallpaper_is_paused() {
+        let (s, a) = screen_service(None, Arc::new(AtomicU64::new(0)));
+        s.set_detected(Detected::default());
+        assert!(a.hidden.lock().unwrap().is_empty(), "no change, no call");
+        assert!(s.toggle_paused());
+        s.set_detected(Detected {
+            locked: true,
+            ..Detected::default()
+        });
+        assert!(!s.toggle_paused());
+        s.set_detected(Detected::default());
+        s.set_detected(Detected {
+            fullscreen_app: true,
+            ..Detected::default()
+        });
+        // Covered alone does not hide anything.
+        s.set_detected(Detected {
+            covered: true,
+            ..Detected::default()
+        });
+        assert_eq!(*a.hidden.lock().unwrap(), [true, false, true, false]);
+        // Window mode never hides.
+        let (w, wa) = screen_service(None, Arc::new(AtomicU64::new(0)));
+        w.set_mode(Mode::Window);
+        assert!(w.toggle_paused());
+        assert!(wa.hidden.lock().unwrap().is_empty());
     }
 
     #[test]

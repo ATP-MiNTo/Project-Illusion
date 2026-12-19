@@ -7,6 +7,7 @@ import { createCommitter } from './commit.ts';
 import { el, glitchText } from './dom.ts';
 import { createPanel } from './panel.ts';
 import { createPresetsView } from './presets-view.ts';
+import { createScreensGroup } from './screens-view.ts';
 import {
   createDeleteDataGroup,
   createSettingsDataGroup,
@@ -63,7 +64,9 @@ export function startSettings(root: HTMLElement): void {
     store.set({ appAvailable: setup.info.available, appMode: setup.info.mode });
     startup.show(setup.info.available, setup.startup);
     deleteData.setShown(setup.startup.desktop);
+    screens.show(setup.startup);
   };
+  const screens = createScreensGroup(refreshApp);
   const presets = createPresetsView({ store, thumbs, commit });
   // A whole new set of settings was saved (import, reset): the tiles may need redrawing.
   const settingsData = createSettingsDataGroup({
@@ -110,7 +113,7 @@ export function startSettings(root: HTMLElement): void {
   page('look', ...s.look);
   page('presets', presets.root);
   page('motion', ...s.motion);
-  page('background', s.background);
+  page('background', s.background, screens.root);
   page('music', s.music);
   page('notifications', ...s.notifications.slice(0, 1));
   page('performance', s.performance);
@@ -161,6 +164,8 @@ export function startSettings(root: HTMLElement): void {
     else thumbs.stopPreview();
     if (id === 'presets') presets.show();
     else presets.hide();
+    // The presets may have changed since the screens were last drawn.
+    if (id === 'background') void refreshApp();
     content.scrollTop = 0;
   };
   for (const p of PAGES) {

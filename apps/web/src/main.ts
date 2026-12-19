@@ -1,5 +1,6 @@
 import './app/styles.css';
 import { startApp } from './app/app.ts';
+import { MAIN_WALL, parseWallParams } from './app/screen-params.ts';
 import { startSettings } from './app/settings-view.ts';
 
 /** The view comes from the address, read once, exact values only: nothing else changes it. */
@@ -15,5 +16,10 @@ const root = document.getElementById('app');
 if (root) {
   const view = viewFromLocation();
   if (view === 'settings') startSettings(root);
-  else startApp(root, view);
+  else
+    startApp(
+      root,
+      view,
+      view === 'background' ? parseWallParams(window.location.search) : MAIN_WALL,
+    );
 }
