@@ -1,4 +1,4 @@
-import { expect, seedSettings, test } from './fixtures.ts';
+import { expect, seedSettings, SETTINGS_KEY, test } from './fixtures.ts';
 
 test.beforeEach(async ({ page }) => {
   await seedSettings(page);
@@ -44,6 +44,15 @@ test('opening the menu lands on Home with the presets, and Customise reaches Adv
   await expect(home).toBeVisible();
   await expect(page.locator('#panel')).not.toHaveClass(/is-studio/);
 
+  // The small gear beside Customise… opens the studio straight on Advanced.
+  await page.locator('button.advanced-btn').click();
+  await expect(page.locator('#studio-advanced')).toBeVisible();
+  await expect(page.locator('.studio-nav-item[data-section=advanced]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.locator('button.back-btn').click();
+
   // The gear is gone: the app settings are the last Customise section.
   await expect(page.locator('button.app-btn')).toHaveCount(0);
   await page.locator('button.customise-btn').click();
@@ -52,9 +61,52 @@ test('opening the menu lands on Home with the presets, and Customise reaches Adv
   await expect(advanced).toBeVisible();
   await expect(advanced.getByRole('heading', { name: 'Menu' })).toBeVisible();
   await expect(advanced.getByRole('heading', { name: 'Performance' })).toBeVisible();
-  await expect(advanced.getByText('Updates come with the desktop app.')).toBeVisible();
+  await expect(
+    advanced.getByText(
+      'The desktop app updates itself. To update this version, pull the latest code and run pnpm start.',
+    ),
+  ).toBeVisible();
   await page.locator('button.back-btn').click();
   await expect(home).toBeVisible();
+});
+
+test('the eye lives in Shape, Reactions and Effects follow the new rules, Sound is the Music bubble', async ({
+  page,
+}) => {
+  await page.locator('button.burger').click();
+  // Home header: close, brand and fullscreen; no eye.
+  await expect(page.locator('.panel-header button[aria-label$="object"]')).toHaveCount(0);
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=shape]').click();
+  const shape = page.locator('#studio-shape');
+  await expect(shape.getByRole('heading', { name: 'Shape' })).toBeVisible();
+  await expect(shape.locator('.section-head button[aria-label="Hide object"]')).toBeVisible();
+  await expect(shape.locator('.studio-about')).toHaveCount(0);
+
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await expect(page.locator('#studio-effects .studio-about')).toHaveText(
+    'Effects for the object or the background.',
+  );
+
+  // The global Sound sensitivity shows only while Sound level or Sound frequency is on.
+  await page.locator('.studio-nav-item[data-section=reactions]').click();
+  const reactions = page.locator('#studio-reactions');
+  await expect(reactions.getByText('Sound sensitivity')).toBeHidden();
+  await expect(page.locator('.studio-nav-item[data-section=sound]')).toHaveText('Music bubble');
+});
+
+test('the global Sound sensitivity shows while a sound reaction is on', async ({ page }) => {
+  await page.evaluate(
+    ([key, value]) => {
+      window.localStorage.setItem(key, value);
+    },
+    [SETTINGS_KEY, JSON.stringify({ version: 1, settings: { soundLevel: true } })] as const,
+  );
+  await page.reload();
+  await page.locator('button.burger').click();
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=reactions]').click();
+  await expect(page.locator('#studio-reactions').getByText('Sound sensitivity')).toBeVisible();
 });
 
 test('closing the menu and opening it again lands on Home', async ({ page }) => {

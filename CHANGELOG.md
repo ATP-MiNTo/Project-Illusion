@@ -15,18 +15,25 @@ a dated entry for that version. There is no "Unreleased" section.
   motion.
 - A delete button (a small x) on each Home preset card, shown on hover and on focus. It asks first.
   The four built-in presets can be deleted too, and they do not come back after an update.
-- "Save as new preset" under every Customise section. It only adds a preset from your current
-  settings and applies nothing.
+- "Save as new preset" at the right of the Customise header (a short "Save" on a narrow screen). It
+  opens a name field in a row under the header, only adds a preset from your current settings and
+  applies nothing.
+- A small gear button at the left of "Customise…" on Home opens Customise directly on Advanced.
 - A new "Advanced" section in Customise with the app mode, performance and notifications settings.
-- In the browser build, where there are no updates, Advanced says "Updates come with the desktop
-  app." in place of the update switch.
+- In the browser build, where there are no updates, Advanced says "The desktop app updates itself.
+  To update this version, pull the latest code and run pnpm start." in place of the update switch.
 
 ### Changed
 
 - "Looks" is now "Presets" and "Surprise me" is now "Random" in the menu. Home no longer shows the
   "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
-- The music bubble Position is now a small screen with six squares to pick from (arrow keys, Home
-  and End work too).
+- The music bubble Position is now a screen as wide as the pane with six squares to pick from (arrow
+  keys, Home and End work too). "Playing from ..." moved to the right of the "Position" label.
+- Customise header: close is on the left, then "‹ Customise", then "Save as new preset".
+- The hide-object eye left the Home header; it sits on the "Shape" heading row in Customise.
+- The "Sound" section is named "Music bubble". The Effects and Reactions texts are shorter.
+- The global "Sound sensitivity" slider, and the "Off" status under it, show only while Sound level
+  or Sound frequency is on (the status also when sound cannot run, with the reason).
 - Presets are deleted through one shared rule in `app/looks.ts`, also used by the settings window.
 
 ### Removed

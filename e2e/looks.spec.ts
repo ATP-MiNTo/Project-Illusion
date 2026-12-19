@@ -41,7 +41,7 @@ test('Save as new preset in Customise adds a card, Escape cancels the name and E
   // Escape cancelled the name; the menu stays open.
   await expect(page.locator('#panel')).not.toHaveAttribute('inert', '');
 
-  // The row shows under every section.
+  // The button is in the header and stays under every section; the name row is under the header.
   await page.locator('.studio-nav-item[data-section=sound]').click();
   await expect(open).toBeVisible();
   await open.click();
@@ -49,6 +49,7 @@ test('Save as new preset in Customise adds a card, Escape cancels the name and E
   await name.press('Enter');
   await expect(page.locator('.save-status')).toHaveText('Saved as My preset.');
   await expect(open).toBeFocused();
+  await expect(page.locator('.panel-header button.save-look-btn')).toBeVisible();
 
   // It only added a preset: the current settings and the marked card did not change.
   await page.locator('button.back-btn').click();

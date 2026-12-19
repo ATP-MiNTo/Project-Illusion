@@ -17,7 +17,7 @@ controls the automatic check (daily at 03:00 local time); the footer pill can al
 setting is gone (a saved value is dropped when the settings are read), and so is "Skip this version".
 
 In the browser build (`updateSupported` false) the pill and the daily-check switch are hidden and
-Customise > Advanced shows the note "Updates come with the desktop app." (`#update-note`), hidden by
+Customise > Advanced shows the note "The desktop app updates itself. To update this version, pull the latest code and run pnpm start." (`#update-note`), hidden by
 the same `updateSupported` subscription (0.27.1).
 
 Runtime state in the app store (never saved): `updateSupported`, `updateInstallable`, `updateState`,

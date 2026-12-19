@@ -45,8 +45,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
 6. Auto-hide: with it on, the bubble fades after 3 s without pointer movement or a key press and
    returns on movement, a key press or focus inside it, or when a song starts. It does not fade while
    it has keyboard focus.
-7. Position: the picker (0.27.1) is a small rectangle that stands for the screen with six small squares (Top left, Top centre, Top right; Bottom left, Bottom
-   centre, Bottom right) that the person picks: a `radiogroup` "Position" of six `radio` buttons (`aria-checked`, `aria-label` "Top left" and so on, roving tabindex, arrow keys move and choose, Home and End go to the ends), the chosen square filled with the accent; `position-picker.ts`, the same in the menu and in the settings window. The bubble follows the panel like the object: while the panel is open,
+7. Position: the picker (0.27.1) is a rectangle as wide as the pane (16:9, at most 140 px high) that stands for the screen with six small squares (Top left, Top centre, Top right; Bottom left, Bottom
+   centre, Bottom right) that the person picks: a `radiogroup` "Position" of six `radio` buttons (`aria-checked`, `aria-label` "Top left" and so on, roving tabindex, arrow keys move and choose, Home and End go to the ends), the chosen square filled with the accent; the label row has "Position" on the left and the media status (`role="status"`, e.g. "Playing from www.youtube.com", ellipsis when long; hidden in the settings window) on the right; `position-picker.ts`, the same in the menu and in the settings window. The bubble follows the panel like the object: while the panel is open,
    left positions sit at the left edge of the free area (panel right edge plus 24 px) and centre
    positions are centred in it; right positions do not move. Closed: top left beside the menu
    button (68 px), bottom left at 20 px, centres at the window centre. `updatePlacement` in

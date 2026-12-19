@@ -610,7 +610,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     class: 'back-btn',
     attrs: { type: 'button', 'aria-label': 'Back to presets' },
   });
-  // The eye button is on Home, and again in the Shape section (the settings window shows only that).
+  // The eye button lives in the Shape section (heading row), in the studio and the settings window.
   const visibilityButtons: HTMLButtonElement[] = [];
   const createVisibilityButton = (): HTMLButtonElement => {
     const b = iconButton('Hide object', 'eye-off');
@@ -620,8 +620,18 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     visibilityButtons.push(b);
     return b;
   };
-  const visibilityButton = createVisibilityButton();
-  const headerActions = el('div', { class: 'header-actions' }, visibilityButton, fullscreenButton);
+  const headerActions = el('div', { class: 'header-actions' }, fullscreenButton);
+  // "Save as new preset" sits at the right of the Customise header (compact on narrow screens).
+  const saveOpenButton = el(
+    'button',
+    {
+      class: 'save-look-btn',
+      attrs: { type: 'button', 'aria-expanded': 'false', 'aria-label': 'Save as new preset' },
+    },
+    el('span', { class: 'save-long', text: 'Save as new preset' }),
+    el('span', { class: 'save-short', text: 'Save' }),
+  );
+  saveOpenButton.hidden = true;
   const brand = el(
     'div',
     { class: 'brand' },
@@ -635,6 +645,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     brand,
     backButton,
     headerActions,
+    saveOpenButton,
   );
 
   // 3. "Object" heading with the show or hide button (the Shape section's head).
@@ -1049,8 +1060,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'Auto-hide music bubble',
     'bubbleAutoHide',
   );
+  const mediaStatus = el('p', {
+    class: 'note live-status position-status',
+    attrs: { role: 'status' },
+  });
   const bubblePosition = createPositionPicker({
     label: 'Position',
+    aside: mediaStatus,
     items: (Object.keys(BUBBLE_POSITION_LABELS) as BubblePosition[]).map((id) => ({
       id,
       label: BUBBLE_POSITION_LABELS[id],
@@ -1060,7 +1076,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ctx.commit({ bubblePosition: id });
     },
   });
-  const mediaStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
   // Notifications: from HomeBase, shown as a toast at the top right.
   const notificationsRow = createSwitch(
     'notifications',
@@ -1104,13 +1119,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const musicCollapse = el(
     'div',
     { class: 'collapse' },
-    el(
-      'div',
-      { class: 'collapse-inner' },
-      mediaStatus,
-      bubbleAutoHideRow.root,
-      bubblePosition.root,
-    ),
+    el('div', { class: 'collapse-inner' }, bubbleAutoHideRow.root, bubblePosition.root),
   );
   // Updates (the desktop app only): a pill by the version, two dialogs and the switch for the
   // daily check. The pill's manual check works whatever the switch says.
@@ -1119,7 +1128,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const updateNote = el('p', {
     class: 'note',
     attrs: { id: 'update-note' },
-    text: 'Updates come with the desktop app.',
+    text: 'The desktop app updates itself. To update this version, pull the latest code and run pnpm start.',
   });
   updateNote.hidden = state.updateSupported;
   // App mode (the desktop app only): the window, or the wallpaper behind the desktop icons.
@@ -1347,7 +1356,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     readonly label: string;
     readonly about: string;
   }[] = [
-    { id: 'shape', label: 'Shape', about: 'Choose the object and how large it is.' },
+    { id: 'shape', label: 'Shape', about: '' },
     { id: 'scene', label: 'Scene', about: 'Choose what stands behind the object.' },
     { id: 'colour', label: 'Colour', about: 'Set the colours of the object and the background.' },
     {
@@ -1358,14 +1367,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     {
       id: 'effects',
       label: 'Effects',
-      about: 'Effects for the object or the background. Point at one to try it, click to keep it.',
+      about: 'Effects for the object or the background.',
     },
     {
       id: 'reactions',
       label: 'Reactions',
-      about: 'What the picture reacts to. Point at one to try it.',
+      about: 'What the picture reacts to.',
     },
-    { id: 'sound', label: 'Sound', about: 'The music bubble.' },
+    { id: 'sound', label: 'Music bubble', about: 'The music bubble.' },
     { id: 'advanced', label: 'Advanced', about: 'The app, performance and notifications.' },
   ];
   const panes = new Map<StudioSection, HTMLElement>();
@@ -1374,7 +1383,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     const pane = el(
       'div',
       { class: 'studio-pane', attrs: { id: `studio-${id}`, 'data-section': id } },
-      el('p', { class: 'studio-about', text: about }),
+      ...(about === '' ? [] : [el('p', { class: 'studio-about', text: about })]),
       ...children,
     );
     pane.hidden = true;
@@ -1422,11 +1431,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   let homeEntries: LookEntry[] = [];
   // Save as new preset: the last row of every Customise section. It only adds a preset from the
   // settings as they are now (they are saved as they change); it applies nothing.
-  const saveOpenButton = el('button', {
-    class: 'wide-btn save-look-btn',
-    text: 'Save as new preset',
-    attrs: { type: 'button', 'aria-expanded': 'false' },
-  });
   const nameInput = el('input', {
     class: 'text-input',
     attrs: {
@@ -1446,10 +1450,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const saveRow = el('div', { class: 'look-save' }, nameInput, nameSaveButton);
   saveRow.hidden = true;
   const saveStatus = el('p', { class: 'note save-status', attrs: { role: 'status' } });
-  const closeSave = (focusOpen: boolean): void => {
+  // The row under the header shows while the field is open or a status line has text.
+  const syncSaveRow = (): void => {
+    savePresetRow.hidden = saveRow.hidden && saveStatus.textContent === '';
+  };
+  const setSaveStatus = (text: string): void => {
+    saveStatus.textContent = text;
+    syncSaveRow();
+  };
+  const closeSave = (focusOpen: boolean, clearStatus = true): void => {
     saveRow.hidden = true;
     nameInput.value = '';
     saveOpenButton.setAttribute('aria-expanded', 'false');
+    if (clearStatus) saveStatus.textContent = '';
+    syncSaveRow();
     if (focusOpen) saveOpenButton.focus({ preventScroll: true });
   };
   const fullText = `You can keep ${String(LOOKS_MAX)} presets. Delete one to save another.`;
@@ -1457,11 +1471,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     // The list is read again: another window may have changed it.
     homeEntries = listLooks();
     if (homeEntries.length >= LOOKS_MAX) {
-      saveStatus.textContent = fullText;
+      setSaveStatus(fullText);
       return;
     }
     saveStatus.textContent = '';
     saveRow.hidden = false;
+    syncSaveRow();
     saveOpenButton.setAttribute('aria-expanded', 'true');
     nameInput.focus({ preventScroll: true });
   });
@@ -1471,17 +1486,17 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       case 'saved':
         // The Home grid is drawn from the list the next time Home shows.
         homeEntries = out.entries;
-        saveStatus.textContent = `Saved as ${out.entry.name}.`;
-        closeSave(true);
+        closeSave(true, false);
+        setSaveStatus(`Saved as ${out.entry.name}.`);
         break;
       case 'name':
-        saveStatus.textContent = 'Type a name first.';
+        setSaveStatus('Type a name first.');
         break;
       case 'full':
-        saveStatus.textContent = fullText;
+        setSaveStatus(fullText);
         break;
       case 'failed':
-        saveStatus.textContent = "The preset couldn't be saved.";
+        setSaveStatus("The preset couldn't be saved.");
         break;
     }
   };
@@ -1497,7 +1512,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       closeSave(true);
     }
   });
-  const savePresetRow = el('div', { class: 'save-preset' }, saveOpenButton, saveRow, saveStatus);
+  // The name row sits directly under the header, above the studio content.
+  const savePresetRow = el('div', { class: 'save-preset' }, saveRow, saveStatus);
+  savePresetRow.hidden = true;
 
   const studioContent = el(
     'div',
@@ -1511,7 +1528,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     makePane('sound', musicSection),
     makePane('advanced', menuGroup, performanceGroup, notificationsSection),
     tryNote,
-    savePresetRow,
   );
   const navButtons = new Map<StudioSection, HTMLButtonElement>();
   const studioNav = el('nav', { class: 'studio-nav', attrs: { 'aria-label': 'Customise' } });
@@ -1530,6 +1546,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const studioView = el(
     'section',
     { class: 'view view-studio', attrs: { id: 'view-studio', 'aria-label': 'Customise' } },
+    savePresetRow,
     el('div', { class: 'studio' }, studioNav, studioContent),
   );
   studioView.hidden = true;
@@ -1706,6 +1723,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     text: 'Customise…',
     attrs: { type: 'button' },
   });
+  // A small gear at the left of "Customise…" opens the studio on Advanced (not in the settings window).
+  const advancedButton = iconButton('Advanced settings', 'settings', 'advanced-btn');
+  advancedButton.hidden = ctx.settingsWindow;
+  let enteredByGear = false;
   const homeView = el(
     'section',
     { class: 'view view-home', attrs: { id: 'view-home', 'aria-label': 'Home' } },
@@ -1734,7 +1755,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       homeHue.root,
       homeSize.root,
     ),
-    customiseButton,
+    el('div', { class: 'customise-row' }, advancedButton, customiseButton),
   );
 
   const panelScroll = el(
@@ -1774,7 +1795,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ctx.toggleFullscreen();
   });
   customiseButton.addEventListener('click', () => {
+    enteredByGear = false;
     ctx.preview({ view: 'studio' });
+  });
+  advancedButton.addEventListener('click', () => {
+    enteredByGear = true;
+    ctx.preview({ studioSection: 'advanced', view: 'studio' });
   });
   backButton.addEventListener('click', () => {
     ctx.preview({ view: 'home' });
@@ -1817,7 +1843,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       if (open) {
         // Opening always lands on Home, with the saved looks read once for this visit.
         closeSave(false);
-        saveStatus.textContent = '';
         stopHomeLive();
         if (!ctx.settingsWindow) renderLooks(listLooks());
         focusOnViewChange = false;
@@ -1840,6 +1865,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       studioView.hidden = view !== 'studio';
       brand.hidden = view !== 'home';
       headerActions.hidden = view !== 'home';
+      saveOpenButton.hidden = view !== 'studio';
+      // The save field closes and its status clears when the view changes.
+      if (view !== 'studio') closeSave(false);
       backButton.hidden = view === 'home';
       backButton.textContent = '‹ Customise';
       showSection();
@@ -1851,7 +1879,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       // The control that was pressed has gone: the focus goes to the one that took its place.
       if (focusOnViewChange && store.get().panelOpen) {
         const target =
-          view === 'studio' ? navButtons.get(store.get().studioSection) : customiseButton;
+          view === 'studio'
+            ? navButtons.get(store.get().studioSection)
+            : enteredByGear && !advancedButton.hidden
+              ? advancedButton
+              : customiseButton;
         target?.focus({ preventScroll: true });
       }
     },
@@ -2001,6 +2033,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         row.root.classList.toggle('is-disabled', off || low);
         row.root.title = title;
       }
+      // "Off" says nothing useful: the line shows when sound is wanted or why it can't be.
+      soundStatus.hidden = !off && !wantsSound(s);
       soundStatus.textContent = off
         ? reason
         : !wantsSound(s)
@@ -2010,6 +2044,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
             : s.soundListening
               ? 'Listening'
               : 'Starting';
+    },
+    { immediate: true },
+  );
+  // The global Sound sensitivity shows only while Sound level or Sound frequency is on.
+  store.subscribe(
+    (s) => s.soundLevel || s.soundFrequency,
+    (on) => {
+      soundSensitivity.setHidden(!on);
     },
     { immediate: true },
   );

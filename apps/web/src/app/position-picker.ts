@@ -7,6 +7,8 @@ export interface PositionItem<T extends string> {
 
 export interface PositionPickerOptions<T extends string> {
   readonly label: string;
+  /** An element on the right of the label row (the media status). */
+  readonly aside?: HTMLElement;
   /** Six places in reading order: three across the top, then three across the bottom. */
   readonly items: readonly PositionItem<T>[];
   readonly value: T;
@@ -100,7 +102,12 @@ export function createPositionPicker<T extends string>(
   const root = el(
     'div',
     { class: 'segmented-row position-row' },
-    el('span', { class: 'row-label', text: o.label }),
+    el(
+      'div',
+      { class: 'position-head' },
+      el('span', { class: 'row-label', text: o.label }),
+      ...(o.aside ? [o.aside] : []),
+    ),
     screen,
   );
   return {
