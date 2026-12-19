@@ -113,7 +113,8 @@ export class WallpaperController {
 }
 
 /**
- * Holds the one app stream open (the wallpaper only): state lines go to the store, commands to
+ * Holds the one app stream open (the main window, in window and in background mode; never the
+ * settings window): state lines go to the store, commands to
  * `onCommand`. A dropped stream is opened again after 2, 4, 8 s and so on up to 30 s, and what it
  * reported is cleared meanwhile, so the wallpaper never stays paused by a stale reading.
  */

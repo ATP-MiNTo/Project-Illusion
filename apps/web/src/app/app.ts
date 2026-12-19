@@ -17,7 +17,7 @@ import { Stage } from '../viewport/stage.ts';
 import { RenderTheme } from '../viewport/theme.ts';
 import { Thumbnails } from '../viewport/thumbnails.ts';
 import { Viewport } from '../viewport/viewport.ts';
-import { getAppInfo, openSettingsWindow, setAppMode } from './app-client.ts';
+import { getAppSetup, openSettingsWindow, setAppMode } from './app-client.ts';
 import { AutoHide } from './auto-hide.ts';
 import { createCommitter } from './commit.ts';
 import { el } from './dom.ts';
@@ -139,6 +139,15 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   );
 
   const { commit, preview } = createCommitter(store);
+  /**
+   * The app's one stream (tray commands, and in the wallpaper also what it detects). The main
+   * window opens it in either mode, once; the settings window never does.
+   */
+  const startAppLink = (): void => {
+    new AppLink(store, (command) => {
+      commit(commandPatch(command, store.get()));
+    }).start();
+  };
   const fullscreen = wall ? null : new FullscreenController(store);
   const updates = new UpdateController(store, true);
   const panel = thumbs
@@ -228,9 +237,14 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
         if (open) settleTimer = window.setTimeout(settlePanel, SETTLE_FALLBACK_MS);
       },
     );
-    // The app-mode controls need to know whether this is the desktop app.
-    void getAppInfo().then((info) => {
-      if (info) store.set({ appAvailable: info.available, appMode: info.mode });
+    // The app-mode controls need to know whether this is the desktop app. In the desktop app the
+    // window also opens the app stream (the tray's Next object and Next background).
+    void getAppSetup().then((setup) => {
+      if (!setup) return;
+      store.set({ appAvailable: setup.info.available, appMode: setup.info.mode });
+      if (setup.startup.desktop) {
+        startAppLink();
+      }
     });
   }
   store.subscribe(
@@ -445,9 +459,7 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
   if (wall) {
     // The app's stream: tray commands (a saved change) and the detected states that pause or slow
     // the loop. The loop starts here unless the plan says paused.
-    new AppLink(store, (command) => {
-      commit(commandPatch(command, store.get()));
-    }).start();
+    startAppLink();
     new WallpaperController(store, loop, quality).start();
   } else {
     loop.start();

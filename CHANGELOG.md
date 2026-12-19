@@ -6,6 +6,39 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.24.0] - 2026-12-19
+
+### Added
+
+- Presets: a new Presets page in the settings window (after Look). A preset is a saved look: the two
+  shapes, the two colours, the motion, the colour animation, the reactions and sound effects, the
+  shape effects and the size (32 settings; quality, notices, updates and the other global settings are
+  never part of one). Save the current look under a name (up to 24, 40 characters, a repeated name
+  gets " (2)"), click a card to apply it in one saved change, and use the "…" menu to Rename, Update
+  from the current look, Duplicate or Delete. The card of the look that matches the settings shows a
+  check. Each card is drawn from its own look, with its own colours.
+- Four starter presets (Graphite, Night calm, Focus, Sunday), the same four looks the welcome offers.
+  They are shown until the first save and are never written by themselves, so they do not hide a
+  first run.
+- Reset has a new unticked box, "Also delete my presets".
+
+### Changed
+
+- Settings export is now version 2 and includes the presets. A version 1 file (0.23.0) still
+  imports, as settings only, and leaves the presets alone; a version 2 file replaces both after a
+  confirmation.
+- `askConfirm` can show one tick box and resolves to the answer and the box.
+- The welcome's four looks now come from the schema package (`STARTER_LOOKS`), shared with the
+  Presets page.
+- New feature doc `presets.md`; the settings, welcome and background mode docs and the architecture
+  index describe the new files and rules. Presets are picked in the settings window only; there is
+  no tray submenu (an owner decision).
+
+### Fixed
+
+- The tray's Next object and Next background did nothing in window mode, because only the wallpaper
+  opened the app stream. The main window now opens it in both modes (the settings window never does).
+
 ## [0.23.0] - 2026-12-19
 
 ### Added

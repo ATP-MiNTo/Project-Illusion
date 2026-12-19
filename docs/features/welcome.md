@@ -15,10 +15,13 @@ the app's data (see [desktop-app.md](desktop-app.md)) or asks for it in the Abou
   finished) or `done:<x.y.z>` (finished or skipped, with the version that showed it). Any other
   value is read as no marker. It is not a setting and is kept apart from them; a reset of the
   settings does not touch it.
-- The four looks, constant patches in [welcome-looks.ts](../../apps/web/src/app/welcome-looks.ts):
-  Graphite (cube and tunnel), Night calm (triangle and waves), Focus (Möbius and moiré) and Sunday
-  (square and café), each with a colour preset for both layers. They change only the two shapes and
-  the two colours. A later release turns them into starter presets.
+- The four looks are the starter looks of the package (`STARTER_LOOKS` in
+  [looks.ts](../../packages/schema/src/looks.ts), also the starting list of the Presets page, see
+  [presets.md](presets.md)): Graphite (cube and tunnel), Night calm (triangle and waves), Focus (Möbius
+  and moiré) and Sunday (square and café), each with a colour preset for both layers.
+  [welcome-looks.ts](../../apps/web/src/app/welcome-looks.ts) reduces each to its two shapes and two
+  colours, so choosing one never touches the motion or any other setting. The welcome never writes
+  the presets key: the starters are shown without being stored.
 - Runtime only: the step, the chosen mode, the chosen look and the autostart tick.
 
 ## Code map
@@ -26,7 +29,7 @@ the app's data (see [desktop-app.md](desktop-app.md)) or asks for it in the Abou
 - [storage.ts](../../apps/web/src/persistence/storage.ts): `beginWelcome` (the decision, with the
   one read of storage) and `finishWelcome`.
 - [welcome.ts](../../apps/web/src/app/welcome.ts): `openWelcome`, the dialog.
-- [welcome-looks.ts](../../apps/web/src/app/welcome-looks.ts): the looks and `currentLook`.
+- [welcome-looks.ts](../../apps/web/src/app/welcome-looks.ts): the looks (from the package) and `currentLook`.
 - [app.ts](../../apps/web/src/app/app.ts) calls `beginWelcome` first of all in the window view and
   `openWelcome` after the scene runs; [settings-view.ts](../../apps/web/src/app/settings-view.ts) has
   "Show the welcome again" in the About page.
@@ -79,6 +82,7 @@ the packages and is tested there; the marker rules are in `persistence/storage.t
 
 ## Known gaps and decisions
 
-- The right-click menu has no presets yet; the text says "pause, switch mode and more".
+- The right-click menu has no presets (an owner decision, see [presets.md](presets.md)); the text
+  says "pause, switch mode and more".
 - Decision: the marker has two states (`pending` and `done:<version>`) so that a welcome that was
   interrupted, after the update check had already stored its key, still comes back.
