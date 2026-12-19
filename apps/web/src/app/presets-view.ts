@@ -373,22 +373,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
 
   const root = el(
     'div',
-    { class: 'presets' },
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': `${uid}-save-heading` } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', {
-          class: 'section-title',
-          text: 'Save current look as',
-          attrs: { id: `${uid}-save-heading` },
-        }),
-      ),
-      el('div', { class: 'look-save' }, nameInput, saveButton),
-      count,
-    ),
+    { class: 'presets-view' },
     el(
       'section',
       { class: 'section', attrs: { 'aria-labelledby': `${uid}-list-heading` } },
@@ -404,6 +389,21 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
       grid,
       empty,
       status,
+    ),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': `${uid}-save-heading` } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', {
+          class: 'section-title',
+          text: 'Save current look as',
+          attrs: { id: `${uid}-save-heading` },
+        }),
+      ),
+      el('div', { class: 'look-save' }, nameInput, saveButton),
+      count,
     ),
   );
 

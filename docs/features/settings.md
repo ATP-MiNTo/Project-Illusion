@@ -80,7 +80,8 @@ The settings window's General page has a "Settings" group:
   (the starters come back). The update check time and the welcome marker are not touched.
 - The settings window's footer (Screen awake pill; update pill and version, plus the update note) sits at the bottom of the side column (224 px wide since 0.27.1) in two rows; the brand reads "Project Illusion", the window title "Project Illusion settings".
 - Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
-  the app to remove its own files and quit.
+  the app to remove its own files and quit. Its group is one row (0.27.1): the note on the left and a compact "Delete data…" button on the right (wrapping when narrow), the status under it.
+- 0.27.1 layout: the nav order is General, Presets, Look, Motion, …; Export settings and Import settings… sit side by side on one row with Reset settings… below; the Music page shows a yellow note beside its title in background mode ("The music bubble shows only in window mode.", from `appMode`, no polling); the Presets page lists "Your presets" above "Save current look as".
 
 ## Outside calls
 

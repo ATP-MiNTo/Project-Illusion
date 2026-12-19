@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const cards = (page: Page) => page.locator('#view-home .look-card');
+const sizeSlider = (page: Page) => page.locator('#view-home input[type=range]').first();
 const card = (page: Page, name: string) => page.locator('#view-home .look-open', { hasText: name });
 
 test('Home shows the preset cards and the active one follows a click', async ({ page }) => {
@@ -23,12 +24,26 @@ test('Home shows the preset cards and the active one follows a click', async ({ 
   await expect(card(page, 'Sunday')).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('Save as new preset is off while the look equals a saved preset and on after a change', async ({
+  page,
+}) => {
+  await card(page, 'Sunday').click();
+  await page.locator('button.customise-btn').click();
+  await expect(page.locator('button.save-look-btn')).toBeDisabled();
+  await page.locator('button.back-btn').click();
+  await sizeSlider(page).press('ArrowRight');
+  await page.locator('button.customise-btn').click();
+  await expect(page.locator('button.save-look-btn')).toBeEnabled();
+});
+
 test('Save as new preset in Customise adds a card, Escape cancels the name and Enter saves it', async ({
   page,
 }) => {
   await card(page, 'Sunday').click();
   // Home has no save box any more.
   await expect(page.locator('#view-home button.save-look-btn')).toHaveCount(0);
+  // Sunday is saved as it is: a small change makes the look new.
+  await sizeSlider(page).press('ArrowRight');
   await page.locator('button.customise-btn').click();
   const open = page.locator('button.save-look-btn');
   const name = page.locator('#look-name');
@@ -48,14 +63,14 @@ test('Save as new preset in Customise adds a card, Escape cancels the name and E
   await name.fill('My preset');
   await name.press('Enter');
   await expect(page.locator('.save-status')).toHaveText('Saved as My preset.');
-  await expect(open).toBeFocused();
+  // The look is now a saved preset, so the button turns off.
+  await expect(open).toBeDisabled();
   await expect(page.locator('.panel-header button.save-look-btn')).toBeVisible();
 
-  // It only added a preset: the current settings and the marked card did not change.
+  // It only added a preset: the current settings did not change.
   await page.locator('button.back-btn').click();
   await expect(cards(page)).toHaveCount(5);
   await expect(card(page, 'My preset')).toBeVisible();
-  await expect(card(page, 'Sunday')).toHaveAttribute('aria-pressed', 'true');
 
   // It was saved: a reload keeps it.
   await page.reload();

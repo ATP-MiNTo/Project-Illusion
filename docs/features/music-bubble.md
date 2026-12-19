@@ -65,7 +65,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    "App", else the part before it; then a package publisher suffix (`_<13 characters>`), a
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".
-10. The Music group (the Sound section of the Customise studio, since 0.27.0) has the Show switch as a normal row below its heading (0.27.1: the text "Show music bubble" on the left, the switch on the right, in the studio and on the settings window's Music page; before, the switch sat alone with a hidden label). Below it, in a collapsing block, are the status line (first, under the Show row, since 0.27.1: "Music info is not available on this system.",
+10. In background mode (the wallpaper) the bubble is never made. The settings window's Music page shows a yellow note on the title row, "The music bubble shows only in window mode." (`role="status"`), while `appMode` is `background`; it follows the store with no polling and is empty in window mode and on other pages.
+11. The Music group (the Sound section of the Customise studio, since 0.27.0) has the Show switch as a normal row below its heading (0.27.1: the text "Show music bubble" on the left, the switch on the right, in the studio and on the settings window's Music page; before, the switch sat alone with a hidden label). Below it, in a collapsing block, are the status line (first, under the Show row, since 0.27.1: "Music info is not available on this system.",
    "Nothing playing", "Playing from <app>" or "Playing" when no app name is known. While Show is off the block folds away (the same
    `collapse` as the Object picker) and is `inert`, so its controls leave the tab order.
 

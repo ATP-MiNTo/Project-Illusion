@@ -220,8 +220,13 @@ button {
   cursor: pointer;
 }
 
-.save-look-btn:hover {
+.save-look-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.14);
+}
+
+.save-look-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .save-look-btn:focus-visible {
@@ -2022,10 +2027,53 @@ html.settings-window #app {
   overflow-y: auto;
 }
 
-.settings-title {
+.settings-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
   margin: 0 0 12px;
+}
+
+.settings-title {
+  margin: 0;
   font-size: 20px;
   font-weight: 650;
+}
+
+.settings-title-warn {
+  margin: 0;
+  font-size: 12px;
+  color: #f2c94c;
+}
+
+.settings-title-warn[hidden] {
+  display: none;
+}
+
+.settings-data-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.delete-data-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.delete-data-row .note {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+.delete-data-row .wide-btn {
+  width: auto;
+  flex: none;
+  padding-inline: 16px;
 }
 
 .settings-page {
@@ -2628,4 +2676,12 @@ html.settings-window #app {
   margin-top: 10px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
+}
+
+.screen-layout.is-disabled {
+  opacity: 0.45;
+}
+
+.presets-view {
+  display: block;
 }

@@ -292,7 +292,8 @@ type PictureName =
   | 'cursor'
   | 'keyboard'
   | 'sound-level'
-  | 'sound-frequency';
+  | 'sound-frequency'
+  | 'floating';
 
 /** The strokes and fills of each tile picture, in a 48 by 32 box. Static: nothing moves. */
 const PICTURES: Readonly<
@@ -332,6 +333,28 @@ const PICTURES: Readonly<
   ],
   'sound-frequency': [
     ['path', { d: 'M8 25V8M14 25V14M20 25V10M26 25V18M32 25V12M38 25V20', 'stroke-width': '3' }],
+  ],
+  floating: [
+    [
+      'ellipse',
+      {
+        cx: '24',
+        cy: '27',
+        rx: '9',
+        ry: '2.5',
+        fill: 'currentColor',
+        opacity: '0.25',
+        stroke: 'none',
+      },
+    ],
+    ['rect', { x: '17', y: '10', width: '14', height: '11', rx: '2' }],
+    [
+      'path',
+      {
+        d: 'M40 12v8M37.500 14.500L40 12l2.500 2.500M37.500 17.500L40 20l2.500-2.500',
+        opacity: '0.7',
+      },
+    ],
   ],
 };
 
@@ -1057,9 +1080,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
 
   // Object effects: the cube's spin, the bob, the white dwarf and gravity.
   const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
-  const floatingRow = createSwitch('floating', 'Floating', 'floating');
   const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
+  const floatingRow = createTile('floating', 'Floating', 'floating', 'floating');
   // Music: the bubble's switches, its corner and what the helper reports.
   const showBubbleRow = createSwitch('show-bubble', 'Show music bubble', 'showBubble');
   const bubbleAutoHideRow = createSwitch(
@@ -1275,7 +1298,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const colourGroup = group('Colour', 'colour-heading', colour);
   // Motion and Effects hold an Object half and a Background half. In the studio one switch shows
   // one half (a class on the pane, so the halves show together once the settings window moves them).
-  const motionObjectHalf = half('object', objectMotion, objectColourMotion, floatingRow.root);
+  const motionObjectHalf = half('object', objectMotion, objectColourMotion);
   const motionBackgroundHalf = half('background', backgroundMotion, backgroundColourMotion);
   const motionGroup = group('Motion', 'motion-heading', motionObjectHalf, motionBackgroundHalf);
   const effectsObjectHalf = half(
@@ -1287,6 +1310,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       rainbowObjectRow,
       whiteDwarfRow,
       gravityRow,
+      floatingRow,
       soundPulseObjectRow,
       soundHueObjectRow,
     ),
@@ -1339,8 +1363,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const menuGroup = group(
     ctx.settingsWindow ? 'General' : 'Menu',
     'menu-heading',
-    appModeRow.root,
     autoHideRow.root,
+    appModeRow.root,
     updateCheckRow.root,
     allSettingsButton,
   );
@@ -1471,10 +1495,25 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     syncSaveRow();
     if (focusOpen) saveOpenButton.focus({ preventScroll: true });
   };
+  // "Save as new preset" is off while the settings equal a saved preset. It follows the look
+  // selector and the list reloads (markHomeActive), with no extra storage reads.
+  function syncSaveAllowed(active: string | null): void {
+    const entry = active === null ? undefined : homeEntries.find((e) => e.id === active);
+    const saved = active !== null;
+    saveOpenButton.disabled = saved;
+    if (saved) {
+      saveOpenButton.title = `This look is already saved as ${entry?.name ?? 'a preset'}`;
+      if (!saveRow.hidden) closeSave(false);
+    } else {
+      saveOpenButton.removeAttribute('title');
+    }
+  }
   const fullText = `You can keep ${String(LOOKS_MAX)} presets. Delete one to save another.`;
   saveOpenButton.addEventListener('click', () => {
     // The list is read again: another window may have changed it.
     homeEntries = listLooks();
+    markHomeActive();
+    if (saveOpenButton.disabled) return;
     if (homeEntries.length >= LOOKS_MAX) {
       setSaveStatus(fullText);
       return;
@@ -1491,6 +1530,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       case 'saved':
         // The Home grid is drawn from the list the next time Home shows.
         homeEntries = out.entries;
+        markHomeActive();
         closeSave(true, false);
         setSaveStatus(`Saved as ${out.entry.name}.`);
         break;
@@ -1581,6 +1621,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   };
   const markHomeActive = (): void => {
     const active = currentLookId(homeEntries, store.get());
+    syncSaveAllowed(active);
     for (const [id, c] of homeCards) {
       const on = id === active;
       c.card.classList.toggle('is-active', on);

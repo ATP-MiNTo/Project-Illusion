@@ -32,8 +32,8 @@ type PageId =
 
 const PAGES: readonly { id: PageId; label: string }[] = [
   { id: 'general', label: 'General' },
-  { id: 'look', label: 'Look' },
   { id: 'presets', label: 'Presets' },
+  { id: 'look', label: 'Look' },
   { id: 'motion', label: 'Motion' },
   { id: 'background', label: 'Background' },
   { id: 'screensaver', label: 'Screensaver' },
@@ -155,6 +155,18 @@ export function startSettings(root: HTMLElement): void {
   );
 
   const title = el('h1', { class: 'settings-title' });
+  const titleWarn = el('p', {
+    class: 'settings-title-warn',
+    attrs: { role: 'status' },
+  });
+  titleWarn.hidden = true;
+  const titleRow = el('div', { class: 'settings-title-row' }, title, titleWarn);
+  // The music bubble is never made in background mode: say so on the Music page.
+  const syncTitleWarn = (): void => {
+    const warn = current === 'music' && store.get().appMode === 'background';
+    titleWarn.hidden = !warn;
+    titleWarn.textContent = warn ? 'The music bubble shows only in window mode.' : '';
+  };
   const nav = el('nav', { class: 'settings-nav', attrs: { 'aria-label': 'Settings pages' } });
   const buttons = new Map<PageId, HTMLButtonElement>();
   let current: PageId = 'general';
@@ -166,6 +178,7 @@ export function startSettings(root: HTMLElement): void {
     }
     for (const [key, section] of pages) section.hidden = key !== id;
     title.textContent = PAGES.find((p) => p.id === id)?.label ?? '';
+    syncTitleWarn();
     if (id === 'look') panel.refreshThumbnails();
     else thumbs.stopPreview();
     if (id === 'presets') presets.show();
@@ -186,6 +199,7 @@ export function startSettings(root: HTMLElement): void {
     buttons.set(p.id, b);
     nav.append(b);
   }
+  store.subscribe((st) => st.appMode, syncTitleWarn);
   // Notices exist only with HomeBase: the page and its entry stay hidden until the app says so.
   store.subscribe(
     (st) => st.notifyAvailable,
@@ -205,7 +219,7 @@ export function startSettings(root: HTMLElement): void {
     if (!available && current === 'screensaver') show('general');
   };
   setSaverShown(false);
-  const content = el('main', { class: 'settings-content' }, title);
+  const content = el('main', { class: 'settings-content' }, titleRow);
   for (const section of pages.values()) content.append(section);
   const brand = el(
     'div',

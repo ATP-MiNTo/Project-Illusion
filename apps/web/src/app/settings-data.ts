@@ -186,8 +186,7 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   return section(
     'Settings',
     'settings-data-heading',
-    exportButton,
-    importButton,
+    el('div', { class: 'settings-data-pair' }, exportButton, importButton),
     resetButton,
     picker,
     status,
@@ -226,11 +225,15 @@ export function createDeleteDataGroup(): {
   const root = section(
     'Your data',
     'delete-data-heading',
-    el('p', {
-      class: 'note',
-      text: 'Removes your settings and saved data from this computer.',
-    }),
-    deleteButton,
+    el(
+      'div',
+      { class: 'delete-data-row' },
+      el('p', {
+        class: 'note',
+        text: 'Removes your settings and saved data from this computer.',
+      }),
+      deleteButton,
+    ),
     status,
   );
   root.hidden = true;

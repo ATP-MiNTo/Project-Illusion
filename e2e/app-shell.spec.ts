@@ -111,8 +111,8 @@ test('the eye lives in Shape, Reactions and Effects follow the new rules, Sound 
   await expect(shape.getByRole('heading', { name: 'Shape' })).toBeVisible();
   await expect(shape.locator('.section-head button[aria-label="Hide object"]')).toBeVisible();
   await expect(shape.locator('.studio-about')).toHaveCount(0);
-  // Floating lives in Motion, not Shape.
-  await expect(page.locator('#studio-motion #floating')).toHaveCount(1);
+  // Floating lives in Effects, not Shape.
+  await expect(page.locator('#studio-effects #floating')).toHaveCount(1);
   await expect(page.locator('#studio-shape #floating')).toHaveCount(0);
 
   await page.locator('.studio-nav-item[data-section=effects]').click();

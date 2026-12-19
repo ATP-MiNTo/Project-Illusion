@@ -25,7 +25,7 @@ a dated entry for that version. There is no "Unreleased" section.
 
 ### Changed
 
-- The Floating switch moved from Customise > Shape to Customise > Motion, in the Object half.
+- The Floating switch moved from Customise > Shape to Customise > Effects, in the Object half.
 - "Looks" is now "Presets" and "Surprise me" is now "Random" in the menu. Home no longer shows the
   "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
 - The music bubble Position is now a screen as wide as the pane with six squares to pick from (arrow
@@ -45,6 +45,15 @@ a dated entry for that version. There is no "Unreleased" section.
 - The global "Sound sensitivity" slider, and the "Off" status under it, show only while Sound level
   or Sound frequency is on (the status also when sound cannot run, with the reason).
 - Presets are deleted through one shared rule in `app/looks.ts`, also used by the settings window.
+
+- Settings window: Presets come before Look in the nav; Export and Import sit on one row; Presets
+  shows "Your presets" above "Save current look as"; "Your data" is one row with a compact
+  "Delete data…" button. The Music page shows a yellow "The music bubble shows only in window mode."
+  beside its title in background mode. Background > Screens greys out the picture with a note when
+  only one screen is found.
+- Floating moved again, from Motion to Customise > Effects (Object half) as a tile with a picture.
+- "Save as new preset" is greyed out while the settings equal a saved preset.
+- Auto-hide menu button sits above App mode in Advanced and the settings General page.
 
 ### Removed
 
