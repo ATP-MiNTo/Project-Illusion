@@ -137,7 +137,7 @@ export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
 
   const { commit, preview } = createCommitter(store);
   const fullscreen = wall ? null : new FullscreenController(store);
-  const updates = new UpdateController(store);
+  const updates = new UpdateController(store, true);
   const panel = thumbs
     ? createPanel({
         store,

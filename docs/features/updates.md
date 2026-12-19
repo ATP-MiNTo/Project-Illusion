@@ -13,7 +13,7 @@ browser build (`pnpm dev`,
 ## Data model
 
 Settings (saved, see [settings.md](settings.md)): `updateCheck` (boolean, default true). It only
-controls the automatic daily check; the footer pill can always check by hand. The old `updateSkipped`
+controls the automatic check (daily at 03:00 local time); the footer pill can always check by hand. The old `updateSkipped`
 setting is gone (a saved value is dropped when the settings are read), and so is "Skip this version".
 
 Runtime state in the app store (never saved): `updateSupported`, `updateInstallable`, `updateState`,
@@ -113,7 +113,7 @@ under plain HomeBase. `installable()` is `supported && (!homebase || managed)`.
   (`platform_impl/windows.rs` lines 88 to 95, `platform_impl/macos.rs` `socket_path`).
 - `pending.bin`, `pending.json` and `install.exe` stay after a hand-off. The result is decided at
   the next start by version: `UpdateService` removes a saved update that is not newer than the
-  running version (and `install.exe`). A newer one is left alone on a managed run (the daily check
+  running version (and `install.exe`). A newer one is left alone on a managed run (the 03:00 check
   offers it again); `apply_pending` never runs under any HomeBase run.
 
 `latest` is `null` unless the state is `available`, `downloading`, `ready`, `deferred` or
@@ -171,20 +171,36 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    it found and its notes; the service keeps only a plain newer `x.y.z`. A failure of any kind
    (offline, a bad answer, a version that is not a plain newer `x.y.z`) is the quiet state `error`;
    the log says only that a check failed.
-3. Schedule (the page decides, so the setting is honoured): at start, with `updateCheck` on, the
-   page sends `POST /api/update/check`. With it off the page reads `GET /api/update` once, only to
-   learn whether updates exist here. Then one 24 h timer is armed and re-armed each time it fires; a
-   check that is
-   due while the tab is hidden runs when it shows; one never overlaps another; the daily check does
-   not run while the setting is off or while a download, a saved update or an install owns the state;
-   turning the setting on checks at once if none ran in the last 24 h. The pill's manual check
-   (`checkNow`) ignores the setting. While any check request is in flight the page sets
+3. Schedule (the page decides, so the setting is honoured). The automatic check is due at 03:00 in
+   the computer's local time, whatever the time zone. The pure maths are in
+   [check-schedule.ts](../../apps/web/src/update/check-schedule.ts) (`nextCheckAfter(t)`,
+   `lastCheckSlotAtOrBefore(t)`, `isCheckDue(last, now)`; time is passed in, the local calendar comes
+   from `Date`, so daylight saving and zone changes follow). Only the main window or wallpaper
+   (`new UpdateController(store, true)`) schedules; the settings window's controller
+   (`schedule: false`) reads `GET /api/update` once and runs manual checks only, so two windows never
+   both run the automatic check. At start, with `updateCheck` on, the page sends
+   `POST /api/update/check` if a check is due: none ever ran, or the last finished one was before the
+   most recent 03:00 (the app was closed or asleep then), or the stored time is in the future (the
+   clock moved back). A check that ran after the most recent 03:00 is not repeated. With the setting
+   off the page reads `GET /api/update` once, only to learn whether updates exist here. While the
+   page runs, one timer waits for the next 03:00; it is re-armed each time it fires and each time the
+   tab shows again (after a sleep, or a clock or zone change). A check that is due while the tab is
+   hidden runs when it shows; one never overlaps another; the automatic check does not run while the
+   setting is off or while a download, a saved update or an install owns the state; turning the
+   setting on checks at once if one is due. A check that got no answer or ended in `error` is not
+   recorded, and the automatic one waits 30 minutes before its next try (it is retried at the next
+   start or 03:00). The time of the last answered check (manual or automatic) is one number in
+   `localStorage` under `project-illusion:update-checked-at`, written and validated only by
+   `persistence/storage.ts` (`loadUpdateCheckedAt`, `saveUpdateCheckedAt`), once per check. It is
+   kept there and not in the Rust service because the service keeps no time across runs and writing
+   one would add a fifth file to the four the app may write. The Node helper never checks, so it
+   never stores it. The pill's manual check (`checkNow`) ignores the setting. While any check request is in flight the page sets
    `updateState` to `checking` (only from `idle`, `none` or `error`, so an offered update never
    flickers). After a manual check only: `none` flashes "Up to date" and `error` flashes "Couldn't
-   check" for 3 s (one timer, cleared on dispose). A `supported: false` answer stops the daily timer,
+   check" for 3 s (one timer, cleared on dispose). A `supported: false` answer stops the 03:00 timer,
    hides the pill and the switch, and nothing more is asked. A failed request sets `error` (when the
-   state was quiet) and changes nothing else; the 24 h timer still runs.
-4. Auto-open: when a check (manual or daily) finds `available` for a version that has not opened
+   state was quiet) and changes nothing else; the 03:00 timer still runs.
+4. Auto-open: when a check (manual or automatic) finds `available` for a version that has not opened
    the dialog in this page session, the dialog opens by itself, once per version.
 5. The pill (`button.update-pill`, in the footer before the version, hidden when unsupported):
    - `idle`, `none` or `error` with no flash: refresh icon and "Check for updates", quiet look;
@@ -278,7 +294,7 @@ The one exception to "no external calls", and only in the desktop app's Rust bac
 check (`https://github.com/ATP-MiNTo/Project-Illusion/releases/latest/download/latest.json`) and the
 download of the installer it names (a `releases/download` address of the same repository). They
 happen only when the page asks (a check, a download, or a deferred update's next-start look-up). A
-check runs while `updateCheck` is on (the daily one) or when the person clicks the footer pill. The
+check runs while `updateCheck` is on (the 03:00 one) or when the person clicks the footer pill. The
 request carries no user data, only what any HTTP client sends: the plugin's User-Agent names the
 plugin and its version, and the address has no placeholder, so the app's own version and system are
 not in it. The page itself never reaches GitHub, and the Node helper makes no such call.
@@ -311,7 +327,7 @@ page. Install mode makes no network call at all.
   next-start step does nothing, whatever the page sends. On a managed run the app never installs
   itself and never applies a saved update at start; it makes a loopback hub call (none again once accepted), only
   after a save and a verify, and never from the page.
-- The page keeps one 24 h timer, at most one 1 s poll timer (only while downloading or installing, or
+- The page keeps one timer for the next 03:00 (main window only), at most one 1 s poll timer (only while downloading or installing, or
   for the five reads after a ready update is deferred, and the tab is visible), one 3 s flash timer
   and one 1 s countdown timer; no work in the frame loop, and no DOM rebuilt per poll.
 - The plugin uses the operating system's TLS (`native-tls`: SChannel, Secure Transport, OpenSSL on
@@ -319,6 +335,8 @@ page. Install mode makes no network call at all.
 - Versions are compared as plain `x.y.z`; a pre-release or anything else is refused.
 
 ## Tests
+
+`check-schedule.ts` is pure and has no tests yet (they are deferred by the owner). They should cover: `nextCheckAfter` just before, exactly at and just after 03:00; `lastCheckSlotAtOrBefore` the same three; the spring-forward and fall-back days of a zone with daylight saving (the slot stays 03:00 local, a day is 23 or 25 hours long); a zone where 03:00 is skipped; month, year and leap-day rollovers; `isCheckDue` with `null`, a last check exactly at 03:00 (not due), one millisecond before it (due), one after (not due), a last check in the future (the clock moved backwards, due) and a missed night (due at start).
 
 `cargo test` in `src-tauri`, by module (the names are the test functions):
 
@@ -439,5 +457,5 @@ are deferred); `release-manifest.mjs` exports its functions so they can be teste
 - Decision: an install failure returns to the phase it started from (`ready` or `deferred`; a saved
   file that does not verify goes to `available`). The page tells it from success because a success
   restarts the app. A return to `ready` never restarts the countdown.
-- Decision: the "Check for updates" setting now controls only the daily check, so a person who
+- Decision: the "Check for updates" setting now controls only the automatic check, so a person who
   turned it off can still check by hand from the pill.

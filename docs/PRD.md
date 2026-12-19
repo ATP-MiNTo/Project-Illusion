@@ -384,7 +384,7 @@ panel is hidden until the app can connect. See [notifications.md](features/notif
 
 ### 6.2 Security and privacy
 
-- Local only. No data collection. No external calls, except that the desktop app may look for a newer release of itself on this project's GitHub releases: at start and every 24 hours while "Check for updates daily" is on, and when the person clicks the update pill. A release is downloaded only when the person asks for it, and is installed only when the person asks or at the next start, and only if it is signed with the app's updater key.
+- Local only. No data collection. No external calls, except that the desktop app may look for a newer release of itself on this project's GitHub releases: at 03:00 local time each day (or at start, when the app was not running then) while "Check for updates daily" is on, and when the person clicks the update pill. A release is downloaded only when the person asks for it, and is installed only when the person asks or at the next start, and only if it is signed with the app's updater key.
 - The system helper is reachable only from the same computer and only from this page. It reads
   CPU, memory, power and the current player's title, artist and position, and it measures the
   loudness, bass and treble of the system audio. Its only actions are to play, pause, skip or

@@ -118,7 +118,7 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   make one request type, the update check and download against the GitHub releases of
   `ATP-MiNTo/Project-Illusion`, only when the page asks (`POST /api/update/check`, `/download` or
   `/defer`; a saved update is also looked up once at the next start) and a check runs when the
-  `updateCheck` setting is on (the daily check) or when the person clicks the footer pill. It accepts
+  `updateCheck` setting is on (the automatic check, daily at 03:00 local time) or when the person clicks the footer pill. It accepts
   only installers signed with the app's updater key, and nothing about the user is sent. The page
   gets no Tauri IPC and never reaches GitHub; the Node helper makes no such call. Do not log the
   notes, the address or the key. The one other call is the loopback hub request
@@ -132,7 +132,7 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
 - No N+1 work: no repeated reads, requests or commands inside loops.
 - One system reading per update interval, never overlapping, none while the tab is hidden.
 - No per-frame allocations and no storage writes in the frame loop.
-- Settings are one `localStorage` entry, validated on every read.
+- Settings are one `localStorage` entry, validated on every read. The one other key is the time of the last update check (a single number, validated, written once per check, read only at start).
 
 ## Package boundaries
 

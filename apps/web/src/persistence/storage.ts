@@ -42,3 +42,29 @@ export function watchSettings(onChange: (settings: Settings) => void): () => voi
     window.removeEventListener('storage', listener);
   };
 }
+
+const CHECKED_KEY = 'project-illusion:update-checked-at';
+
+/**
+ * When the last automatic update check finished (milliseconds since the epoch), or `null` when
+ * none is stored or the value is not a plain non-negative integer. It is not a setting and is
+ * kept apart from them, so a reset of the settings does not hide that a check just ran.
+ */
+export function loadUpdateCheckedAt(): number | null {
+  try {
+    const text = window.localStorage.getItem(CHECKED_KEY);
+    if (text === null || !/^\d{1,15}$/.test(text)) return null;
+    const value = Number(text);
+    return Number.isSafeInteger(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveUpdateCheckedAt(at: number): void {
+  try {
+    if (Number.isSafeInteger(at) && at >= 0) window.localStorage.setItem(CHECKED_KEY, String(at));
+  } catch {
+    // Storage may be full or blocked; the next start then checks once more.
+  }
+}
