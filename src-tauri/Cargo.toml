@@ -1,6 +1,6 @@
 [package]
 name = "illusion-desktop"
-version = "0.20.0"
+version = "0.21.0"
 description = "Project Illusion desktop app"
 edition = "2021"
 rust-version = "1.90"
@@ -18,8 +18,10 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6"] }
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "tray-icon"] }
 tauri-plugin-single-instance = "2"
+# Ctrl+Alt+I opens the settings window. Registered and handled in Rust only; the page gets no access.
+tauri-plugin-global-shortcut = "2"
 # In-app updates, from Rust only. TLS and the proxy come from the operating system (no bundled TLS
 # library, so no C code to build for the macOS check that runs on Linux).
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
@@ -86,9 +88,12 @@ windows = { version = "0.61", features = [
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
   "Win32_System_Power",
+  "Win32_System_StationsAndDesktops",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_WinRT",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"
 webview2-com = "0.39"

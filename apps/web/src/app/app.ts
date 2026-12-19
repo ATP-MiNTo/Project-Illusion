@@ -1,7 +1,6 @@
 import { deriveTheme } from '@pi/colour';
-import type { Settings } from '@pi/schema';
 import { DomInputSource } from '../input/input-source.ts';
-import { loadSettings, saveSettings } from '../persistence/storage.ts';
+import { loadSettings, watchSettings } from '../persistence/storage.ts';
 import { QualityController } from '../quality/controller.ts';
 import { MediaController } from '../media/media-controller.ts';
 import { MediaPoller } from '../media/media-poller.ts';
@@ -10,8 +9,7 @@ import { NoticeReactions } from '../notify/reactions.ts';
 import { SoundController } from '../sound/sound-controller.ts';
 import { UpdateController } from '../update/update-controller.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
-import { createAppStore, pickSettings } from '../store/state.ts';
-import type { AppState } from '../store/state.ts';
+import { createAppStore } from '../store/state.ts';
 import { ColourFx } from '../viewport/colour-fx.ts';
 import { FrameLoop } from '../viewport/loop.ts';
 import { Placement } from '../viewport/placement.ts';
@@ -19,7 +17,9 @@ import { Stage } from '../viewport/stage.ts';
 import { RenderTheme } from '../viewport/theme.ts';
 import { Thumbnails } from '../viewport/thumbnails.ts';
 import { Viewport } from '../viewport/viewport.ts';
+import { getAppInfo, openSettingsWindow, setAppMode } from './app-client.ts';
 import { AutoHide } from './auto-hide.ts';
+import { createCommitter } from './commit.ts';
 import { el } from './dom.ts';
 import { FullscreenController } from './fullscreen.ts';
 import { computeTarget, freeLeft } from './layout.ts';
@@ -29,19 +29,30 @@ import type { MusicBubble } from './music-bubble.ts';
 import { createNoticeToast } from './notice-toast.ts';
 import { createPanel } from './panel.ts';
 import { WakeLockController } from './wake-lock.ts';
+import { AppLink, WallpaperController, commandPatch } from './wallpaper.ts';
 
 function showFatal(root: HTMLElement, message: string): void {
   root.replaceChildren(el('div', { class: 'fatal', attrs: { role: 'alert' }, text: message }));
 }
 
-/** Wires the store, the renderer, the loop, the panel and the background services together. */
-export function startApp(root: HTMLElement): void {
+/** `window`: the app as it always was. `background`: the wallpaper, with no controls. */
+export type SceneView = 'window' | 'background';
+
+/**
+ * Wires the store, the renderer, the loop, the panel and the background services together. As the
+ * wallpaper (`view` is `background`) it has no panel, music bubble, update dialog or fullscreen
+ * control, it ignores the cursor and the keyboard (never saved), and it follows the app: the tray's
+ * commands and pause, a locked screen, a full-screen app, battery and covering windows.
+ */
+export function startApp(root: HTMLElement, view: SceneView = 'window'): void {
+  const wall = view === 'background';
   const settings = loadSettings();
   const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const store = createAppStore(settings, reducedQuery.matches);
   const theme = new RenderTheme();
   const placement = new Placement();
   const input = new DomInputSource();
+  if (wall) document.documentElement.classList.add('wallpaper');
   const target: Target = { x: 0, y: 0, radius: 100 };
 
   // Set once everything they need exists. Callbacks that can fire earlier check for null.
@@ -80,12 +91,12 @@ export function startApp(root: HTMLElement): void {
           late.loop?.markDirty();
         },
         onContextLost: () => {
-          thumbs.stopPreview();
+          thumbs?.stopPreview();
         },
         onContextRestored: () => {
           stage.syncBackgroundSize();
           stage.rebake();
-          thumbs.contextRestored();
+          thumbs?.contextRestored();
           late.loop?.markDirty();
         },
       },
@@ -99,7 +110,8 @@ export function startApp(root: HTMLElement): void {
   const fx = new ColourFx();
   fx.reset(settings);
   const stage = new Stage(viewport, theme, fx);
-  const thumbs = new Thumbnails(viewport, stage, theme);
+  // The wallpaper has no menu, so no tiles.
+  const thumbs = wall ? null : new Thumbnails(viewport, stage, theme);
   /** True once the open panel has finished its opening transition: queued thumbnails may draw. */
   let panelSettled = false;
 
@@ -123,96 +135,101 @@ export function startApp(root: HTMLElement): void {
     applyTheme,
   );
 
-  // Saving: buttons on click, sliders on release. Previews never write.
-  const commit = (patch: Partial<Settings>): void => {
-    const release: Partial<AppState> = {};
-    if (patch.objectSpeed !== undefined) release.objectHeld = false;
-    if (patch.backgroundSpeed !== undefined) release.backgroundHeld = false;
-    if (patch.objectColourSpeed !== undefined) release.objectColourHeld = false;
-    if (patch.backgroundColourSpeed !== undefined) release.backgroundColourHeld = false;
-    store.set({ ...patch, ...release });
-    saveSettings(pickSettings(store.get()));
-  };
-  const preview = (patch: Partial<AppState>): void => {
-    store.set(patch);
-  };
-
-  const fullscreen = new FullscreenController(store);
+  const { commit, preview } = createCommitter(store);
+  const fullscreen = wall ? null : new FullscreenController(store);
   const updates = new UpdateController(store);
-  const panel = createPanel({
-    store,
-    thumbs,
-    version: __APP_VERSION__,
-    commit,
-    preview,
-    // Object tiles stand on the background's darkest colour, so a background change redraws
-    // them too. The queue holds each tile once, so a change of both layers marks each once.
-    colourSettled: (layer) => {
-      thumbs.invalidate('object');
-      if (layer !== 'object') thumbs.invalidate('background');
-    },
-    toggleFullscreen: () => {
-      fullscreen.toggle();
-    },
-    updates,
-    setPanelOpen: (open) => {
-      if (store.get().panelOpen === open) return;
-      store.set({ panelOpen: open });
-      if (open) {
-        if (thumbsStale) {
-          thumbsStale = false;
-          panel.refreshThumbnails();
-        }
-        panel.closeButton.focus({ preventScroll: true });
-      } else {
-        panel.burger.focus({ preventScroll: true });
-      }
-    },
-  });
-  panelRight = () => panel.panel.getBoundingClientRect().right;
-  root.append(panel.menu);
+  const panel = thumbs
+    ? createPanel({
+        store,
+        thumbs,
+        version: __APP_VERSION__,
+        app: {
+          setMode: (mode) => {
+            void setAppMode(mode);
+          },
+          openSettings: () => {
+            void openSettingsWindow();
+          },
+        },
+        settingsWindow: false,
+        commit,
+        preview,
+        // Object tiles stand on the background's darkest colour, so a background change redraws
+        // them too. The queue holds each tile once, so a change of both layers marks each once.
+        colourSettled: (layer) => {
+          thumbs.invalidate('object');
+          if (layer !== 'object') thumbs.invalidate('background');
+        },
+        toggleFullscreen: () => {
+          fullscreen?.toggle();
+        },
+        updates,
+        setPanelOpen: (open) => {
+          if (!panel || store.get().panelOpen === open) return;
+          store.set({ panelOpen: open });
+          if (open) {
+            if (thumbsStale) {
+              thumbsStale = false;
+              panel.refreshThumbnails();
+            }
+            panel.closeButton.focus({ preventScroll: true });
+          } else {
+            panel.burger.focus({ preventScroll: true });
+          }
+        },
+      })
+    : null;
+  if (panel) {
+    panelRight = () => panel.panel.getBoundingClientRect().right;
+    root.append(panel.menu);
 
-  // Panel: Esc, outside click and the close button all close it.
-  const closePanel = (): void => {
-    if (!store.get().panelOpen) return;
-    store.set({ panelOpen: false });
-    panel.burger.focus({ preventScroll: true });
-  };
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && store.get().panelOpen) {
-      e.preventDefault();
-      closePanel();
-    }
-  });
-  document.addEventListener('pointerdown', (e) => {
-    if (store.get().panelOpen && e.target instanceof Node && !panel.menu.contains(e.target)) {
-      closePanel();
-    }
-  });
-  // Queued tiles are drawn only after the panel's opening transition (a draw can compile a shader
-  // and stall a frame). `transitionend` on the clip-path ends the wait, and a timer does it where
-  // that never fires (reduced motion, a hidden tab). The wait is a little over the 320 ms slide.
-  const SETTLE_FALLBACK_MS = 400;
-  let settleTimer = 0;
-  const settlePanel = (): void => {
-    window.clearTimeout(settleTimer);
-    panelSettled = true;
-  };
-  panel.panel.addEventListener('transitionend', (e) => {
-    if (e.target === panel.panel && e.propertyName === 'clip-path' && store.get().panelOpen) {
-      settlePanel();
-    }
-  });
-  store.subscribe(
-    (s) => s.panelOpen,
-    (open) => {
-      panel.burger.toggleAttribute('inert', open);
-      updatePlacement(true);
+    // Panel: Esc, outside click and the close button all close it.
+    const closePanel = (): void => {
+      if (!store.get().panelOpen) return;
+      store.set({ panelOpen: false });
+      panel.burger.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && store.get().panelOpen) {
+        e.preventDefault();
+        closePanel();
+      }
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (store.get().panelOpen && e.target instanceof Node && !panel.menu.contains(e.target)) {
+        closePanel();
+      }
+    });
+    // Queued tiles are drawn only after the panel's opening transition (a draw can compile a
+    // shader and stall a frame). `transitionend` on the clip-path ends the wait, and a timer does
+    // it where that never fires (reduced motion, a hidden tab). The wait is a little over the
+    // 320 ms slide.
+    const SETTLE_FALLBACK_MS = 400;
+    let settleTimer = 0;
+    const settlePanel = (): void => {
       window.clearTimeout(settleTimer);
-      panelSettled = false;
-      if (open) settleTimer = window.setTimeout(settlePanel, SETTLE_FALLBACK_MS);
-    },
-  );
+      panelSettled = true;
+    };
+    panel.panel.addEventListener('transitionend', (e) => {
+      if (e.target === panel.panel && e.propertyName === 'clip-path' && store.get().panelOpen) {
+        settlePanel();
+      }
+    });
+    store.subscribe(
+      (s) => s.panelOpen,
+      (open) => {
+        panel.burger.toggleAttribute('inert', open);
+        updatePlacement(true);
+        window.clearTimeout(settleTimer);
+        panelSettled = false;
+        if (open) settleTimer = window.setTimeout(settlePanel, SETTLE_FALLBACK_MS);
+      },
+    );
+    // The app-mode controls need to know whether this is the desktop app.
+    void getAppInfo().then((info) => {
+      if (info) store.set({ appAvailable: info.available, appMode: info.mode });
+    });
+  }
   store.subscribe(
     (s) => s.size,
     () => {
@@ -275,7 +292,8 @@ export function startApp(root: HTMLElement): void {
     { immediate: true },
   );
   store.subscribe(
-    (s) => s.cursorReactions,
+    // The wallpaper never reacts to the cursor or the keyboard (the saved settings stay).
+    (s) => s.cursorReactions && !wall,
     (on) => {
       input.setCursorEnabled(on);
     },
@@ -289,7 +307,7 @@ export function startApp(root: HTMLElement): void {
     { immediate: true },
   );
   store.subscribe(
-    (s) => s.keyboardReactions,
+    (s) => s.keyboardReactions && !wall,
     (on) => {
       input.setKeyboardEnabled(on);
     },
@@ -323,12 +341,14 @@ export function startApp(root: HTMLElement): void {
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
-    stepPreview: (dt) => thumbs.step(dt, store.get().panelOpen && panelSettled),
+    stepPreview: (dt) => thumbs?.step(dt, store.get().panelOpen && panelSettled) ?? false,
   });
   late.quality = quality;
   late.loop = loop;
   input.attach();
   quality.start(loop);
+  // Auto never goes above High behind the desktop icons. Runtime only.
+  if (wall) quality.capAtHigh(true);
   updatePlacement(false);
 
   const poller = new SystemPoller((sample) => {
@@ -349,31 +369,36 @@ export function startApp(root: HTMLElement): void {
   });
 
   // Music bubble: fed by its own poller, which runs only while the bubble is on and the tab is
-  // visible. State goes to the store; the bubble reacts to store changes only.
-  const mediaPoller = new MediaPoller((m) => {
-    store.set({
-      mediaAvailable: m.available,
-      mediaActive: m.active,
-      mediaPlaying: m.playing,
-      mediaTitle: m.title,
-      mediaArtist: m.artist,
-      mediaApp: m.app,
-      mediaPosition: m.position,
-      mediaDuration: m.duration,
-      mediaCanSeek: m.canSeek,
+  // visible. State goes to the store; the bubble reacts to store changes only. The wallpaper has
+  // no bubble and no poller.
+  let bubbleHide: AutoHide | null = null;
+  if (!wall) {
+    const mediaPoller = new MediaPoller((m) => {
+      store.set({
+        mediaAvailable: m.available,
+        mediaActive: m.active,
+        mediaPlaying: m.playing,
+        mediaTitle: m.title,
+        mediaArtist: m.artist,
+        mediaApp: m.app,
+        mediaPosition: m.position,
+        mediaDuration: m.duration,
+        mediaCanSeek: m.canSeek,
+      });
     });
-  });
-  const bubble = createMusicBubble(store, new MediaController(store, mediaPoller));
-  root.append(bubble.root);
-  late.bubble = bubble;
-  store.subscribe(
-    (s) => s.showBubble,
-    (on) => {
-      mediaPoller.setEnabled(on);
-    },
-    { immediate: true },
-  );
-  mediaPoller.start();
+    const bubble = createMusicBubble(store, new MediaController(store, mediaPoller));
+    root.append(bubble.root);
+    late.bubble = bubble;
+    store.subscribe(
+      (s) => s.showBubble,
+      (on) => {
+        mediaPoller.setEnabled(on);
+      },
+      { immediate: true },
+    );
+    mediaPoller.start();
+    bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
+  }
   sound.start();
 
   // Notices from HomeBase: a toast, and a short reaction in the background. Timers and store
@@ -398,21 +423,37 @@ export function startApp(root: HTMLElement): void {
   );
   notify.start();
 
-  new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
-  const bubbleHide = new AutoHide(store, bubble.root, (s) => s.bubbleAutoHide && s.showBubble);
-  bubbleHide.start();
-  // A bubble that comes back (a song starts) shows itself before it may fade again.
-  store.subscribe(
-    (s) => s.mediaActive && s.mediaAvailable,
-    () => {
-      bubbleHide.nudge();
-    },
-  );
-  fullscreen.start();
-  new WakeLockController(store).start();
+  if (panel) new AutoHide(store, panel.burger, (s) => s.autoHide && !s.panelOpen).start();
+  if (bubbleHide) {
+    const hide = bubbleHide;
+    hide.start();
+    // A bubble that comes back (a song starts) shows itself before it may fade again.
+    store.subscribe(
+      (s) => s.mediaActive && s.mediaAvailable,
+      () => {
+        hide.nudge();
+      },
+    );
+  }
+  fullscreen?.start();
+  if (!wall) new WakeLockController(store).start();
   updates.start();
-  loop.start();
   poller.start(store.get().interval);
+  if (wall) {
+    // The app's stream: tray commands (a saved change) and the detected states that pause or slow
+    // the loop. The loop starts here unless the plan says paused.
+    new AppLink(store, (command) => {
+      commit(commandPatch(command, store.get()));
+    }).start();
+    new WallpaperController(store, loop, quality).start();
+  } else {
+    loop.start();
+  }
   // Prepare the thumbnail tiles in idle time, so the first menu open has little left to do.
-  thumbs.warmUp();
+  thumbs?.warmUp();
+
+  // Another window saved a setting (the settings window): take it, and do not save it again.
+  watchSettings((next) => {
+    store.set(next);
+  });
 }

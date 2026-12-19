@@ -50,6 +50,7 @@ export class QualityGovernor {
   private liftedAt = -Infinity;
   private current: Level = 'high';
   private degraded = false;
+  private capHigh = false;
 
   constructor() {
     this.recompute();
@@ -72,6 +73,15 @@ export class QualityGovernor {
 
   get powerState(): Power {
     return this.power;
+  }
+
+  /**
+   * On: Auto never goes above High (the wallpaper, where Max and Ultra would only spend power).
+   * A manual Max or Ultra is left alone. Returns true when the level in use changed.
+   */
+  setCapHigh(on: boolean): boolean {
+    this.capHigh = on;
+    return this.recompute();
   }
 
   /** Returns true when the level in use or the degraded flag changed. */
@@ -165,6 +175,7 @@ export class QualityGovernor {
     let index = this.readingIndex;
     if (!this.cpuKnown) index = Math.max(index, HIGH);
     if (index === AUTO_ORDER.indexOf('max') && this.power !== 'mains') index = HIGH;
+    if (this.capHigh) index = Math.max(index, HIGH);
     return index;
   }
 

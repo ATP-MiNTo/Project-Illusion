@@ -6,6 +6,57 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.21.0] - 2026-12-19
+
+### Added
+
+- Background mode (desktop app, Windows and macOS). The app has two modes: Window (the default,
+  exactly as before) and Background, where the illusion draws behind the desktop icons as a live
+  wallpaper on the primary monitor. The mode is saved in `<app data>/app.json` (a fifth small file)
+  and kept across starts; Linux always runs in window mode. Switch it from the tray menu, the
+  panel's new "App mode" row or the settings window.
+- On Windows the wallpaper window is attached to the desktop with the `Progman` `0x052C` message
+  and `SetParent`: before Windows 11 24H2 under the `WorkerW` that follows `SHELLDLL_DefView`, from
+  24H2 as a child of `Progman` between the icons and the wallpaper layer. The layout is decided from
+  the windows that exist, and the attach is repeated after an Explorer restart. On macOS the window
+  is set to the desktop level on all Spaces, ignores the mouse, and the app drops its Dock icon.
+- A tray icon (the menu bar icon on macOS) in both modes: Open settings, Pause or Resume animation,
+  Next object, Next background, Check for updates, Switch to background or window mode and Quit
+  Illusion. A left click opens settings. Ctrl+Alt+I also opens settings. A second launch opens
+  settings in background mode.
+- A settings window (`/?view=settings`) with General, Look, Motion, Background, Music,
+  Notifications, Performance and About pages, built from the panel's controls, with no scene, loop,
+  sound or notice stream, media or system poller. Closing it hides it. The window-mode panel gets an
+  "App mode" row and an "All settings" button in its Menu group (desktop app only).
+- Three settings, all on by default: `bgPauseFullscreen` (pause while a full-screen app or game
+  runs), `bgPauseBattery` and `bgSlowCovered` (10 fps while windows cover the desktop). The
+  wallpaper is always paused while the screen is locked and while the tray's Pause is on.
+- In background mode one polling thread (every 2 s) reads the full-screen, locked and covered
+  states in-process (Windows: `SHQueryUserNotificationState`, `OpenInputDesktop`, the foreground
+  window; macOS: the window list and the session dictionary). No window title is read.
+- Routes: `GET /api/app`, `GET /api/app/stream` (state changes and tray commands, one at a time),
+  `POST /api/app/mode/window`, `POST /api/app/mode/background` (one in 2 s) and
+  `POST /api/app/settings`, all through the ordered page checks. The Node helper answers
+  `available: false` and 404 for the rest.
+- Crates and features: Tauri's `tray-icon` feature, `tauri-plugin-global-shortcut` (Rust only, no
+  capability) and the `windows` features `Win32_System_StationsAndDesktops`, `Win32_UI_Shell` and
+  `Win32_UI_WindowsAndMessaging`.
+- Rust tests for `app.json`, the mode switch rules, the app stream, the five routes and their
+  guard checks, and the pure layout and detection decisions.
+
+### Changed
+
+- Saving a setting now writes only the changed keys, merged into the stored value, and a `storage`
+  listener applies a change made in another window of the app without saving it again.
+- In the wallpaper the cursor and keyboard reactions are off (the saved switches are unchanged),
+  Auto quality never goes above High, and the music bubble, panel, update dialog and fullscreen
+  control are not created.
+- The frame loop has a second, lower frame cap, and the quality governor can hold Auto at High.
+- The picker tiles can be drawn by a renderer that is made when first needed and released when its
+  document is hidden (used by the settings window).
+- Closing the last window never exits the app on its own (the tray's Quit and the window-mode
+  window's close do).
+
 ## [0.20.0] - 2026-12-18
 
 ### Added

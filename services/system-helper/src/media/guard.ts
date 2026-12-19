@@ -16,6 +16,11 @@ export const UPDATE_DEFER_PATH = '/api/update/defer';
 export const UPDATE_SEEN_PATH = '/api/update/seen';
 export const NOTIFY_API_PATH = '/api/notify';
 export const NOTIFY_STREAM_PATH = '/api/notify/stream';
+export const APP_PATH = '/api/app';
+export const APP_STREAM_PATH = '/api/app/stream';
+export const APP_MODE_WINDOW_PATH = '/api/app/mode/window';
+export const APP_MODE_BACKGROUND_PATH = '/api/app/mode/background';
+export const APP_SETTINGS_PATH = '/api/app/settings';
 export const CLIENT_HEADER = 'x-illusion-client';
 
 /** The slice of a request the checks read. A plain object works, so the checks are testable. */
@@ -42,7 +47,12 @@ export type Route =
   | { readonly kind: 'update-defer' }
   | { readonly kind: 'update-seen' }
   | { readonly kind: 'notify' }
-  | { readonly kind: 'notify-stream' };
+  | { readonly kind: 'notify-stream' }
+  | { readonly kind: 'app' }
+  | { readonly kind: 'app-stream' }
+  | { readonly kind: 'app-mode-window' }
+  | { readonly kind: 'app-mode-background' }
+  | { readonly kind: 'app-settings' };
 
 export type Verdict =
   | { readonly ok: true; readonly route: Route }
@@ -81,6 +91,12 @@ export function isUpdatePath(url: string | undefined): boolean {
   return path === UPDATE_PATH || path.startsWith(`${UPDATE_PATH}/`);
 }
 
+/** True when the request is for a path under `/api/app`, whatever else is wrong with it. */
+export function isAppPath(url: string | undefined): boolean {
+  const path = (url ?? '').split('?')[0] ?? '';
+  return path === APP_PATH || path.startsWith(`${APP_PATH}/`);
+}
+
 /** The routes that are POSTs; every other route is a read-only GET. */
 const POST_KINDS: ReadonlySet<Route['kind']> = new Set([
   'action',
@@ -91,6 +107,9 @@ const POST_KINDS: ReadonlySet<Route['kind']> = new Set([
   'update-download',
   'update-defer',
   'update-seen',
+  'app-mode-window',
+  'app-mode-background',
+  'app-settings',
 ]);
 
 function single(value: string | string[] | undefined): string | undefined {
@@ -98,7 +117,7 @@ function single(value: string | string[] | undefined): string | undefined {
 }
 
 /**
- * Zero-trust checks for every page request to the helper's media, audio and notice routes, in a
+ * Zero-trust checks for every page request to the helper's media, audio, notice and app routes, in a
  * fixed order, failing closed: path, Host, method, query, client header, Origin, Sec-Fetch-Site,
  * body. The audio, wake, update-state and notice paths are read-only GETs and get exactly the
  * checks of the media state GET; the wake switch and the update actions are POSTs like the media actions. (HomeBase's `POST /homebase/notify` is not a page request and has its own checks in
@@ -143,6 +162,16 @@ export function checkRequest(req: GuardInput): Verdict {
     route = { kind: 'notify' };
   } else if (path === NOTIFY_STREAM_PATH) {
     route = { kind: 'notify-stream' };
+  } else if (path === APP_PATH) {
+    route = { kind: 'app' };
+  } else if (path === APP_STREAM_PATH) {
+    route = { kind: 'app-stream' };
+  } else if (path === APP_MODE_WINDOW_PATH) {
+    route = { kind: 'app-mode-window' };
+  } else if (path === APP_MODE_BACKGROUND_PATH) {
+    route = { kind: 'app-mode-background' };
+  } else if (path === APP_SETTINGS_PATH) {
+    route = { kind: 'app-settings' };
   } else {
     return deny(404);
   }

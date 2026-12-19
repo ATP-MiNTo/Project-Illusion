@@ -1,4 +1,5 @@
 import type { Plugin } from 'vite';
+import { createAppHandler } from './app/handler.ts';
 import { createAudioHandler } from './audio/handler.ts';
 import { createAudioBackend } from './audio/service.ts';
 import { SYSTEM_PATH, createHandler } from './handler.ts';
@@ -22,7 +23,8 @@ interface Closable {
  * Serves `GET /api/system`, the media endpoints (`GET /api/media`, `POST /api/media/<action>`)
  * the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`), `GET /api/wake` (always
  * `{"held":false}`: only the desktop app holds a power assertion), the update routes (always
- * `{"supported":false}`: only the desktop app updates itself), the notice endpoints for the
+ * `{"supported":false}`: only the desktop app updates itself), `GET /api/app` (always
+ * `{"available":false,...}`: only the desktop app has a background mode), the notice endpoints for the
  * page (`GET /api/notify`, `GET /api/notify/stream`) and HomeBase's signed `POST /homebase/notify`
  * from both the dev server and the preview server.
  */
@@ -34,6 +36,7 @@ export function systemHelper(): Plugin {
   const audioHandler = createAudioHandler(audio);
   const wakeHandler = createWakeHandler();
   const updateHandler = createUpdateHandler();
+  const appHandler = createAppHandler();
   // HomeBase sets the token for this run. It is read once, never logged and never sent anywhere.
   const rawToken = process.env.HOMEBASE_HUB_TOKEN;
   const token = isValidToken(rawToken) ? rawToken : null;
@@ -60,6 +63,7 @@ export function systemHelper(): Plugin {
       server.middlewares.use(audioHandler);
       server.middlewares.use(wakeHandler);
       server.middlewares.use(updateHandler);
+      server.middlewares.use(appHandler);
       server.middlewares.use(webhook);
       server.middlewares.use(notify);
       closeWith(server.httpServer);
@@ -70,6 +74,7 @@ export function systemHelper(): Plugin {
       server.middlewares.use(audioHandler);
       server.middlewares.use(wakeHandler);
       server.middlewares.use(updateHandler);
+      server.middlewares.use(appHandler);
       server.middlewares.use(webhook);
       server.middlewares.use(notify);
       closeWith(server.httpServer);

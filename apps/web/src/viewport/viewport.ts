@@ -78,12 +78,14 @@ export class Viewport {
       this.applySize();
       this.events.onContextRestored();
     });
-    window.addEventListener('resize', () => {
-      this.applySize();
-      this.events.onResize();
-    });
+    window.addEventListener('resize', this.onWindowResize);
     this.applySize();
   }
+
+  private readonly onWindowResize = (): void => {
+    this.applySize();
+    this.events.onResize();
+  };
 
   /** Applies frame cap independent settings: pixel ratio and render scale. */
   setLevel(params: LevelParams): void {
@@ -199,8 +201,11 @@ export class Viewport {
   }
 
   dispose(): void {
+    window.removeEventListener('resize', this.onWindowResize);
     this.layer?.dispose();
     this.renderer.dispose();
+    // Gives the graphics context back now.
+    this.renderer.forceContextLoss();
     this.canvas.remove();
   }
 }

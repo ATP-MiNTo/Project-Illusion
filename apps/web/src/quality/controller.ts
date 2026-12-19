@@ -48,6 +48,11 @@ export class QualityController {
     this.watchPressure();
   }
 
+  /** Background mode: Auto stops at High. Runtime only, never saved. */
+  capAtHigh(on: boolean): void {
+    if (this.governor.setCapHigh(on)) this.apply();
+  }
+
   /** A reading from the system helper, or nulls when the helper cannot be reached. */
   reading(cpu: number | null, memory: number | null, power: Power, nowMs: number): void {
     this.governor.setReading(cpu, memory, power);

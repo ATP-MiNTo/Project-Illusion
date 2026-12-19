@@ -61,7 +61,7 @@ leaves the page or the window loses focus. With the Cursor switch off (`cursorRe
 left. With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
 pending ones are cleared when it is turned off. The app sets both through
 `setCursorEnabled`, `setKeyboardEnabled` and `setBeatsEnabled` (Sound frequency) from store subscriptions;
-backgrounds are unchanged.
+backgrounds are unchanged. The wallpaper (background mode, see [background-mode.md](background-mode.md)) passes false to the first two whatever is saved (a runtime override, never saved), so it ignores the cursor and the keyboard; the sound reactions stay.
 
 `pushBeat` shares the cap of 8 pending entries and drops extras. The detector allows at most 2 beats
 a second. A null source ignores it. `pushNotice` shares the cap of 8 pending entries.

@@ -1,7 +1,7 @@
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import { BACKGROUNDS } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
-import type { Thumbnails, ThumbKind } from '../viewport/thumbnails.ts';
+import type { ThumbKind } from '../viewport/thumbnails.ts';
 import { el, icon } from './dom.ts';
 
 /** Pointer travel, in pixels, past which a press is a drag and not a click. */
@@ -13,6 +13,14 @@ interface Tile {
   /** The tile's own canvas, owned and drawn by `Thumbnails`; the page only shows it. */
   readonly image: HTMLCanvasElement;
   readonly live: HTMLCanvasElement;
+}
+
+/** What the pickers ask of whatever draws the tiles: the app's `Thumbnails`, or a lazy stand-in. */
+export interface ThumbSource {
+  canvasFor(kind: ThumbKind, id: string): HTMLCanvasElement;
+  request(kind: ThumbKind, id: string): void;
+  startPreview(kind: ThumbKind, id: string, canvas: HTMLCanvasElement): void;
+  stopPreview(): void;
 }
 
 export interface PickerHandle {
@@ -29,7 +37,7 @@ interface PickerOptions {
   readonly kind: ThumbKind;
   readonly label: string;
   readonly items: readonly { id: string; label: string }[];
-  readonly thumbs: Thumbnails;
+  readonly thumbs: ThumbSource;
   readonly onPick: (id: string) => void;
   readonly scrolling: boolean;
 }
@@ -214,7 +222,7 @@ function createPicker(o: PickerOptions): PickerHandle {
 }
 
 export function createObjectPicker(
-  thumbs: Thumbnails,
+  thumbs: ThumbSource,
   onPick: (id: ObjectId) => void,
 ): PickerHandle {
   return createPicker({
@@ -230,7 +238,7 @@ export function createObjectPicker(
 }
 
 export function createBackgroundPicker(
-  thumbs: Thumbnails,
+  thumbs: ThumbSource,
   onPick: (id: BackgroundId) => void,
 ): PickerHandle {
   return createPicker({

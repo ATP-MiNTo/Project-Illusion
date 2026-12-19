@@ -236,4 +236,5 @@ acceptance checks. None are written yet (deferred by the owner, see
 | Versioning | [features/versioning.md](features/versioning.md) | Built |
 | Updates | [features/updates.md](features/updates.md) | Built |
 | Desktop app | [features/desktop-app.md](features/desktop-app.md) | Partial |
+| Background mode | [features/background-mode.md](features/background-mode.md) | Built |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |

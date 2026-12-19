@@ -19,7 +19,9 @@ desktop app has unit tests (`cargo test` in `src-tauri`).
   media player (six fixed commands) and meters system audio as numbers only, on macOS and Windows.
   Zero trust: see Security. Also receives HomeBase's signed notices.
 - `src-tauri` - the Tauri 2 desktop app: the helper rewritten in Rust (server, guards, webhook,
-  hub, system, media, audio, update) serving the embedded `dist/`. On Windows it reads the system, the
+  hub, system, media, audio, update) serving the embedded `dist/`, plus the two app modes (window and
+  background, the wallpaper), the tray icon, the settings window and the Ctrl+Alt+I shortcut
+  (`appmode.rs`, `desktop/`). On Windows it reads the system, the
   media player and the audio in-process, with no PowerShell. On macOS (Apple Silicon) the audio is
   a Core Audio tap in-process and the media goes through `osascript` with fixed scripts. Zero
   trust: see Security.
@@ -63,7 +65,8 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
   no parameters. Page requests: every `/api/media`, `/api/audio`, `/api/wake` (also `POST /api/wake/on`
   and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install` and
-  `/seen`) and `/api/notify` request is
+  `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`
+  and `POST /api/app/settings`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
   send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
@@ -92,15 +95,24 @@ Not yet present, because tests are deferred: `test`, `test:coverage`, `test:scri
   the audio tap runs in-process (no Swift, no `swiftc`, no child) and the media runs
   `/usr/bin/pgrep` and `/usr/bin/osascript` with compile-time constant scripts, by absolute path,
   no shell, one at a time. Nothing about them is logged.
-- The desktop app writes only four small files, in `<app data>/update/`: a downloaded update saved
+- The desktop app writes only five small files. Four are in `<app data>/update/`: a downloaded update saved
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
-  in install mode only, `install.exe` (the verified installer, removed by the next start).
+  in install mode only, `install.exe` (the verified installer, removed by the next start). The
+  fifth is the app mode, `<app data>/app.json` (`{"mode":"window"|"background"}`, at most 4 KiB, a
+  temp file then a rename; read once at start, invalid means window).
   Install mode (`--install-update`, run by HomeBase) has no window, server, network or hub call and
   starts one short-lived child, the installer (Windows), or swaps the `.app` bundle in process
   (macOS). The saved installer is verified again against the updater key before it is installed,
   at the next start (before the window exists) or on "Restart and update now". Never log their
   contents.
+- The tray icon, the settings window and the Ctrl+Alt+I shortcut are Rust-only (no capability file,
+  no IPC for the page). Background mode (Windows and macOS) runs one polling thread, only while the
+  wallpaper shows, that reads whether a full-screen app runs, the screen is locked or a window
+  covers the desktop, with in-process system calls, no shell and no child. It never reads, keeps or
+  logs a window title. `GET /api/app/stream` is one at a time (a new one ends the old one), with a
+  heartbeat timer that exists only while it is open and at most 20 lines waiting, and is ended when
+  the server closes. The mode switch is rate limited (one in 2 s).
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - No external network calls, with one narrow exception: only the desktop app's Rust backend may
   make one request type, the update check and download against the GitHub releases of

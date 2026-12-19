@@ -17,7 +17,7 @@ function percent(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
 }
 
-function parse(data: unknown): SystemSample {
+export function parseSystem(data: unknown): SystemSample {
   const d = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
   const power =
     typeof d.power === 'string' && POWERS.includes(d.power) ? (d.power as Power) : 'unknown';
@@ -86,7 +86,7 @@ export class SystemPoller {
         credentials: 'omit',
         signal: controller.signal,
       });
-      if (response.ok) sample = parse((await response.json()) as unknown);
+      if (response.ok) sample = parseSystem((await response.json()) as unknown);
     } catch {
       // The helper is missing or slow: the sample stays empty.
     } finally {

@@ -3,11 +3,13 @@
 //! external URL, so it stays same-origin with the API and every Host, Origin and Sec-Fetch-Site
 //! check works unchanged. The page gets no Tauri IPC permission at all: it talks only HTTP.
 
+mod appmode;
 mod assets;
 // Capture and media control run on Windows and macOS. The shared maths, parsers and the macOS
 // media logic are compiled everywhere and tested everywhere; Linux has neither.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod audio;
+mod desktop;
 mod guard;
 mod http;
 mod install;
@@ -25,7 +27,7 @@ mod wake;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent};
 use tokio::sync::watch;
 
 const DEFAULT_PORT: u16 = 5173;
@@ -198,12 +200,13 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         // Registered first: a second launch hands over to the running copy and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+            if let Some(desktop) = app.try_state::<Arc<desktop::Desktop>>() {
+                desktop.second_launch();
             }
-        }));
+        }))
+        // Ctrl+Alt+I opens the settings window. Registered and handled here only: there is no
+        // capability file, so the page cannot reach the plugin.
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     if updater {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
@@ -227,7 +230,22 @@ pub fn run() {
             let held = wake::new_flag();
             let wake = Arc::new(wake::WakeHold::new(Arc::clone(&held)));
             // A deferred update and the what's-new marker live in `<app data>/update`.
-            let update_dir = app.path().app_data_dir().ok().map(|d| d.join("update"));
+            let data_dir = app.path().app_data_dir().ok();
+            let update_dir = data_dir.as_ref().map(|d| d.join("update"));
+            // The saved mode is read before any window exists. Without background support (Linux)
+            // it is always the window.
+            let mode = if desktop::background_supported() {
+                data_dir
+                    .as_deref()
+                    .map_or(appmode::Mode::Window, appmode::read_mode)
+            } else {
+                appmode::Mode::Window
+            };
+            let app_service = appmode::AppService::new(
+                Arc::clone(&clock),
+                desktop::background_supported(),
+                mode,
+            );
             let backends = server::Backends::platform(
                 &clock,
                 held,
@@ -235,6 +253,7 @@ pub fn run() {
                 update::platform_backend(app.handle().clone(), updater),
                 hub,
                 update_dir,
+                Arc::clone(&app_service),
             );
             let (stop, stopped) = watch::channel(false);
             let ctx = {
@@ -250,8 +269,8 @@ pub fn run() {
                 let listener = tokio::net::TcpListener::from_std(listener)?;
                 runtime.spawn(server::serve(listener, ctx, stopped));
             }
-            #[cfg(target_os = "macos")]
             let handle = runtime.handle().clone();
+            let update = Arc::clone(ctx.update());
             // One task waits for the stop signal HomeBase sends to the process group.
             #[cfg(unix)]
             runtime.spawn(exit_on_signal(app.handle().clone()));
@@ -262,36 +281,42 @@ pub fn run() {
                 stop,
             });
 
-            let url = format!("http://127.0.0.1:{port}/").parse()?;
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("Project Illusion")
-                .inner_size(1280.0, 800.0)
-                .resizable(true)
-                // The page never leaves its own origin.
-                .on_navigation(move |u| {
-                    u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
-                })
-                .build()?;
-            // Closing the window quits the whole app (Windows WM_CLOSE, macOS red button).
-            let quit = app.handle().clone();
-            window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { .. } = event {
-                    quit.exit(0);
-                }
-            });
-            #[cfg(windows)]
-            follow_page_fullscreen(&window);
-            #[cfg(target_os = "macos")]
-            keep_display_awake(&window, &wake, &handle);
-            #[cfg(not(any(windows, target_os = "macos")))]
-            let _ = window;
+            let desktop = desktop::Desktop::new(
+                app.handle().clone(),
+                port,
+                app_service,
+                update,
+                handle,
+                Arc::clone(&wake),
+                data_dir,
+            );
+            app.manage(Arc::clone(&desktop));
+            desktop.build_main(mode)?;
+            // The tray and the shortcut are extras: the app runs without them.
+            let _ = desktop.build_tray();
+            desktop.register_shortcut();
             Ok(())
         })
         .build(context)
         .unwrap_or_else(|e| fail(&format!("Project Illusion could not start.\n\n{e}")));
 
     app.run(|handle, event| {
+        // An exit request without a code means the last window went. Only a mode switch (it
+        // destroys a window, then builds another) may hold it back; every other one is a normal
+        // quit (Cmd+Q, Dock Quit). The hidden settings window keeps the app alive on its own, and
+        // Quit and the window mode's close call `exit(0)`, which carries a code.
+        if let RunEvent::ExitRequested { code, api, .. } = &event {
+            let switching = handle
+                .try_state::<Arc<desktop::Desktop>>()
+                .is_some_and(|d| d.is_switching());
+            if should_prevent_exit(*code, switching) {
+                api.prevent_exit();
+            }
+        }
         if let RunEvent::Exit = event {
+            if let Some(desktop) = handle.try_state::<Arc<desktop::Desktop>>() {
+                desktop.dispose();
+            }
             if let Some(server) = handle.try_state::<Server>() {
                 let _ = server.stop.send(true);
                 server.ctx.dispose();
@@ -299,6 +324,11 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Whether an exit request is held back: only one without a code, during a mode switch.
+fn should_prevent_exit(code: Option<i32>, switching: bool) -> bool {
+    code.is_none() && switching
 }
 
 /// Binds, retrying only while the address is in use (after an update the old process may still be
@@ -325,6 +355,14 @@ fn bind_with_retry<T>(
 mod tests {
     use super::*;
     use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn exit_is_held_back_only_for_a_codeless_request_during_a_switch() {
+        assert!(should_prevent_exit(None, true));
+        assert!(!should_prevent_exit(None, false));
+        assert!(!should_prevent_exit(Some(0), true));
+        assert!(!should_prevent_exit(Some(0), false));
+    }
 
     #[test]
     fn bind_retries_address_in_use_then_succeeds() {
