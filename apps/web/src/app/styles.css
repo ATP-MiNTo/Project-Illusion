@@ -1390,17 +1390,71 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
   height: 18px;
 }
 
-.segmented-wrap {
+/* The bubble position: a small screen with six squares to pick from. */
+.position-picker {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: stretch;
+  justify-items: center;
+  width: 168px;
+  height: 100px;
+  padding: 8px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  box-sizing: border-box;
 }
 
-.segmented-wrap .segment:nth-child(-n + 3) {
-  border-bottom: 1px solid var(--line);
+.position-dot {
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
 }
 
-.segmented-wrap .segment:nth-child(3n) {
-  border-right: 0;
+.position-dot:nth-child(-n + 3) {
+  align-self: start;
+}
+
+.position-dot:nth-child(n + 4) {
+  align-self: end;
+}
+
+.position-dot:nth-child(3n + 1) {
+  justify-self: start;
+}
+
+.position-dot:nth-child(3n) {
+  justify-self: end;
+}
+
+.position-dot:hover {
+  border-color: var(--text);
+  transform: scale(1.12);
+}
+
+.position-dot[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.position-dot:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.position-picker:has(.position-dot:disabled) {
+  opacity: 0.5;
 }
 
 .segment:disabled:hover {
@@ -1980,9 +2034,56 @@ html.settings-window #app {
 }
 
 .look-thumb {
+  position: relative;
   display: block;
   aspect-ratio: 4 / 3;
   background: #000;
+}
+
+/* The live preview lies over the still image, which stays until the first live frame is drawn. */
+.look-thumb .tile-live {
+  position: absolute;
+  inset: 0;
+}
+
+.look-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* Shown on hover and on focus; always reachable by keyboard (it is never display: none). */
+.look-card:hover .look-delete,
+.look-card:focus-within .look-delete,
+.look-delete:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .look-delete {
+    opacity: 1;
+  }
+}
+
+.look-delete:hover {
+  background: #b3261e;
+}
+
+.look-delete:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .look-thumb .tile-image {
@@ -2199,6 +2300,20 @@ html.settings-window #app {
   white-space: nowrap;
 }
 
+.studio-pane[data-section='advanced'] .section-head {
+  min-height: 28px;
+  justify-content: space-between;
+}
+
+.studio-pane[data-section='advanced'] .section-title {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
 .studio-pane .half > .group-title {
   display: none;
 }
@@ -2210,6 +2325,28 @@ html.settings-window #app {
 
 .half + .half {
   margin-top: 8px;
+}
+
+.save-preset {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.save-preset .save-look-btn {
+  justify-content: center;
+  width: 100%;
+  margin: 0 0 6px;
+  text-align: center;
+}
+
+.save-preset .look-save {
+  margin-bottom: 6px;
+}
+
+.save-preset .save-status {
+  min-height: 18px;
+  margin: 0;
 }
 
 .try-note {
@@ -2358,7 +2495,7 @@ html.settings-window #app {
   text-align: center;
 }
 
-.view-app > .section + .section {
+.studio-pane[data-section='advanced'] > .section + .section {
   margin-top: 10px;
   padding-top: 4px;
   border-top: 1px solid var(--line);

@@ -117,6 +117,12 @@ describe('parseLooksStored and serialiseLooks', () => {
     expect(parseLooksStored(serialiseLooks([]))).toEqual([]);
   });
 
+  it('keeps a stored empty list empty: deleted starters never come back', () => {
+    expect(parseLooksStored('{"version":1,"looks":[]}')).toEqual([]);
+    // Only a missing key (or text that is not ours) gives the starters.
+    expect(parseLooksStored(null)).toHaveLength(4);
+  });
+
   it('drops bad entries and defaults bad fields', () => {
     const text = JSON.stringify({
       version: 1,

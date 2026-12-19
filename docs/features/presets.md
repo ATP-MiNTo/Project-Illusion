@@ -6,7 +6,7 @@ Status: Built. PRD: [5.7](../PRD.md#57-behaviour). Spec: [5](../TECH_SPEC.md#5-s
 
 A preset is a saved look: the two shapes, the two colours, the motion, the colour animation, the
 reactions and sound effects, the shape effects and the size, kept under a name. The person saves the
-current look, applies a saved one with a click, in the settings window. In the UI the word is
+current look, applies a saved one with a click, in the settings window and in the menu. In the UI the word is
 "Presets"; in the code a saved look is a `Look` (the word "preset" already means a colour preset such
 as `objectPreset`).
 
@@ -53,7 +53,7 @@ as `objectPreset`).
 
 ## Key flows
 
-1. Home (0.27.0): the window-mode menu's Home view shows the same looks (the starters while none is saved) as a grid of cards, read once per menu open and after a save. A card applies the look as one commit and the active card has `aria-pressed`. "Save as a look" asks for a name inline and saves the current look through the same rules as below (`app/looks.ts`, shared with this page: the list, apply, unique name and id, the 24 limit); it never renames, updates, duplicates or deletes (those stay here). "Surprise me" is one commit of a random object, background and hues, and is not saved as a look.
+1. Home (0.27.0): the window-mode menu's Home view shows the same presets (the starters while nothing is stored) as a grid of cards, read once per menu open and after a delete. A card applies the look as one commit and the active card has `aria-pressed`. Pointing at a card (mouse or pen) or focusing it with the keyboard plays the preset live in its picture (0.27.1; `Thumbnails.startLookPreview`, not under reduced motion). Each card has a small delete button (`aria-label` "Delete <name>") that asks first and deletes through `deleteLook` in `app/looks.ts`, the starters included; deleting the last one writes an empty list and the key stays, so the starters never come back (only a missing key gives them, which only a reset or "Delete data" causes), also after an update. Saving moved to the Customise studio (0.27.1): "Save as new preset", a row under every section, asks for a name inline and saves the current settings through the same rules as below (`app/looks.ts`: the list, unique name and id, the 24 limit); it only adds a preset and applies nothing, and says "Saved as <name>.". Home never renames, updates or duplicates (those stay here). "Random" is one commit of a random object, background and hues, and is not saved as a preset. Home shows no "Applied" or "Surprise!" text.
    The Presets page (settings window) shows "Save current look
    as" (a name field and Save, disabled while the name is empty or 24 are saved, with "n of 24
    presets") and the grid of cards. A card is a tile, the name and a "…" button. The active card has a
@@ -94,14 +94,14 @@ None.
 ## Tests
 
 [looks.test.ts](../../packages/schema/src/looks.test.ts) (the look fields, equality, the active id,
-ids and names, the starters, the stored check, the strict check) and
+ids and names, the starters, the stored check including a stored empty list staying empty, the strict check) and
 [import.test.ts](../../packages/schema/src/import.test.ts) (versions 1 and 2, bad lists, and 24 looks
 with 40 character names fitting 64 KiB). The page code (`presets-view.ts`, thumbnails) has no tests: TypeScript tests of
 the app code are deferred.
 
 ## Known gaps and decisions
 
-- The window-mode menu's Home shows the looks, applies them and saves the current one; renaming, updating, duplicating and deleting are on this page (the App view has an "All settings" button).
+- The window-mode menu's Home shows the presets, applies and deletes them, and Customise saves the current one; renaming, updating and duplicating are on this page (Customise > Advanced has an "All settings" button).
 - A preset has no thumbnail until the settings window shows the Presets page.
 - Applying a preset does not change quality or any other global setting, by design.
 - Decision (owner): no tray Presets submenu. It would need the page to send the names to the app,

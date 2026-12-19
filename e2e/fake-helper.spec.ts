@@ -35,7 +35,8 @@ test('on battery the Ultra and Max quality stops are greyed', async ({ page }) =
   );
   await page.goto('/');
   await page.locator('button.burger').click();
-  await page.locator('button.app-btn').click();
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=advanced]').click();
   const max = page.locator('.stop', { hasText: /^Max$/ });
   await expect(max).toHaveClass(/is-disabled/, { timeout: 15_000 });
   await expect(max).toHaveAttribute('title', 'Max needs mains power');

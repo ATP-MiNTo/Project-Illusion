@@ -28,6 +28,8 @@ export interface ConfirmOptions {
   readonly buttons: readonly ConfirmButton[];
   /** One optional tick box, between the text and the buttons. */
   readonly checkbox?: ConfirmCheckbox;
+  /** Where the dialog is put. Default: the page body. The menu passes itself, so a click in the dialog is not a click outside the menu. */
+  readonly host?: HTMLElement;
 }
 
 let counter = 0;
@@ -105,7 +107,7 @@ export function askConfirm(options: ConfirmOptions): Promise<ConfirmResult> {
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.stopPropagation();
   });
-  document.body.append(root);
+  (options.host ?? document.body).append(root);
   return new Promise((resolve) => {
     root.addEventListener('close', () => {
       root.remove();

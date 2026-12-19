@@ -16,6 +16,10 @@ Settings (saved, see [settings.md](settings.md)): `updateCheck` (boolean, defaul
 controls the automatic check (daily at 03:00 local time); the footer pill can always check by hand. The old `updateSkipped`
 setting is gone (a saved value is dropped when the settings are read), and so is "Skip this version".
 
+In the browser build (`updateSupported` false) the pill and the daily-check switch are hidden and
+Customise > Advanced shows the note "Updates come with the desktop app." (`#update-note`), hidden by
+the same `updateSupported` subscription (0.27.1).
+
 Runtime state in the app store (never saved): `updateSupported`, `updateInstallable`, `updateState`,
 `updateLatest`, `updateEntries`, `updateMessage` (a short error of the last start, download or
 install try, or `''`), `updateMode` (`now`, `next` or `null`), `updateProgress` (`{done, total}` while downloading,

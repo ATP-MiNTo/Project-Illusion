@@ -33,9 +33,18 @@ import {
 import type { AppMode } from './app-client.ts';
 import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import type { IconName } from './dom.ts';
-import { applyLook, createLookVersion, currentLookId, listLooks, saveLook } from './looks.ts';
+import { askConfirm } from './confirm-dialog.ts';
+import {
+  applyLook,
+  createLookVersion,
+  currentLookId,
+  deleteLook,
+  listLooks,
+  saveLook,
+} from './looks.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
+import { createPositionPicker } from './position-picker.ts';
 import { createSegmented } from './segmented.ts';
 import { createSlider } from './sliders.ts';
 import { createUpdateDialog, createWhatsNewDialog, percentOf } from './update-dialog.ts';
@@ -53,6 +62,8 @@ export interface AppControl {
 export interface PanelThumbs extends ThumbSource {
   requestLook(id: string, look: Look): void;
   forgetLook(id: string): void;
+  /** The live, moving preview of a whole look in `canvas`; `stopPreview` ends it. */
+  startLookPreview(look: Look, canvas: HTMLCanvasElement): void;
 }
 
 export interface PanelContext {
@@ -595,10 +606,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // fullscreen and the app button), a back button and close in the other two.
   const closeButton = iconButton('Close menu', 'close', 'close-btn');
   const fullscreenButton = iconButton('Enter fullscreen', 'fullscreen');
-  const appButton = iconButton('App settings', 'settings', 'app-btn');
   const backButton = el('button', {
     class: 'back-btn',
-    attrs: { type: 'button', 'aria-label': 'Back to looks' },
+    attrs: { type: 'button', 'aria-label': 'Back to presets' },
   });
   // The eye button is on Home, and again in the Shape section (the settings window shows only that).
   const visibilityButtons: HTMLButtonElement[] = [];
@@ -611,13 +621,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     return b;
   };
   const visibilityButton = createVisibilityButton();
-  const headerActions = el(
-    'div',
-    { class: 'header-actions' },
-    visibilityButton,
-    fullscreenButton,
-    appButton,
-  );
+  const headerActions = el('div', { class: 'header-actions' }, visibilityButton, fullscreenButton);
   const brand = el(
     'div',
     { class: 'brand' },
@@ -1039,21 +1043,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   // Music: the bubble's switches, its corner and what the helper reports.
-  const showBubbleRow = createSwitch(
-    'show-bubble',
-    'Show music bubble',
-    'showBubble',
-    'Show music bubble',
-  );
-  showBubbleRow.root.classList.add('switch-head');
+  const showBubbleRow = createSwitch('show-bubble', 'Show music bubble', 'showBubble');
   const bubbleAutoHideRow = createSwitch(
     'bubble-auto-hide',
     'Auto-hide music bubble',
     'bubbleAutoHide',
   );
-  const bubblePosition = createSegmented<BubblePosition>({
+  const bubblePosition = createPositionPicker({
     label: 'Position',
-    className: 'segmented-wrap',
     items: (Object.keys(BUBBLE_POSITION_LABELS) as BubblePosition[]).map((id) => ({
       id,
       label: BUBBLE_POSITION_LABELS[id],
@@ -1110,15 +1107,21 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el(
       'div',
       { class: 'collapse-inner' },
+      mediaStatus,
       bubbleAutoHideRow.root,
       bubblePosition.root,
-      mediaStatus,
     ),
   );
   // Updates (the desktop app only): a pill by the version, two dialogs and the switch for the
   // daily check. The pill's manual check works whatever the switch says.
   const updateCheckRow = createSwitch('update-check', 'Check for updates daily', 'updateCheck');
   updateCheckRow.root.hidden = !state.updateSupported;
+  const updateNote = el('p', {
+    class: 'note',
+    attrs: { id: 'update-note' },
+    text: 'Updates come with the desktop app.',
+  });
+  updateNote.hidden = state.updateSupported;
   // App mode (the desktop app only): the window, or the wallpaper behind the desktop icons.
   const appModeRow = createSegmented<AppMode>({
     label: 'App mode',
@@ -1306,8 +1309,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       'div',
       { class: 'section-head' },
       el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
-      showBubbleRow.root,
     ),
+    showBubbleRow.root,
     musicCollapse,
   );
   const performanceGroup = group(
@@ -1324,6 +1327,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     appModeRow.root,
     autoHideRow.root,
     updateCheckRow.root,
+    updateNote,
     allSettingsButton,
   );
   const backgroundModeGroup = group(
@@ -1362,6 +1366,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       about: 'What the picture reacts to. Point at one to try it.',
     },
     { id: 'sound', label: 'Sound', about: 'The music bubble.' },
+    { id: 'advanced', label: 'Advanced', about: 'The app, performance and notifications.' },
   ];
   const panes = new Map<StudioSection, HTMLElement>();
   const makePane = (id: StudioSection, ...children: Node[]): HTMLElement => {
@@ -1414,6 +1419,86 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const effectsPane = makePane('effects');
   const effectsTarget = createTargetSwitch('Effects for', effectsPane);
   effectsPane.append(effectsTarget.root, effectsGroup);
+  let homeEntries: LookEntry[] = [];
+  // Save as new preset: the last row of every Customise section. It only adds a preset from the
+  // settings as they are now (they are saved as they change); it applies nothing.
+  const saveOpenButton = el('button', {
+    class: 'wide-btn save-look-btn',
+    text: 'Save as new preset',
+    attrs: { type: 'button', 'aria-expanded': 'false' },
+  });
+  const nameInput = el('input', {
+    class: 'text-input',
+    attrs: {
+      type: 'text',
+      id: 'look-name',
+      'aria-label': 'Preset name',
+      maxlength: String(LOOK_NAME_MAX),
+      autocomplete: 'off',
+      placeholder: 'Name this preset',
+    },
+  });
+  const nameSaveButton = el('button', {
+    class: 'wide-btn look-save-btn',
+    text: 'Save',
+    attrs: { type: 'button' },
+  });
+  const saveRow = el('div', { class: 'look-save' }, nameInput, nameSaveButton);
+  saveRow.hidden = true;
+  const saveStatus = el('p', { class: 'note save-status', attrs: { role: 'status' } });
+  const closeSave = (focusOpen: boolean): void => {
+    saveRow.hidden = true;
+    nameInput.value = '';
+    saveOpenButton.setAttribute('aria-expanded', 'false');
+    if (focusOpen) saveOpenButton.focus({ preventScroll: true });
+  };
+  const fullText = `You can keep ${String(LOOKS_MAX)} presets. Delete one to save another.`;
+  saveOpenButton.addEventListener('click', () => {
+    // The list is read again: another window may have changed it.
+    homeEntries = listLooks();
+    if (homeEntries.length >= LOOKS_MAX) {
+      saveStatus.textContent = fullText;
+      return;
+    }
+    saveStatus.textContent = '';
+    saveRow.hidden = false;
+    saveOpenButton.setAttribute('aria-expanded', 'true');
+    nameInput.focus({ preventScroll: true });
+  });
+  const saveCurrentLook = (): void => {
+    const out = saveLook(homeEntries, nameInput.value, lookOf(store.get()));
+    switch (out.status) {
+      case 'saved':
+        // The Home grid is drawn from the list the next time Home shows.
+        homeEntries = out.entries;
+        saveStatus.textContent = `Saved as ${out.entry.name}.`;
+        closeSave(true);
+        break;
+      case 'name':
+        saveStatus.textContent = 'Type a name first.';
+        break;
+      case 'full':
+        saveStatus.textContent = fullText;
+        break;
+      case 'failed':
+        saveStatus.textContent = "The preset couldn't be saved.";
+        break;
+    }
+  };
+  nameSaveButton.addEventListener('click', saveCurrentLook);
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveCurrentLook();
+    } else if (e.key === 'Escape') {
+      // Cancels the name, not the menu.
+      e.preventDefault();
+      e.stopPropagation();
+      closeSave(true);
+    }
+  });
+  const savePresetRow = el('div', { class: 'save-preset' }, saveOpenButton, saveRow, saveStatus);
+
   const studioContent = el(
     'div',
     { class: 'studio-content' },
@@ -1424,7 +1509,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     effectsPane,
     makePane('reactions', reactionsGroup),
     makePane('sound', musicSection),
+    makePane('advanced', menuGroup, performanceGroup, notificationsSection),
     tryNote,
+    savePresetRow,
   );
   const navButtons = new Map<StudioSection, HTMLButtonElement>();
   const studioNav = el('nav', { class: 'studio-nav', attrs: { 'aria-label': 'Customise' } });
@@ -1447,17 +1534,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
   studioView.hidden = true;
 
-  // Home: the saved looks, Surprise me, Save as a look, three quick sliders and Customise.
-  let homeEntries: LookEntry[] = [];
+  // Home: the saved presets, Random, three quick sliders and Customise.
   let homeSignature = '';
-  const homeCards = new Map<string, { readonly card: HTMLElement; readonly button: HTMLElement }>();
+  interface HomeCard {
+    readonly card: HTMLElement;
+    readonly button: HTMLElement;
+    readonly live: HTMLCanvasElement;
+  }
+  const homeCards = new Map<string, HomeCard>();
   const lookGrid = el('div', {
     class: 'look-grid is-home',
-    attrs: { role: 'list', 'aria-label': 'Looks' },
+    attrs: { role: 'list', 'aria-label': 'Presets' },
   });
-  const lookEmpty = el('p', { class: 'note', text: 'No looks yet. Save one below.' });
+  const lookEmpty = el('p', { class: 'note', text: 'No presets. Save one in Customise.' });
   lookEmpty.hidden = true;
-  const lookNote = el('p', { class: 'note', attrs: { role: 'status' } });
   const homeVisible = (): boolean => {
     const s = store.get();
     return s.panelOpen && s.view === 'home';
@@ -1475,14 +1565,64 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       c.button.setAttribute('aria-pressed', String(on));
     }
   };
+  // The one card that shows its preset moving. Reduced motion and the settings window never do.
+  const reduceMotionQuery =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+  let liveCard: HomeCard | null = null;
+  const stopHomeLive = (): void => {
+    const c = liveCard;
+    if (!c) return;
+    liveCard = null;
+    ctx.thumbs.stopPreview();
+    c.live.hidden = true;
+    c.card.classList.remove('is-live');
+  };
+  const startHomeLive = (entry: LookEntry): void => {
+    const c = homeCards.get(entry.id);
+    if (!c || liveCard === c) return;
+    if (ctx.settingsWindow || store.get().reducedMotion || reduceMotionQuery?.matches === true) {
+      return;
+    }
+    stopHomeLive();
+    liveCard = c;
+    ctx.thumbs.startLookPreview(entry.look, c.live);
+    c.live.hidden = false;
+    c.card.classList.add('is-live');
+  };
+  /** Asks, then deletes the preset (the starters too) and writes the list. */
+  const removeHomeLook = (entry: LookEntry): void => {
+    void (async () => {
+      stopHomeLive();
+      const { answer } = await askConfirm({
+        title: `Delete "${entry.name}"?`,
+        text: ['This preset is removed. Your current look stays as it is.'],
+        buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
+        host: menu,
+      });
+      if (answer !== 'delete') return;
+      const at = homeEntries.findIndex((e) => e.id === entry.id);
+      const out = deleteLook(homeEntries, entry.id);
+      if (out.status === 'failed') return;
+      // Missing: another window deleted it first; the list is read again.
+      renderLooks(out.status === 'deleted' ? out.entries : listLooks());
+      const next = homeEntries[Math.min(at, homeEntries.length - 1)];
+      const target = next ? homeCards.get(next.id)?.button : customiseButton;
+      target?.focus({ preventScroll: true });
+    })();
+  };
   const makeHomeCard = (entry: LookEntry): HTMLElement => {
     const canvas = ctx.thumbs.canvasFor('look', entry.id);
     canvas.classList.add('tile-image');
     canvas.setAttribute('aria-hidden', 'true');
+    const live = el('canvas', { class: 'tile-live' });
+    live.setAttribute('aria-hidden', 'true');
+    live.hidden = true;
     const open = el(
       'button',
       { class: 'look-open', attrs: { type: 'button', 'aria-pressed': 'false' } },
-      el('span', { class: 'look-thumb' }, canvas),
+      el('span', { class: 'look-thumb' }, canvas, live),
       el(
         'span',
         { class: 'look-label' },
@@ -1494,18 +1634,40 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       applyLook(ctx, entry);
       // The picker tiles stand in the colours of the look: they are due again.
       settleColour(ctx, 'both');
-      lookNote.textContent = `Applied ${entry.name}.`;
     });
-    const card = el('div', { class: 'look-card', attrs: { role: 'listitem' } }, open);
-    homeCards.set(entry.id, { card, button: open });
+    // Mouse and pen only (a touch tap just applies), and the keyboard focus ring.
+    open.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') startHomeLive(entry);
+    });
+    open.addEventListener('pointerleave', () => {
+      if (!open.matches(':focus-visible')) stopHomeLive();
+    });
+    open.addEventListener('focus', () => {
+      if (open.matches(':focus-visible')) startHomeLive(entry);
+    });
+    open.addEventListener('blur', stopHomeLive);
+    const del = el(
+      'button',
+      {
+        class: 'look-delete',
+        attrs: { type: 'button', 'aria-label': `Delete ${entry.name}`, title: 'Delete' },
+      },
+      icon('close', 14),
+    );
+    del.addEventListener('click', () => {
+      removeHomeLook(entry);
+    });
+    const card = el('div', { class: 'look-card', attrs: { role: 'listitem' } }, open, del);
+    homeCards.set(entry.id, { card, button: open, live });
     return card;
   };
   /** Draws the grid for `entries`. The cards are rebuilt only when an id, a name or a look changed. */
-  const renderLooks = (entries: LookEntry[]): void => {
+  function renderLooks(entries: LookEntry[]): void {
     homeEntries = entries;
     const signature = entries.map((e) => `${e.id}\n${e.name}\n${lookKey(e.look)}`).join('\n\n');
     if (signature !== homeSignature) {
       homeSignature = signature;
+      stopHomeLive();
       const keep = new Set(entries.map((e) => e.id));
       for (const id of homeCards.keys()) {
         if (!keep.has(id)) ctx.thumbs.forgetLook(id);
@@ -1516,11 +1678,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     }
     markHomeActive();
     requestHomeLooks();
-  };
+  }
 
   const surpriseButton = el('button', {
     class: 'wide-btn surprise-btn',
-    text: 'Surprise me',
+    text: 'Random',
     attrs: { type: 'button' },
   });
   const pickOther = <T extends { readonly id: string }>(list: readonly T[], current: string): T => {
@@ -1537,79 +1699,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       backgroundHue: Math.floor(Math.random() * 361),
     });
     settleColour(ctx, 'both');
-    lookNote.textContent = 'Surprise!';
-  });
-
-  const saveOpenButton = el('button', {
-    class: 'wide-btn save-look-btn',
-    text: 'Save as a look',
-    attrs: { type: 'button', 'aria-expanded': 'false' },
-  });
-  const nameInput = el('input', {
-    class: 'text-input',
-    attrs: {
-      type: 'text',
-      id: 'look-name',
-      'aria-label': 'Look name',
-      maxlength: String(LOOK_NAME_MAX),
-      autocomplete: 'off',
-      placeholder: 'Name this look',
-    },
-  });
-  const nameSaveButton = el('button', {
-    class: 'wide-btn look-save-btn',
-    text: 'Save',
-    attrs: { type: 'button' },
-  });
-  const saveRow = el('div', { class: 'look-save' }, nameInput, nameSaveButton);
-  saveRow.hidden = true;
-  const closeSave = (focusOpen: boolean): void => {
-    saveRow.hidden = true;
-    nameInput.value = '';
-    saveOpenButton.setAttribute('aria-expanded', 'false');
-    if (focusOpen) saveOpenButton.focus({ preventScroll: true });
-  };
-  const fullText = `You can keep ${String(LOOKS_MAX)} looks. Delete one to save another.`;
-  saveOpenButton.addEventListener('click', () => {
-    if (homeEntries.length >= LOOKS_MAX) {
-      lookNote.textContent = fullText;
-      return;
-    }
-    lookNote.textContent = '';
-    saveRow.hidden = false;
-    saveOpenButton.setAttribute('aria-expanded', 'true');
-    nameInput.focus({ preventScroll: true });
-  });
-  const saveCurrentLook = (): void => {
-    const out = saveLook(homeEntries, nameInput.value, lookOf(store.get()));
-    switch (out.status) {
-      case 'saved':
-        renderLooks(out.entries);
-        lookNote.textContent = `Saved ${out.entry.name}.`;
-        closeSave(true);
-        break;
-      case 'name':
-        lookNote.textContent = 'Type a name first.';
-        break;
-      case 'full':
-        lookNote.textContent = fullText;
-        break;
-      case 'failed':
-        lookNote.textContent = "The look couldn't be saved.";
-        break;
-    }
-  };
-  nameSaveButton.addEventListener('click', saveCurrentLook);
-  nameInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      saveCurrentLook();
-    } else if (e.key === 'Escape') {
-      // Cancels the name, not the menu.
-      e.preventDefault();
-      e.stopPropagation();
-      closeSave(true);
-    }
   });
 
   const customiseButton = el('button', {
@@ -1626,13 +1715,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       el(
         'div',
         { class: 'section-head' },
-        el('h2', { class: 'section-title', text: 'Looks', attrs: { id: 'looks-heading' } }),
+        el('h2', { class: 'section-title', text: 'Presets', attrs: { id: 'looks-heading' } }),
       ),
       lookGrid,
       lookEmpty,
-      el('div', { class: 'home-actions' }, surpriseButton, saveOpenButton),
-      saveRow,
-      lookNote,
+      el('div', { class: 'home-actions' }, surpriseButton),
     ),
     el('hr', { class: 'separator' }),
     el(
@@ -1650,20 +1737,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     customiseButton,
   );
 
-  // The App view: what is about the app and the helper, not the look.
-  const appView = el(
-    'section',
-    { class: 'view view-app', attrs: { id: 'view-app', 'aria-label': 'App' } },
-    menuGroup,
-    performanceGroup,
-    notificationsSection,
-  );
-  appView.hidden = true;
-
   const panelScroll = el(
     'div',
     { class: 'panel-scroll' },
-    el('div', { class: 'views' }, homeView, studioView, appView),
+    el('div', { class: 'views' }, homeView, studioView),
     el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
   );
   const panel = el(
@@ -1695,9 +1772,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
   fullscreenButton.addEventListener('click', () => {
     ctx.toggleFullscreen();
-  });
-  appButton.addEventListener('click', () => {
-    ctx.preview({ view: 'app' });
   });
   customiseButton.addEventListener('click', () => {
     ctx.preview({ view: 'studio' });
@@ -1743,7 +1817,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       if (open) {
         // Opening always lands on Home, with the saved looks read once for this visit.
         closeSave(false);
-        lookNote.textContent = '';
+        saveStatus.textContent = '';
+        stopHomeLive();
         if (!ctx.settingsWindow) renderLooks(listLooks());
         focusOnViewChange = false;
         ctx.preview({ view: 'home' });
@@ -1763,25 +1838,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       panel.classList.toggle('is-sub', view !== 'home');
       homeView.hidden = view !== 'home';
       studioView.hidden = view !== 'studio';
-      appView.hidden = view !== 'app';
       brand.hidden = view !== 'home';
       headerActions.hidden = view !== 'home';
       backButton.hidden = view === 'home';
-      backButton.textContent = view === 'app' ? '‹ App' : '‹ Customise';
+      backButton.textContent = '‹ Customise';
       showSection();
+      // A preset saved in Customise shows its card when Home shows again (nothing changes if not).
+      if (view === 'home' && !ctx.settingsWindow) renderLooks(homeEntries);
       requestHomeLooks();
       if (view === previous) return;
       panelScroll.scrollTop = 0;
       // The control that was pressed has gone: the focus goes to the one that took its place.
       if (focusOnViewChange && store.get().panelOpen) {
         const target =
-          view === 'studio'
-            ? navButtons.get(store.get().studioSection)
-            : view === 'app'
-              ? backButton
-              : previous === 'studio'
-                ? customiseButton
-                : appButton;
+          view === 'studio' ? navButtons.get(store.get().studioSection) : customiseButton;
         target?.focus({ preventScroll: true });
       }
     },
@@ -1858,7 +1928,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     () => {
       const s = store.get();
       mediaStatus.textContent = !s.mediaAvailable
-        ? 'Not available on this system'
+        ? 'Music info is not available on this system.'
         : !s.mediaActive
           ? 'Nothing playing'
           : s.mediaApp
@@ -2220,6 +2290,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.updateSupported,
     (supported) => {
       updateCheckRow.root.hidden = !supported;
+      updateNote.hidden = supported;
     },
   );
   store.subscribe(

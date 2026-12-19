@@ -37,26 +37,29 @@ terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often ha
 Full-screen background, one object centred, burger button top left. The button expands with a
 transition into a larger panel. The product name is "Project Illusion".
 
-The menu has three views in the same panel (0.27.0): Home, the Customise studio and App. The header and a
+The menu has two views in the same panel: Home and the Customise studio (the App view became the Advanced section of the studio in 0.27.1). The header and a
 shared bottom (the fullscreen note and the footer) stay in place; the middle changes. Opening the
 menu always lands on Home. The view is not saved.
 
 Home (340 px wide). Header row: close button "X" on the left; logo (a small endless triangle,
-spinning slowly) and "Project Illusion"; then three icon buttons: hide or show the object (an eye with
-a slash hides it, a plain eye reveals it), fullscreen (four rounded corner brackets) and the gear
-"App settings". Separator line. Then:
+spinning slowly) and "Project Illusion"; then two icon buttons: hide or show the object (an eye with
+a slash hides it, a plain eye reveals it) and fullscreen (four rounded corner brackets). Separator line. Then:
 
-1. "Looks": a grid of cards, each a small picture of a saved look and its name. The saved looks, or
-   the four starters while none is saved (see [presets.md](features/presets.md)). A click applies the look; the card of the look
-   the settings hold now is marked. "Surprise me" (a random object, background and colours) and "Save as a
-   look" (a name field in place; Enter saves, Escape cancels; at 24 looks it says so) sit under the grid
+1. "Presets": a grid of cards, each a small picture of a saved preset and its name. The saved presets, or
+   the four starters while none was ever saved (see [presets.md](features/presets.md)). A click applies the preset; the card of the preset
+   the settings hold now is marked. Pointing at a card with a mouse or pen, or focusing it with the keyboard,
+   plays that preset live in its picture (not under reduced motion). A small x on each card (on hover and on
+   focus) deletes the preset after a question, the starters too; they do not come back. "Random" (a random
+   object, background and colours) sits under the grid. No confirmation text is shown on Home
 2. "Quick changes": "Calm ↔ Lively" (one slider for the motion of the object and the background
    together), "Colour" (one hue for both) and "Size" (50% to 150%)
 3. "Customise…", which opens the studio
 
 Customise (600 px wide, narrower in a narrow window). Header: "‹ Customise" (back to Home) and close.
-A side list: Shape, Scene, Colour, Motion, Effects, Reactions, Sound; one section shows at a time, each
-with a line of text. In a narrow window the list sits on top.
+A side list: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced; one section shows at a time, each
+with a line of text. In a narrow window the list sits on top. Under every section, at the bottom, a "Save as new preset" button
+opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it only adds a preset from the
+settings as they are now and applies nothing.
 
 - Shape: the object picker (one scrolling row), Size, the "Spin" switch (only while the cube is
   selected), the "Floating" switch (section 5.2) and the hide or show button
@@ -75,13 +78,13 @@ with a line of text. In a narrow window the list sits on top.
   just toggles. The Sound tiles do not try
 - Reactions: tiles for Cursor and Keyboard (both on by default), "Sound level" and "Sound frequency"
   (both off by default), the "Sound sensitivity" slider and a status line (section 5.3)
-- Sound: a "Show music bubble" switch (default on, named for screen readers). While it is off the
-  rest folds away. Below it: the "Auto-hide music bubble" switch (default off), the "Position" control
-  (a 3 by 2 grid: Top left, Top centre, Top right, Bottom left, Bottom centre, Bottom right; default Bottom
-  right) and a status line: "Not available on this system", "Nothing playing", "Playing from <app>" or
+- Sound: a "Show music bubble" row (the label on the left, the switch on the right; default on). While it is off the
+  rest folds away. Below it: the "Auto-hide music bubble" switch (default off), the "Position" picker
+  (a small rectangle for the screen with six squares: Top left, Top centre, Top right, Bottom left, Bottom centre, Bottom right; default Bottom
+  right) and a status line: "Music info is not available on this system.", "Nothing playing", "Playing from <app>" or
   "Playing" (section 5.8)
 
-App (340 px wide; the gear opens it). Header: "‹ App" and close. The "Menu" group: the app mode (desktop
+Advanced (the last Customise section; it was the App view before 0.27.1). The "Menu" group: the app mode (desktop
 app only), the auto-hide menu button toggle (default off), in the desktop app only the "Check for
 updates daily" switch (default on) and the "All settings" button. Then "Performance": "Quality" label
 with the current quality beside it, then the quality slider; "Update interval" label with the current
@@ -365,7 +368,7 @@ failed) while the app runs, a small dark pill appears in the top right corner fo
 of message, its title and, when there is one, its body, then fades. Several messages show one after
 the other (up to 5 wait). It can be dismissed by click, Enter, Escape or its close button. A failed
 CI run has a red accent and a merged pull request a green one. Each message also gives the
-background a short reaction (a few presses at fixed points). Two switches in the App view, "Show
+background a short reaction (a few presses at fixed points). Two switches in Customise > Advanced, "Show
 notifications" and "Notification reactions", turn them off. Messages more than 10 minutes old when
 they arrive are never shown. Run without HomeBase (no token), the Notifications section of the
 panel is hidden until the app can connect. See [notifications.md](features/notifications.md).
@@ -450,7 +453,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Backgrounds | All eight animated |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
 | Rotation | One button, clockwise or counter-clockwise, for the shapes that turn (three, and the cube with Spin on) |
-| Panel order | Home: Looks, Quick changes, Customise. Customise: Shape, Scene, Colour, Motion, Effects, Reactions, Sound. App: Menu, Performance, Notifications |
+| Panel order | Home: Presets, Quick changes, Customise. Customise: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced (Menu, Performance, Notifications) |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
 | Cafe wall motion | Neighbouring rows slide opposite ways |

@@ -33,6 +33,7 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
    the queue waits for the next open. No tile is drawn while a live preview runs or the graphics
    context is lost.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
+   Since 0.27.1 the Home preset cards use the same machinery: `Thumbnails.startLookPreview(look, canvas)` plays a whole look (its background and object in its own colours, speeds, spin and direction; no effects) in a canvas over the card's picture; see [app-shell.md](app-shell.md).
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
 4. A thumbnail is drawn into one 144 by 108 render target on the main renderer, read into one
    reused buffer and put straight into the tile's canvas with `putImageData` (no PNG, no `<img>`,

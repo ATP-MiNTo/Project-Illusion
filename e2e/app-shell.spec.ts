@@ -25,30 +25,34 @@ test('the burger opens the panel and the close button closes it', async ({ page 
   await expect(panel).toHaveAttribute('inert', '');
 });
 
-test('opening the menu lands on Home with the looks, and Customise and App reach their views', async ({
+test('opening the menu lands on Home with the presets, and Customise reaches Advanced', async ({
   page,
 }) => {
   await page.locator('button.burger').click();
   const home = page.locator('#view-home');
   const studio = page.locator('#view-studio');
-  const app = page.locator('#view-app');
   await expect(home).toBeVisible();
   await expect(studio).toBeHidden();
-  await expect(app).toBeHidden();
 
   await page.locator('button.customise-btn').click();
   await expect(studio).toBeVisible();
   await expect(home).toBeHidden();
   await expect(page.locator('#panel')).toHaveClass(/is-studio/);
-  await expect(page.locator('button.back-btn')).toHaveAttribute('aria-label', 'Back to looks');
+  await expect(page.locator('button.back-btn')).toHaveAttribute('aria-label', 'Back to presets');
 
   await page.locator('button.back-btn').click();
   await expect(home).toBeVisible();
   await expect(page.locator('#panel')).not.toHaveClass(/is-studio/);
 
-  await page.locator('button.app-btn').click();
-  await expect(app).toBeVisible();
-  await expect(home).toBeHidden();
+  // The gear is gone: the app settings are the last Customise section.
+  await expect(page.locator('button.app-btn')).toHaveCount(0);
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=advanced]').click();
+  const advanced = page.locator('#studio-advanced');
+  await expect(advanced).toBeVisible();
+  await expect(advanced.getByRole('heading', { name: 'Menu' })).toBeVisible();
+  await expect(advanced.getByRole('heading', { name: 'Performance' })).toBeVisible();
+  await expect(advanced.getByText('Updates come with the desktop app.')).toBeVisible();
   await page.locator('button.back-btn').click();
   await expect(home).toBeVisible();
 });

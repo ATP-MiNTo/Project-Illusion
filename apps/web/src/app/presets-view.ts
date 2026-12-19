@@ -12,7 +12,7 @@ import { saveLooks } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { el, icon } from './dom.ts';
-import { applyLook, listLooks, saveLook } from './looks.ts';
+import { applyLook, deleteLook, listLooks, saveLook } from './looks.ts';
 import type { LookThumbSource } from './settings-thumbs.ts';
 
 export interface PresetsContext {
@@ -201,9 +201,13 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
       });
       if (answer !== 'delete') return;
-      if (store(entries.filter((e) => e.id !== entry.id))) {
+      const out = deleteLook(entries, entry.id);
+      if (out.status === 'deleted') {
+        entries = out.entries;
         ctx.thumbs.forgetLook(entry.id);
         say(`Deleted ${entry.name}.`);
+      } else if (out.status === 'failed') {
+        say("Presets couldn't be saved.");
       }
       render();
     })();

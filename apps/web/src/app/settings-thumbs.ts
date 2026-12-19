@@ -81,6 +81,11 @@ export class LazyThumbs implements ThumbSource, LookThumbSource {
     this.kick();
   }
 
+  startLookPreview(look: Look, canvas: HTMLCanvasElement): void {
+    this.ensure()?.thumbs.startLookPreview(look, canvas);
+    this.kick();
+  }
+
   stopPreview(): void {
     this.runtime?.thumbs.stopPreview();
   }

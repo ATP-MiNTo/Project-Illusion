@@ -1,11 +1,13 @@
 import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
 import { deriveTheme } from '@pi/colour';
+import type { Theme } from '@pi/colour';
 import { lookKey } from '@pi/schema';
 import type { BackgroundId, Look, ObjectId } from '@pi/schema';
 import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
 import { findObject, OBJECTS } from '../objects/registry.ts';
+import { canSpin } from '../objects/types.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
 import type { Stage } from './stage.ts';
 import type { RenderTheme } from './theme.ts';
@@ -53,6 +55,16 @@ interface Preview {
   readonly context: CanvasRenderingContext2D;
   readonly object: ObjectInstance | null;
   readonly background: BackgroundInstance | null;
+  /** A look preview only: the look's own colours, put on the shared theme for each draw. */
+  readonly theme: Theme | null;
+  /** Multiplies the real time of each layer (1 for a shape preview). */
+  readonly objectSpeed: number;
+  readonly backgroundSpeed: number;
+  /** 1 forward, -1 when the look reverses a background that runs its clock backwards. */
+  readonly sign: number;
+  readonly spin: number;
+  readonly canSpin: boolean;
+  readonly floating: boolean;
 }
 
 /** The one live thing a tile is drawn from. Kept for the session, so its shader program stays. */
@@ -372,10 +384,65 @@ export class Thumbnails {
     canvas.height = THUMB_HEIGHT;
     const slot = this.slotFor(kind, id);
     this.restPose(slot);
-    this.frame.canSpin = kind === 'object' && findObject(id as ObjectId).spinning;
     this.attach(slot);
     this.previewTime = 0;
-    this.preview = { canvas, context, object: slot.object, background: slot.background };
+    this.preview = {
+      canvas,
+      context,
+      object: slot.object,
+      background: slot.background,
+      theme: null,
+      objectSpeed: 1,
+      backgroundSpeed: 1,
+      sign: 1,
+      spin: 1,
+      canSpin: kind === 'object' && findObject(id as ObjectId).spinning,
+      floating: true,
+    };
+  }
+
+  /**
+   * Starts the live preview of a whole look in `canvas` (pixels upside down, like a tile): its
+   * background and object in its own colours, at its own speeds, spin and direction. Effects, the
+   * sound and the cursor are left out. The theme of the look is built here, once; each frame puts
+   * it on the shared theme for the draw and puts the old one back, so the scene is not touched.
+   */
+  startLookPreview(look: Look, canvas: HTMLCanvasElement): void {
+    this.stopPreview();
+    const context = canvas.getContext('2d');
+    if (!context || this.viewport.contextLost) return;
+    canvas.width = THUMB_WIDTH;
+    canvas.height = THUMB_HEIGHT;
+    const object = this.slotFor('object', look.object);
+    const background = this.slotFor('background', look.background);
+    this.restPose(object);
+    this.restPose(background);
+    this.attach(background);
+    this.attach(object);
+    object.object?.root.scale.setScalar(LOOK_OBJECT_SCALE);
+    const objectEntry = findObject(look.object);
+    const backgroundEntry = findBackground(look.background);
+    const reverses =
+      look.backgroundDirection === 'reverse' &&
+      backgroundEntry.direction !== undefined &&
+      backgroundEntry.directionMode !== 'slant';
+    this.previewTime = 0;
+    this.preview = {
+      canvas,
+      context,
+      object: object.object,
+      background: background.background,
+      theme: deriveTheme(
+        { hue: look.objectHue, strength: look.objectStrength },
+        { hue: look.backgroundHue, strength: look.backgroundStrength },
+      ),
+      objectSpeed: look.objectSpeed,
+      backgroundSpeed: look.backgroundSpeed,
+      sign: reverses ? -1 : 1,
+      spin: look.spin === 'cw' ? 1 : -1,
+      canSpin: canSpin(objectEntry, look.cubeSpin),
+      floating: look.floating,
+    };
   }
 
   stopPreview(): void {
@@ -398,14 +465,27 @@ export class Thumbnails {
     // Real time is collected until a redraw is due, so the preview runs at its true speed.
     this.previewTime += dt;
     if (this.previewTime < PREVIEW_INTERVAL - 0.002) return true;
-    p.object?.update(this.previewTime, this.frame);
-    const bf = this.backgroundFrame;
-    bf.dt = this.previewTime;
-    bf.dtReact = this.previewTime;
-    bf.dtReal = this.previewTime;
-    p.background?.update(bf, this.input);
+    const elapsed = this.previewTime;
     this.previewTime = 0;
+    const previous = this.theme.current;
+    if (p.theme) this.theme.set(p.theme);
+    const frame = this.frame;
+    frame.spin = p.spin;
+    frame.canSpin = p.canSpin;
+    frame.floating = p.floating;
+    if (p.objectSpeed > 0) {
+      p.object?.update(elapsed * p.objectSpeed, frame);
+    }
+    // The shape follows the theme this frame, even when it stands still: a look in its own colours.
+    if (p.theme) p.object?.syncEffects(this.stage.plainEnv.star);
+    const bf = this.backgroundFrame;
+    bf.dt = elapsed * p.backgroundSpeed * p.sign;
+    bf.dtReact = elapsed * Math.min(p.backgroundSpeed, 2);
+    bf.dtReal = elapsed;
+    bf.sign = p.sign;
+    p.background?.update(bf, this.input);
     this.draw();
+    if (p.theme && previous) this.theme.set(previous);
     p.context.putImageData(this.image, 0, 0);
     return true;
   }

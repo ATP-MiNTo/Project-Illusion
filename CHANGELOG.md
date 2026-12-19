@@ -6,6 +6,38 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.27.1] - 2026-12-19
+
+### Added
+
+- Preset cards on Home move when you point at them (mouse or pen) or focus them with the keyboard:
+  the preset plays live in its picture, one at a time, and stops when you leave. Not with reduced
+  motion.
+- A delete button (a small x) on each Home preset card, shown on hover and on focus. It asks first.
+  The four built-in presets can be deleted too, and they do not come back after an update.
+- "Save as new preset" under every Customise section. It only adds a preset from your current
+  settings and applies nothing.
+- A new "Advanced" section in Customise with the app mode, performance and notifications settings.
+- In the browser build, where there are no updates, Advanced says "Updates come with the desktop
+  app." in place of the update switch.
+
+### Changed
+
+- "Looks" is now "Presets" and "Surprise me" is now "Random" in the menu. Home no longer shows the
+  "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
+- The music bubble Position is now a small screen with six squares to pick from (arrow keys, Home
+  and End work too).
+- Presets are deleted through one shared rule in `app/looks.ts`, also used by the settings window.
+
+### Removed
+
+- The gear button and the App view. Their settings are in Customise > Advanced.
+
+### Fixed
+
+- The "Show music bubble" switch no longer floats alone under the Sound text: it is a normal row
+  with its label, in the menu and in the settings window.
+
 ## [0.27.0] - 2026-12-19
 
 ### Added

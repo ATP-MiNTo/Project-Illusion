@@ -43,12 +43,12 @@ the loop uses the effective speed.
 ### Pages and the menu's sections (0.27.0)
 
 The settings window builds its pages from the same `createPanel` parts as the window-mode menu
-(`PanelSections`), never from the menu's Home, Customise or App chrome. The Look page shows the
+(`PanelSections`), never from the menu's Home or Customise chrome. The Look page shows the
 Shape, Scene and Colour groups; Motion shows the Motion, Effects and Reactions groups (both halves
 of Motion and Effects, Object and Background, one under the other, with the picture tiles but no
 hover try, because the window has no scene); Music shows the Music group; Notifications the
 Notifications group (hidden until available); Performance the Performance group; General the Menu
-group, which the menu shows in its App view. The hide-object eye is in the Shape group heading, so
+group, which the menu shows in Customise > Advanced. The hide-object eye is in the Shape group heading, so
 the Look page still has it. Every control of the menu is on a settings page.
 
 ### Import, export and reset (0.23.0)

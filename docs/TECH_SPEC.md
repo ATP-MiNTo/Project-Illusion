@@ -539,14 +539,14 @@ and may press the background's key reaction (see [notifications.md](features/not
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
 - The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a header and a shared bottom
-  around three views (Home, the Customise studio, App), in one `aside.panel`. `view` and
+  around two views (Home and the Customise studio, whose last section is Advanced), in one `aside.panel`. `view` and
   `studioSection` are runtime state in the store; opening the menu resets the view to Home. The
   studio widens the panel (`.panel.is-studio`, 600 px clamped to the window, no width transition so
   the object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
   change plays a short CSS rise (transform and opacity only), instant with reduced motion, and moves
-  focus to the control that replaces the pressed one. Home reads the saved looks once per open
-  (`app/looks.ts` holds the list, apply and save rules, shared with the settings window's Presets
-  page) and keeps its cards until an id, name or look changes. The effect tiles keep their switch
+  focus to the control that replaces the pressed one. Home reads the saved presets once per open
+  (`app/looks.ts` holds the list, apply, save and delete rules, shared with the settings window's Presets
+  page; the last delete stores an empty list, so the starters never return) and keeps its cards until an id, name or look changes. The effect tiles keep their switch
   input and id, show the saved value while a hover or focus try previews the other one with
   `preview` (restored on leave, blur, section or view change and close; a click commits it), and the
   sound tiles never try. Icon buttons are real buttons with accessible names. The header logo needs no
@@ -634,7 +634,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   Notifications: the webhook checks in order, the signature and timestamp, the envelope, dedupe,
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
-- Playwright: start-up, menu and its order, the three views, Home's looks and the hover try, direction labels per
+- Playwright: start-up, menu and its order, the two views, Home's presets (delete, live hover) and the hover try, the bubble position picker, direction labels per
   background, reaction switches, Spin shown only for the cube and the Rotation button following it,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
@@ -651,7 +651,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Present since 0.26.1: a first set of Playwright checks in `e2e/` (`pnpm e2e`): start-up, the menu
-  and its three views and the looks, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
+  and its two views and the presets, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
   settings window, the helper guard answers and a fake helper for the music bubble and Max on battery.
   The rest of the Playwright list above is still the plan. `test:scripts` does not exist yet and the
   e2e build with test hooks is not made. The Rust desktop app has unit tests (`cargo test` in

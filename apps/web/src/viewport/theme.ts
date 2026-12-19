@@ -24,19 +24,20 @@ export class RenderTheme {
 
   set(theme: Theme): void {
     this.current = theme;
-    const put = (c: Color, v: Rgb): void => {
-      c.setRGB(v[0], v[1], v[2]);
-    };
-    put(this.top, theme.top);
-    put(this.left, theme.left);
-    put(this.right, theme.right);
-    put(this.dark, theme.dark);
-    put(this.highlight, theme.highlight);
-    put(this.bgDark, theme.bgDark);
-    put(this.bgMid, theme.bgMid);
-    put(this.bgLine, theme.bgLine);
-    put(this.bgAccent, theme.bgAccent);
-    put(this.fraserMid, theme.fraserMid);
+    this.put(this.top, theme.top);
+    this.put(this.left, theme.left);
+    this.put(this.right, theme.right);
+    this.put(this.dark, theme.dark);
+    this.put(this.highlight, theme.highlight);
+    this.put(this.bgDark, theme.bgDark);
+    this.put(this.bgMid, theme.bgMid);
+    this.put(this.bgLine, theme.bgLine);
+    this.put(this.bgAccent, theme.bgAccent);
+    this.put(this.fraserMid, theme.fraserMid);
     this.version += 1;
+  }
+
+  private put(c: Color, v: Rgb): void {
+    c.setRGB(v[0], v[1], v[2]);
   }
 }
