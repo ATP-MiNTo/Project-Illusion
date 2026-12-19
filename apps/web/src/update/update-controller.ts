@@ -1,4 +1,6 @@
+import { loadUpdateCheckedAt, saveUpdateCheckedAt } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
+import { isCheckDue, nextCheckAfter } from './check-schedule.ts';
 import {
   checkUpdate,
   deferUpdate,
@@ -9,7 +11,8 @@ import {
 } from './update-client.ts';
 import type { UpdateEntry, UpdateSnapshot } from './update-client.ts';
 
-export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+/** After an automatic check that failed, the next try waits at least this long. */
+export const RETRY_AFTER_MS = 30 * 60 * 1000;
 /** How often the state is read while a download or an install runs. */
 export const POLL_MS = 1000;
 /** How long the pill shows "Up to date" or "Couldn't check" after a manual check. */
@@ -66,9 +69,14 @@ function sameEntries(a: readonly UpdateEntry[], b: readonly UpdateEntry[]): bool
 }
 
 /**
- * Drives the desktop app's updater from the page. The daily check honours the "Check for updates"
- * setting: one at start, then one every 24 hours while the page is open, held by one timer; a
- * check that falls due while the tab is hidden runs when it shows again, and none overlaps another.
+ * Drives the desktop app's updater from the page. The automatic check honours the "Check for
+ * updates" setting and is due at 03:00 in the computer's local time (see `check-schedule.ts`). One
+ * timer waits for the next 03:00 and is re-armed after it fires and when the tab shows again (a
+ * sleep, a time-zone or a clock change). A check that was missed (the app was closed or asleep at
+ * the last 03:00, or none ever ran) runs at start. The time of the last finished check is kept in
+ * `persistence/`. A check that falls due while the tab is hidden runs when it shows again, and
+ * none overlaps another. Only the controller made with `schedule: true` (the main window) does
+ * this; the settings window's one only reads the state and runs manual checks.
  * The pill's manual check runs whatever the setting says. A check puts the state at "checking"
  * while it is in flight (only from idle, none or error, so an offer never flickers) and, for a
  * manual one, flashes "Up to date" or "Couldn't check" for 3 s (one timer).
@@ -88,8 +96,9 @@ export class UpdateController implements UpdateActions {
   private flashTimer = 0;
   private countdownTimer = 0;
   private busy = false;
-  private due = true;
   private lastCheckAt: number | null = null;
+  /** After a failed automatic check: no new automatic try before this time. */
+  private retryAt = 0;
   private started = false;
   private unsubscribe: (() => void) | null = null;
   /** Versions whose dialog already opened by itself in this page session. */
@@ -100,11 +109,17 @@ export class UpdateController implements UpdateActions {
   private deferReads = 0;
   private readonly onVisibility = (): void => {
     if (document.visibilityState !== 'visible') return;
+    // The computer may have slept, or its clock or time zone changed: wait for the right 03:00.
+    this.arm();
     this.run();
     this.pollSoon();
   };
 
-  constructor(private readonly store: AppStore) {}
+  /** `schedule`: this window owns the automatic check. Only one window may. */
+  constructor(
+    private readonly store: AppStore,
+    private readonly schedule: boolean,
+  ) {}
 
   start(): void {
     if (this.started) return;
@@ -117,10 +132,12 @@ export class UpdateController implements UpdateActions {
         else this.turnedOff();
       },
     );
+    if (this.schedule) this.lastCheckAt = loadUpdateCheckedAt();
     this.arm();
-    // With the setting off nothing is checked daily, but one read of the state tells whether
-    // updates exist here at all, so the pill shows in the app and not in the browser.
-    if (this.store.get().updateCheck) this.run();
+    // Without a schedule, or with the setting off, nothing is checked by itself, but one read of
+    // the state tells whether updates exist here at all, so the pill shows in the app and not in
+    // the browser.
+    if (this.schedule && this.store.get().updateCheck) this.run();
     else void this.sync();
   }
 
@@ -243,9 +260,7 @@ export class UpdateController implements UpdateActions {
   }
 
   private turnedOn(): void {
-    if (this.lastCheckAt === null || Date.now() - this.lastCheckAt >= CHECK_EVERY_MS) {
-      this.due = true;
-    }
+    if (!this.schedule) return;
     this.arm();
     this.run();
   }
@@ -255,29 +270,35 @@ export class UpdateController implements UpdateActions {
     this.timer = 0;
   }
 
-  /** The one 24 h wait. Re-armed after every check. */
+  /** The one wait, until the next 03:00 local time. Re-armed after it fires and when the tab shows. */
   private arm(): void {
     window.clearTimeout(this.timer);
     this.timer = 0;
-    if (!this.started || this.known === 'no' || !this.store.get().updateCheck) return;
-    this.timer = window.setTimeout(() => {
-      this.timer = 0;
-      this.due = true;
-      this.arm();
-      this.run();
-    }, CHECK_EVERY_MS);
+    if (!this.schedule || !this.started || this.known === 'no' || !this.store.get().updateCheck) {
+      return;
+    }
+    const target = nextCheckAfter(Date.now());
+    this.timer = window.setTimeout(
+      () => {
+        this.timer = 0;
+        this.arm();
+        // A timer may fire a few milliseconds early; the slot it waited for has come.
+        this.run(Math.max(Date.now(), target));
+      },
+      Math.max(0, target - Date.now()),
+    );
   }
 
-  /** Runs the daily check when it is due, the setting is on, the tab shows and none is running. */
-  private run(): void {
-    if (!this.started || this.busy || !this.due || this.known === 'no') return;
+  /** Runs the automatic check when it is due, the setting is on, the tab shows and none is running. */
+  private run(now: number = Date.now()): void {
+    if (!this.schedule || !this.started || this.busy || this.known === 'no') return;
     if (document.visibilityState !== 'visible') return;
+    if (now < this.retryAt || !isCheckDue(this.lastCheckAt, now)) return;
     const s = this.store.get();
     if (!s.updateCheck) return;
     // A download, a saved update or an install owns the state; the app would not look anyway.
     if (['downloading', 'ready', 'deferred', 'installing'].includes(s.updateState)) return;
     this.busy = true;
-    this.due = false;
     void this.check(false);
   }
 
@@ -288,9 +309,9 @@ export class UpdateController implements UpdateActions {
     if (manual) this.setFlash('none');
     try {
       const snapshot = await checkUpdate();
-      this.lastCheckAt = Date.now();
       if (snapshot === null && quiet) this.store.set({ updateState: 'error' });
       this.apply(snapshot, true);
+      this.record(snapshot !== null && snapshot.state !== 'error', manual);
       if (manual) {
         const after = this.store.get().updateState;
         if (after === 'none') this.setFlash('uptodate');
@@ -298,6 +319,20 @@ export class UpdateController implements UpdateActions {
       }
     } finally {
       this.busy = false;
+    }
+  }
+
+  /**
+   * Keeps the time of a check that reached an answer (a failed one is retried at the next start,
+   * after a pause). Every window writes it; only the one that schedules reads it back.
+   */
+  private record(answered: boolean, manual: boolean): void {
+    const now = Date.now();
+    if (answered) {
+      this.lastCheckAt = now;
+      saveUpdateCheckedAt(now);
+    } else if (!manual) {
+      this.retryAt = now + RETRY_AFTER_MS;
     }
   }
 

@@ -187,7 +187,7 @@ sequenceDiagram
 
 - Loopback only. No external calls, with one exception: the desktop app's Rust backend may fetch
   the update manifest and installer from this project's GitHub releases, only when the page asks
-  (a check runs while `updateCheck` is on, as the daily check, or when the person clicks the footer
+  (a check runs while `updateCheck` is on, as the automatic check at 03:00 local time, or when the person clicks the footer
   pill), and installs only what the app's updater key signed. Under HomeBase the app may check and
   show an update, but never downloads, saves or installs one. See TECH_SPEC section 8. The desktop
   app's server keeps every rule below, and its page gets no Tauri IPC permission.

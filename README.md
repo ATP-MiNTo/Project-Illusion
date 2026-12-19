@@ -65,8 +65,8 @@ pnpm desktop:build   # installers are written to src-tauri/target/release/bundle
 
 `pnpm desktop:dev` runs it in development. See [desktop app](docs/features/desktop-app.md).
 
-**Updates.** The desktop app can update itself. It looks for a newer release at start, then every 24
-hours while the page is open, unless "Check for updates daily" is turned off in the menu (on by
+**Updates.** The desktop app can update itself. It looks for a newer release at 03:00 local time each
+day, or at start when the app was not running at 03:00, unless "Check for updates daily" is turned off in the menu (on by
 default). Clicking the footer pill checks by hand, even with the daily check off. The pill shows
 "Check for updates", "Checking…", "Up to date" or "Couldn't check" (for 3 s), "Update ready",
 "Downloading N%", "Updates on next start" or "Installing…". Clicking "Update ready" opens the

@@ -44,7 +44,7 @@ export function startSettings(root: HTMLElement): void {
 
   const thumbHost = el('div', { class: 'thumb-host', attrs: { 'aria-hidden': 'true' } });
   const thumbs = new LazyThumbs(store, thumbHost);
-  const updates = new UpdateController(store);
+  const updates = new UpdateController(store, false);
 
   const refreshApp = async (): Promise<void> => {
     const info = await getAppInfo();

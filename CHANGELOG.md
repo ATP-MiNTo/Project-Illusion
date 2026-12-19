@@ -6,6 +6,23 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- The automatic update check runs at 03:00 in the computer's local time, whatever the time zone,
+  and follows daylight saving changes. If the app was closed or asleep at 03:00, the check runs
+  once when the app starts instead, and not again until the next 03:00.
+
+### Changed
+
+- Only the main window or the wallpaper runs the automatic check. The settings window reads the
+  update state and runs manual checks only.
+- The "Check for updates daily" setting controls the 03:00 check. The footer pill and the tray
+  still check by hand.
+- The time of the last answered check is kept in a second `localStorage` key beside the settings
+  entry. A failed automatic check is not recorded and is not retried for 30 minutes.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

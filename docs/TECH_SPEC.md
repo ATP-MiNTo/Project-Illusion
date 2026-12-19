@@ -336,7 +336,7 @@ them while Low holds, and show a note when the saved speed is above 2.
   from `ready` or `deferred`, one at a time. This is the one exception to "no external calls": only
   the desktop app's Rust backend, through `tauri-plugin-updater`, may request one kind of thing, the
   update manifest and installer from `https://github.com/ATP-MiNTo/Project-Illusion/releases`,
-  only when the page asks and a check runs only while the `updateCheck` setting is on (the daily check) or when the person clicks the footer pill. It installs
+  only when the page asks and a check runs only while the `updateCheck` setting is on (the automatic check at 03:00 local time) or when the person clicks the footer pill. It installs
   only an installer whose signature verifies against the public key built into the app, sends
   nothing about the user, and logs neither the notes, the address nor the key. The page gets no
   Tauri IPC permission and never reaches GitHub. The Node helper makes no such call.
@@ -563,8 +563,8 @@ and may press the background's key reaction (see [notifications.md](features/not
   most 60 degrees a second). Both apply only while sound is fresh and that layer's colour is not
   held; otherwise they ease back to the base, and the loop sleeps once settled.
 - Updates (`apps/web/src/update`): the footer pill and the update dialogs read `GET /api/update` and
-  post `check`, `download`, `defer`, `install` and `seen`. A daily check (every 24 hours, while the
-  `updateCheck` setting is on) runs while the page is open. While a download or an install runs, the
+  post `check`, `download`, `defer`, `install` and `seen`. An automatic check (at 03:00 local time, or at start when that time was missed, while the
+  `updateCheck` setting is on) runs from the main window only. While a download or an install runs, the
   state is read once a second, paused while the tab is hidden. Where the helper reports
   `supported: false`, nothing is shown and nothing more is asked.
 - Reduced motion: the object, the background and the colour run at an effective speed of 0 for the
