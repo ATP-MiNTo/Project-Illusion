@@ -53,6 +53,7 @@ a dated entry for that version. There is no "Unreleased" section.
 - The global "Sound sensitivity" slider, and the "Off" status under it, show only while Sound level
   or Sound frequency is on (the status also when sound cannot run, with the reason).
 - Presets are deleted through one shared rule in `app/looks.ts`, also used by the settings window.
+- Deleting a preset reads the saved list again first, so a preset saved in the other window is never lost.
 
 - Settings window: Presets come before Look in the nav; Export and Import sit on one row; Presets
   shows "Your presets" above "Save current look as"; "Your data" is one row with a compact

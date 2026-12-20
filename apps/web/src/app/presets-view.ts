@@ -201,7 +201,10 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
       });
       if (answer !== 'delete') return;
-      const out = deleteLook(entries, entry.id);
+      // Read again: the other window may have changed the list.
+      const fresh = listLooks();
+      const out = deleteLook(fresh, entry.id);
+      if (out.status === 'missing') entries = fresh;
       if (out.status === 'deleted') {
         entries = out.entries;
         ctx.thumbs.forgetLook(entry.id);

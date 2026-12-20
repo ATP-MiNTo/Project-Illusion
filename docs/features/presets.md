@@ -66,7 +66,7 @@ as `objectPreset`).
    The entry holds the current look. The list is written; only then does the page show it.
 4. The "…" menu: Apply, Rename (the name becomes a field; Enter saves, Escape or leaving cancels),
    Update from current look (disabled while it already equals it), Duplicate (disabled at 24; the
-   copy follows the original) and Delete (asks first; the current look stays). The menu closes on
+   copy follows the original) and Delete (asks first; the current look stays; the saved list is read again just before the delete is written, so a preset saved in the other window is kept). The menu closes on
    Escape, an outside click or a choice; arrows move through it.
 5. Tiles: a `look` tile is drawn through the settings window's lazy renderer, one tile per frame
    from the queue, with the look's background and object on one scene in the look's own colours (the

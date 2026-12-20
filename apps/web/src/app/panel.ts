@@ -1688,10 +1688,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       });
       if (answer !== 'delete') return;
       const at = homeEntries.findIndex((e) => e.id === entry.id);
-      const out = deleteLook(homeEntries, entry.id);
+      // Read again: the other window may have changed the list.
+      const fresh = listLooks();
+      const out = deleteLook(fresh, entry.id);
       if (out.status === 'failed') return;
-      // Missing: another window deleted it first; the list is read again.
-      renderLooks(out.status === 'deleted' ? out.entries : listLooks());
+      // Missing: another window deleted it first; show the list just read.
+      renderLooks(out.status === 'deleted' ? out.entries : fresh);
       const next = homeEntries[Math.min(at, homeEntries.length - 1)];
       const target = next ? homeCards.get(next.id)?.button : customiseButton;
       target?.focus({ preventScroll: true });
