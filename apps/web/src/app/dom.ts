@@ -23,24 +23,16 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
- * A word with the glitch effect (see `.glitch-word` in styles.css). Each letter is its own span
- * with two CSS-made copies of the letter (from `data-text`) that flicker by a pixel or two in a
- * short burst; the bursts run across the letters in order, one at a time, then loop. The word is
- * one `aria-label` and the letters are hidden from assistive technology, so it reads as the
- * word. Built with the DOM (`textContent` and `style.setProperty`), never from markup. The
- * custom properties are `--n` (the letter count) on the word and `--i` (the position) on each
- * letter; the cycle is `--n` times `--step`.
+ * A word with the glitch effect (see `.glitch-word` in styles.css): a soft colour wave passes
+ * through the letters from left to right. Each letter is its own span, built once, with `--i`
+ * (its position) so the CSS can delay each letter's animation. The word is one `aria-label` and
+ * the letters are hidden from assistive technology, so it reads as the word. Built with the DOM
+ * (`textContent` and `style.setProperty`), never from markup. No timers.
  */
 export function glitchText(text: string): HTMLElement {
-  const letters = Array.from(text);
   const word = el('span', { class: 'glitch-word', attrs: { 'aria-label': text } });
-  word.style.setProperty('--n', String(letters.length));
-  letters.forEach((letter, index) => {
-    const node = el('span', {
-      class: 'glitch',
-      text: letter,
-      attrs: { 'data-text': letter, 'aria-hidden': 'true' },
-    });
+  Array.from(text).forEach((letter, index) => {
+    const node = el('span', { class: 'glitch', text: letter, attrs: { 'aria-hidden': 'true' } });
     node.style.setProperty('--i', String(index));
     word.append(node);
   });

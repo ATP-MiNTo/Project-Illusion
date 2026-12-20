@@ -81,6 +81,7 @@ The settings window's General page has a "Settings" group:
 - The settings window's footer (Screen awake pill; update pill and version, plus the update note) sits at the bottom of the side column (224 px wide since 0.27.1) in two rows; the brand reads "Project Illusion", the window title "Project Illusion settings".
 - The About page (0.27.1) is one line, "Project Illusion" followed by the link `github.com/ATP-MiNTo/Project-Illusion` (a constant, `PROJECT_URL` in `settings-view.ts`), at the far right of the same row, then Delete data. No version note and no "Show the welcome again". In the browser build the link is an ordinary one with `target="_blank" rel="noopener noreferrer"`; where `GET /api/app` says `desktop`, `target` and `rel` are removed and the app's navigation guard opens it in the system browser (see [desktop-app.md](desktop-app.md)).
 - Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
+  Its confirmation (0.27.1) is titled "Delete all your Project Illusion data?" and lists three bullet points (settings removed, the app quits, the next start is like a new install); `askConfirm` takes an optional `list`.
   the app to remove its own files and quit. Its group is one row (0.27.1): the "Your data" heading on the left and a compact "Delete data…" button on the right, the status under it. No note.
 - CPU and Memory on the Performance page (0.27.1): this window has no quality controller, so it runs
   its own `SystemPoller` (the same class, at the saved interval) only while the Performance page is

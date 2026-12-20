@@ -24,6 +24,8 @@ export interface ConfirmOptions {
   readonly title: string;
   /** One paragraph each, set through `textContent`. */
   readonly text: readonly string[];
+  /** Optional bullet points after the paragraphs, one item each, set through `textContent`. */
+  readonly list?: readonly string[];
   /** Left to right. The plain Cancel is always added first and is where the focus starts. */
   readonly buttons: readonly ConfirmButton[];
   /** One optional tick box, between the text and the buttons. */
@@ -88,6 +90,9 @@ export function askConfirm(options: ConfirmOptions): Promise<ConfirmResult> {
       { class: 'update-body' },
       el('h2', { class: 'update-title', text: options.title, attrs: { id: titleId } }),
       ...options.text.map((t) => el('p', { class: 'confirm-text', text: t })),
+      ...(options.list && options.list.length > 0
+        ? [el('ul', { class: 'confirm-list' }, ...options.list.map((t) => el('li', { text: t })))]
+        : []),
       ...(box && options.checkbox
         ? [
             el(

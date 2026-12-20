@@ -47,6 +47,7 @@ both layers and are not written again.
    disables the swatches or Hue (0.27.1): moving Hue, or picking a swatch, turns off the Rainbow of the
    layers it edits (the selected layer; both under Both), in the same preview while dragging and the
    same single commit on release. Home's Colour slider does the same for both layers.
+   Home's Colour slider is hidden while both rainbows are on (nothing to set) and shows again when either is off (0.27.1).
 2. Dragging a slider updates the theme live, also while motion is stopped, with no storage write.
    Releasing it (the `change` event) saves once and marks the thumbnails due again (object thumbnails for the object colour; the
    background colour marks the background thumbnails and the object thumbnails, which stand on its

@@ -410,8 +410,9 @@ panel is hidden until the app can connect. See [notifications.md](features/notif
   animation changes only hue and saturation, slowly: the hue turns at most 60 degrees a second and
   Breathe is capped at one cycle in 2 s. White dwarf and Gravity never flash: their changes are
   smooth and under 1 Hz. The Ultra glow eases over about 0.6 s, so it never flashes. The glitch on the
-  word "Ultra" is a 1 to 2 px displacement with faint colour fringes in a burst of about 0.4 s that runs across
-  the letters one at a time (a full pass every 4 s), with no change of brightness, and it is off with reduced motion.
+  word "Ultra" is a soft colour and 1.5 px lift wave that passes through the letters from left to
+  right (a full pass every 3.6 s, each colour change over about 0.3 s), with no change of
+  brightness, and it is off with reduced motion.
 
 ## 7. Risks and Open Items
 

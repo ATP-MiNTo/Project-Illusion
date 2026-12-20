@@ -9,6 +9,7 @@ import { NullInput } from '../input/input-source.ts';
 import { findObject, OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
+import { advanceHue } from './colour-fx.ts';
 import type { Stage } from './stage.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
@@ -16,8 +17,15 @@ import type { Viewport } from './viewport.ts';
 /** Twice the largest tile on screen (a 4-column studio tile is about 140 CSS px), so a 2x screen is sharp. */
 export const THUMB_WIDTH = 288;
 export const THUMB_HEIGHT = 216;
-/** Pixels per logical pixel in a tile, so backgrounds draw the same pattern, only sharper. */
-const THUMB_SCALE = 2;
+/**
+ * A tile shows a background as a scaled-down screen: this many logical pixels wide and high
+ * (4:3, like the tile), drawn at `THUMB_WIDTH / REF_WIDTH` pixels per logical pixel, so the dots,
+ * the grid and the waves keep their proportions to the screen instead of looking zoomed.
+ */
+const REF_WIDTH = 1440;
+const REF_HEIGHT = 1080;
+/** The hue (in turns) a still rainbow tile shows. */
+const STILL_HUE = 0.12;
 const HALF_HEIGHT = 1.28;
 /** The live preview redraws at most this often, in seconds: a readback stalls the GPU pipeline. */
 const PREVIEW_INTERVAL = 1 / 30;
@@ -68,6 +76,14 @@ interface Preview {
   readonly spin: number;
   readonly canSpin: boolean;
   readonly floating: boolean;
+  /** A look preview only: whether each layer runs the rainbow, and its colour speed. */
+  readonly rainbowObject: boolean;
+  readonly rainbowBackground: boolean;
+  readonly colourSpeedObject: number;
+  readonly colourSpeedBackground: number;
+  /** The two hue clocks, in turns, advanced by each preview frame. */
+  hueObject: number;
+  hueBackground: number;
 }
 
 /** The one live thing a tile is drawn from. Kept for the session, so its shader program stays. */
@@ -298,7 +314,9 @@ export class Thumbnails {
     this.attach(background);
     this.attach(object);
     object.object?.root.scale.setScalar(LOOK_OBJECT_SCALE);
+    this.setRainbow(look.rainbowObject, look.rainbowBackground, STILL_HUE, STILL_HUE);
     this.draw();
+    this.setRainbow(false, false, 0, 0);
     this.detach(object);
     this.detach(background);
     if (previous) this.theme.set(previous);
@@ -322,8 +340,9 @@ export class Thumbnails {
             gravity: this.stage.plainGravity,
           })
         : null;
-    // The pattern keeps its size on the tile (144 by 108 logical pixels); only the pixels double.
-    background?.setSize(THUMB_WIDTH / THUMB_SCALE, THUMB_HEIGHT / THUMB_SCALE, THUMB_SCALE);
+    // A whole screen, scaled down to the tile (see REF_WIDTH).
+    background?.setSize(REF_WIDTH, REF_HEIGHT, THUMB_WIDTH / REF_WIDTH);
+    background?.setThumbnail();
     background?.setDetail(2);
     // Drawn first when a look tile puts an object in front of it (it writes no depth).
     if (background) background.mesh.renderOrder = -1;
@@ -343,6 +362,18 @@ export class Thumbnails {
       slot.object.restPose();
       slot.object.syncEffects(this.stage.plainEnv.star);
     }
+  }
+
+  /**
+   * Puts the rainbow on the shared thumbnail colour animation for one draw (the picker tiles and
+   * the look tiles read the same uniforms, which rest at no rainbow). Callers put it back after.
+   */
+  private setRainbow(object: boolean, background: boolean, hueO: number, hueB: number): void {
+    const fx = this.stage.plainFx;
+    fx.rainbowObject.value = object ? 1 : 0;
+    fx.rainbowBackground.value = background ? 1 : 0;
+    fx.hueObject.value = hueO;
+    fx.hueBackground.value = hueB;
   }
 
   private releaseSlots(): void {
@@ -402,6 +433,12 @@ export class Thumbnails {
       spin: 1,
       canSpin: kind === 'object' && findObject(id as ObjectId).spinning,
       floating: true,
+      rainbowObject: false,
+      rainbowBackground: false,
+      colourSpeedObject: 0,
+      colourSpeedBackground: 0,
+      hueObject: 0,
+      hueBackground: 0,
     };
   }
 
@@ -446,6 +483,12 @@ export class Thumbnails {
       spin: look.spin === 'cw' ? 1 : -1,
       canSpin: canSpin(objectEntry, look.cubeSpin),
       floating: look.floating,
+      rainbowObject: look.rainbowObject,
+      rainbowBackground: look.rainbowBackground,
+      colourSpeedObject: look.objectColourSpeed,
+      colourSpeedBackground: look.backgroundColourSpeed,
+      hueObject: STILL_HUE,
+      hueBackground: STILL_HUE,
     };
   }
 
@@ -488,7 +531,14 @@ export class Thumbnails {
     bf.dtReal = elapsed;
     bf.sign = p.sign;
     p.background?.update(bf, this.input);
+    const rainbow = p.rainbowObject || p.rainbowBackground;
+    if (rainbow) {
+      p.hueObject = advanceHue(p.hueObject, elapsed, p.colourSpeedObject);
+      p.hueBackground = advanceHue(p.hueBackground, elapsed, p.colourSpeedBackground);
+      this.setRainbow(p.rainbowObject, p.rainbowBackground, p.hueObject, p.hueBackground);
+    }
     this.draw();
+    if (rainbow) this.setRainbow(false, false, 0, 0);
     if (p.theme && previous) this.theme.set(previous);
     p.context.putImageData(this.image, 0, 0);
     return true;

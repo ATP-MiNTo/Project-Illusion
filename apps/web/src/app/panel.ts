@@ -1682,7 +1682,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       stopHomeLive();
       const { answer } = await askConfirm({
         title: `Delete "${entry.name}"?`,
-        text: ['This preset is removed. Your current look stays as it is.'],
+        text: ['The current look will stay as-is, and the preset will be permanently removed.'],
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
         host: menu,
       });
@@ -2235,6 +2235,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       homeHue.setValue(v);
       homeHue.setValueText(`${String(Math.round(v))}°`);
     },
+  );
+  // Nothing to set while both layers run the rainbow: Colour is hidden until one stops.
+  store.subscribe(
+    (s) => s.rainbowObject && s.rainbowBackground,
+    (both) => {
+      homeHue.root.hidden = both;
+    },
+    { immediate: true },
   );
   // Home's Strength shows the object's strength (both layers move together).
   store.subscribe(

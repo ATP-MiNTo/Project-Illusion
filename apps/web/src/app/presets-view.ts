@@ -197,7 +197,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
     void (async () => {
       const { answer } = await askConfirm({
         title: `Delete "${entry.name}"?`,
-        text: ['This preset is removed. Your current look stays as it is.'],
+        text: ['The current look will stay as-is, and the preset will be permanently removed.'],
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
       });
       if (answer !== 'delete') return;

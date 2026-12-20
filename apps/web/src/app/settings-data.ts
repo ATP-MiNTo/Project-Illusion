@@ -207,9 +207,12 @@ export function createDeleteDataGroup(): {
   deleteButton.addEventListener('click', () => {
     void (async () => {
       const { answer } = await askConfirm({
-        title: 'Delete all your Illusion data?',
-        text: [
-          'Your settings and saved data are removed and Illusion quits. The next start is like a new install.',
+        title: 'Delete all your Project Illusion data?',
+        text: [],
+        list: [
+          'Your settings and saved data are removed.',
+          'Project Illusion quits.',
+          'The next start is like a new install.',
         ],
         buttons: [{ id: 'delete', label: 'Delete and quit', kind: 'danger' }],
       });

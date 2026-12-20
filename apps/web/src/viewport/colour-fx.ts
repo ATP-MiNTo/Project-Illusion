@@ -49,7 +49,7 @@ function advanceBreathe(clock: number, dt: number, speed: number): number {
 }
 
 /** One hue clock step at `speed`, never faster than 60 degrees a second. */
-function advanceHue(clock: number, dt: number, speed: number): number {
+export function advanceHue(clock: number, dt: number, speed: number): number {
   return (clock + dt * Math.min(speed / RAINBOW_SECONDS, HUE_RATE_CAP / 360)) % 1;
 }
 
