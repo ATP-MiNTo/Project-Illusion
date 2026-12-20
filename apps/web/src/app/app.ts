@@ -331,7 +331,7 @@ export function startApp(
     () => late.loop?.markDirty(),
   );
   store.subscribe(
-    (s) => `${String(s.cubeSpin)}|${String(s.floating)}`,
+    (s) => `${String(s.cubeSpin)}|${String(s.wheelSpin)}|${String(s.floating)}`,
     () => late.loop?.markDirty(),
   );
   store.subscribe(

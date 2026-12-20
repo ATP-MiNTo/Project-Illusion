@@ -199,7 +199,7 @@ export class FrameLoop {
     // Ultra glow: the mid band only while sound is fresh and motion is allowed; else the base.
     this.viewport.stepBloom(dt, heard.fresh && !s.reducedMotion ? heard.mid : 0);
     if (objectSpeed > 0 && !s.hidden) {
-      this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s.cubeSpin, s.floating);
+      this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s, s.floating);
     }
     if (backgroundSpeed > 0) {
       // Sound frequency: a beat starts the background's own key reaction in the middle of the

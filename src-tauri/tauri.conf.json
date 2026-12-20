@@ -11,6 +11,7 @@
   "app": {
     "windows": [],
     "withGlobalTauri": false,
+    "macOSPrivateApi": true,
     "security": {
       "capabilities": []
     }

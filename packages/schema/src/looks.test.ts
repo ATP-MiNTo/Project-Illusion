@@ -25,9 +25,9 @@ const entry = (id: string, name = id, over: Partial<ReturnType<typeof defaultLoo
 });
 
 describe('the look fields', () => {
-  it('are the 32 settings a person sees, all of them real settings', () => {
-    expect(LOOK_KEYS).toHaveLength(32);
-    expect(new Set(LOOK_KEYS).size).toBe(32);
+  it('are the 33 settings a person sees, all of them real settings', () => {
+    expect(LOOK_KEYS).toHaveLength(33);
+    expect(new Set(LOOK_KEYS).size).toBe(33);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
     for (const global of ['quality', 'interval', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);

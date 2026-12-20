@@ -10,11 +10,11 @@ The six illusion objects in the centre of the view.
 
 Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhombus`. The cube's
 label is "Cube". A saved `trident` (removed in 0.5.0) falls back to `triangle`.
-Settings `objectSpeed`, `spin`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `size`, `hidden`. `triangle`, `square` and
-`pentagon` are marked `spinning`; the cube is marked `spinOptional`; every shape object is marked
-`floats` and the Mobius strip is not. Each entry has `spinName`, the name of the object direction button ("Spin direction" for the cube, "Rotation" for every other object, 1.0.4), and `spinLabels`, its value text for the
+Settings `objectSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`, `size`, `hidden`. `triangle`, `square` and
+`pentagon` have `turn: 'wheel'` (they turn in the picture plane while `wheelSpin` is on); the cube has `turn: 'swivel'` (it turns about its vertical axis while `cubeSpin` is on); the rhombus and the Mobius strip have `turn: null` (they never turn). Every shape object is marked
+`floats` and the Mobius strip is not. Each entry has `spinName`, the name of the object direction button ("Swivel" for the cube, "Wheel" for every other object, 1.1.0), and `spinLabels`, its value text for the
 saved `cw` and `ccw`: "Clockwise" and "Counter-clockwise", except the cube: "Left to right" and
-"Right to left". `canSpin(entry, cubeSpin)` in
+"Right to left". `canSpin(entry, { cubeSpin, wheelSpin })` (`cubeSpin` for a swivel, `wheelSpin` for a wheel, false for none) in
 [types.ts](../../apps/web/src/objects/types.ts) is the one answer to "does it turn now". `packages/geometry` returns `Shape` data: faces as flat convex polygons with a shade role
 (`top`, `left`, `right`, `dark`), listed in paint order, and an optional path value per vertex for
 the travelling light. The cube is the exception: `buildFrameBox()` returns real 3D mesh data
@@ -135,21 +135,21 @@ it never fights the spin.
 No real-time shadow maps on impossible shapes. Spinning shapes fit at all angles: every shape is
 scaled so its farthest vertex is at radius 1, and the app scales that to the window or to the area
 beside the open panel. `spin` (`cw` default, or `ccw`) affects only shapes that turn now, is kept
-while another object is shown, and never makes a shape jump. The Rotation button is enabled exactly
-while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Spin
-tile (Customise > Effects, Object half, after Floating; `#cube-spin`, 1.0.4) shows only while the cube is selected; the Rotation button stays in Motion, Object half. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
+while another object is shown, and never makes a shape jump. The direction button is enabled exactly
+while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Swivel
+tile (Customise > Effects, Object half, after Floating; `#cube-spin`, 1.0.4, named "Spin" before 1.1.0) shows only while the cube is selected, and the Wheel tile (`#wheel-spin`, 1.1.0, right after Swivel) only while the triangle, square or pentagon is. Wheel is on by default, so nothing changes until it is turned off; the shape then holds its angle. The direction button stays in Motion, Object half. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
 Mobius strip moves on its own", while the Mobius strip is selected. Faces grow by a hair so no seam shows between
 neighbours; a sharp corner is bevelled (two vertices, each pushed along one edge normal) so no grown
 vertex sits more than 1.5 times the grow from its corner, because a long miter spike showed as a
-stray pixel outside the silhouette. The shadow offset stays fixed on screen while a shape spins. The Rotation button text comes from the object's `spinLabels`. Nothing is allocated per
+stray pixel outside the silhouette. The shadow offset stays fixed on screen while a shape spins. The direction button text comes from the object's `spinLabels`. Nothing is allocated per
 frame.
 
 ## Tests
 
 Present: Vitest in `packages/geometry/src/*.test.ts` (`pnpm test`) for the shape data and meshes.
 Planned: unit tests for angle continuity on speed and direction changes, for
-`canSpin` and for the float ease; Playwright switches every object, turns the cube's Spin on and off
-and checks the Rotation button, and checks Floating on and off; owner approves each by eye, spinning shapes in both directions.
+`canSpin` and for the float ease; Playwright switches every object, turns the cube's Swivel and the wheel shapes' Wheel on and off
+and checks the direction button and which tile shows for each object, and checks Floating on and off; owner approves each by eye, spinning shapes in both directions.
 Tests are not written yet (deferred by the owner).
 
 ## Known gaps and decisions

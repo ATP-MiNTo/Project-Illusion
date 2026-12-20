@@ -12,7 +12,7 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Data model
 
-- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"}}`.
+- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`.
   Read once at start before any window exists; a missing, unreadable, non-object or over-4 KiB file
   means the defaults, and each field is read on its own (`mode` window, `startIn` `last`,
   `startHidden` false, `screens` empty, `span` false), so a file from 0.22 with only `mode` keeps
@@ -53,7 +53,7 @@ mode there (the tray, the shortcut and the settings window still work).
   readings.
 - [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the
   `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`, `start-in/last|window|background`,
-  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`; from 0.26.0 also `saver/...`). The Node helper answers the state in
+  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`; from 0.26.0 also `saver/...`; from 1.1.0 also `see-through/<0 to 75, step 5>`). The Node helper answers the state in
   [app/handler.ts](../../services/system-helper/src/app/handler.ts) and 404 for the rest.
 - Page: [app-client.ts](../../apps/web/src/app/app-client.ts) (requests and the stream),
   [wallpaper.ts](../../apps/web/src/app/wallpaper.ts) (the plan, `WallpaperController`, `AppLink`),
@@ -172,6 +172,7 @@ TypeScript side has no tests yet (deferred).
 
 ## Known gaps and decisions
 
+- See-through (1.1.0): `app.json` keeps `seeThrough` (0 to 75 in steps of 5, default 0; any other value reads as 0). `POST /api/app/see-through/<n>` saves it (202; the number is plain digits, so `05`, `76`, `-5` and an empty one are refused with 404 at the path allow-list; its own rate-limit group, one in 1 s; available where the app modes are, 409 elsewhere; the Node helper answers 404). `GET /api/app` adds `seeThrough`. The settings window is built `transparent` on Windows and macOS (no blur, no acrylic; the macOS build enables Tauri's `macos-private-api` feature and `macOSPrivateApi` in `tauri.conf.json` for it). Its page paints `.settings` as `rgba(16,16,16,var(--settings-alpha))`, with `--settings-alpha` set to `1 - seeThrough/100` on `<html>` only while the app mode is `background` (otherwise 1, exactly as before). The General page's Window group (the Opacity slider, [window-view.ts](../../apps/web/src/app/window-view.ts)) shows only in background mode. The slider reads as opacity, 25 to 100% in steps of 5 (default 100, the right end is solid), has a tick on the track at 85% (an optional `mark` of `createSlider`, placed under the thumb's centre at that value) and a yellow line "Below 85%, text may be harder to read." shown only while the value, drag included, is below 85, and is stored and sent as see-through (`seeThrough = 100 - opacity`); only the page converts, so the route and `app.json` are unchanged. The surface fades to a new alpha when the mode changes or the saved value is first applied (`transition: background-color 0.6s ease` on `.settings`, none under reduced motion); while the slider is dragged `<html>` has `settings-dragging` and the window follows at once with no fade. Dragging changes the look only; the value is sent when the drag ends, at most one send per 1.1 s (a quicker change waits and the latest value is sent then), and a refused send reads the saved value back. The main window and the saver window are unchanged.
 - The screensaver (0.26.0, [screensaver.md](screensaver.md)) works in both modes. While it shows, the main wallpaper pauses (`saver` in the state) and the other wallpaper windows hide.
 - The Windows attach, the detection and the macOS window level are not verified on a real machine.
   Windows 11 24H2 is the layout most likely to need a fix.

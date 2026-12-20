@@ -55,6 +55,7 @@ export interface Settings {
   backgroundSpeed: number;
   spin: Spin;
   cubeSpin: boolean;
+  wheelSpin: boolean;
   floating: boolean;
   whiteDwarf: boolean;
   gravity: boolean;
@@ -121,6 +122,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   backgroundSpeed: 1,
   spin: 'cw',
   cubeSpin: false,
+  wheelSpin: true,
   floating: true,
   whiteDwarf: false,
   gravity: false,
@@ -175,6 +177,7 @@ export const fieldSchemas = {
   backgroundSpeed: speedSchema,
   spin: z.enum(SPIN_IDS),
   cubeSpin: z.boolean(),
+  wheelSpin: z.boolean(),
   floating: z.boolean(),
   whiteDwarf: z.boolean(),
   gravity: z.boolean(),
@@ -276,6 +279,7 @@ export function parseSettings(raw: unknown): Settings {
     backgroundSpeed: field(source, 'backgroundSpeed', d.backgroundSpeed),
     spin: field(source, 'spin', d.spin),
     cubeSpin: field(source, 'cubeSpin', d.cubeSpin),
+    wheelSpin: field(source, 'wheelSpin', d.wheelSpin),
     floating: field(source, 'floating', d.floating),
     whiteDwarf: field(source, 'whiteDwarf', d.whiteDwarf),
     gravity: field(source, 'gravity', d.gravity),

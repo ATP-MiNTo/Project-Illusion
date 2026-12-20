@@ -239,10 +239,15 @@ export class Stage {
     this.background?.setSize(this.viewport.width, this.viewport.height, this.viewport.pixelRatio);
   }
 
-  updateObject(dt: number, spin: number, cubeSpin: boolean, floating: boolean): void {
+  updateObject(
+    dt: number,
+    spin: number,
+    turns: { readonly cubeSpin: boolean; readonly wheelSpin: boolean },
+    floating: boolean,
+  ): void {
     const f = this.frame;
     f.spin = spin;
-    f.canSpin = this.entry !== null && canSpin(this.entry, cubeSpin);
+    f.canSpin = this.entry !== null && canSpin(this.entry, turns);
     f.floating = floating;
     this.object?.update(dt, f);
   }

@@ -67,10 +67,10 @@ settings as they are now and applies nothing.
   strength slider that edit the selected layer or both (section 5.5)
 - Motion: an "Object | Background" switch; the motion slider of that layer and its "Colour speed"
   slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
-  object direction button ("Spin direction" for the cube, "Rotation" for the shapes: clockwise or counter-clockwise on each click) and the Background half the
+  object direction button ("Swivel" for the cube, "Wheel" for the shapes: clockwise or counter-clockwise on each click) and the Background half the
   Direction button (section 5.3), each between the motion slider and Colour speed
 - Effects: an "Object | Background" switch, then picture tiles that switch on and off: Breathe,
-  Rainbow, White dwarf, Gravity, Floating, Spin (only while the cube is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
+  Rainbow, White dwarf, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background, and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
@@ -141,18 +141,18 @@ Six objects in picker order. All have thickness, shading and shadow, never flat.
 | Object | Motion |
 |---|---|
 | Endless (Penrose) triangle (default) | Spins like a wheel in the screen plane |
-| Cube | Open box of six ring plates; light travels the edges; turns left to right when Spin is on |
+| Cube | Open box of six ring plates; light travels the edges; turns left to right when Swivel is on |
 | Mobius strip | Turns freely in 3D, a ball travels the surface |
 | Impossible (Penrose) square, diamond orientation | Spins like a wheel |
 | Impossible (Penrose) pentagon | Spins like a wheel |
 | Impossible rhombus, shallow isometric frame | Fixed view |
 
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
-counter-clockwise. The cube turns about its vertical axis (its direction button is named "Spin direction" and reads "Left to right" or "Right to left"; for the shapes the button is named "Rotation", 1.0.4), at the object's motion speed, while its "Spin"
-switch is on (default off); switching it off stops it where it is, with no jump back. A change of
+counter-clockwise. The cube turns about its vertical axis (its direction button is named "Swivel" and reads "Left to right" or "Right to left"; for the shapes the button is named "Wheel", 1.1.0), at the object's motion speed, while its "Swivel"
+switch is on (default off). The three wheel shapes turn while their "Wheel" switch is on (default on, 1.1.0), and hold their angle when it is off; switching it off stops it where it is, with no jump back. A change of
 direction continues from the current angle, so the shape never jumps. The direction button is
 enabled exactly while the selected object turns, and disabled otherwise; the chosen direction is
-kept. Rotation affects objects only; backgrounds have their own Direction button (section 5.3). Both buttons sit on the Motion page, in their layer's half.
+kept. The direction button affects objects only; backgrounds have their own Direction button (section 5.3). Both buttons sit on the Motion page, in their layer's half.
 
 Floating (default on): every shape object bobs softly up and down. Off, the bob eases back to rest
 over about half a second and no shape jumps; on, it resumes. The Mobius strip moves on its own, so
@@ -449,11 +449,11 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 |---|---|
 | Meaning of "illusion" | Optical illusions |
 | Triangle motion | Wheel spin in the screen plane |
-| Other view-dependent shapes | Float; the cube turns only when its Spin switch is on (0.5.0). The trident was removed in 0.5.0 |
+| Other view-dependent shapes | Float; the cube turns only when its Swivel switch is on (0.5.0, named Spin before 1.1.0). The trident was removed in 0.5.0 |
 | Penrose stairs | Removed |
 | Backgrounds | All eight animated |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
-| Rotation | One button, clockwise or counter-clockwise, for the shapes that turn (three, and the cube with Spin on) |
+| Direction (object) | One button, clockwise or counter-clockwise, for the shapes that turn (three with Wheel on, and the cube with Swivel on) |
 | Panel order | Home: Presets, Quick changes, Customise. Customise: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced (Menu, Performance, Notifications) |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |

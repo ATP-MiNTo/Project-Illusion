@@ -100,7 +100,8 @@ previews live without a storage write.
 | `backgroundPreset`, `backgroundHue`, `backgroundStrength` | preset id, 0 to 360, 0 to 100 | `midnight` and its values |
 | `objectSpeed`, `backgroundSpeed` | one of 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 4, 8 (`SPEEDS`) | 1 |
 | `spin` | `cw`, `ccw` | `cw` |
-| `cubeSpin` | boolean | false |
+| `cubeSpin` | boolean (shown as Swivel) | false |
+| `wheelSpin` | boolean (shown as Wheel) | true |
 | `floating` | boolean | true |
 | `whiteDwarf`, `gravity` | boolean | false |
 | `breatheObject`, `breatheBackground` | boolean | false |
@@ -186,11 +187,11 @@ them while Low holds, and show a note when the saved speed is above 2.
   `position.y`), so it never fights the spin. `Floating` off eases its amount to 0 in about half a
   second and the phase carries on when it comes back.
 - Every spinning shape fits the view at all angles.
-- One answer to "does this object turn now": `canSpin(entry, cubeSpin)` in `objects/types.ts`
-  (`spinning` for the always-spinning shapes, `spinOptional` for the cube). The Rotation button
+- One answer to "does this object turn now": `canSpin(entry, { cubeSpin, wheelSpin })` in `objects/types.ts`
+  (`ObjectEntry.turn`: `swivel` for the cube, `wheel` for the three wheel shapes, none for the rhombus and the Mobius strip). The direction button
   and the object (through `ObjectFrame.canSpin`) both read it. A cube that stops keeps its angle. The cube is real 3D geometry
   (`buildFrameBox`, depth tested) that turns about the vertical axis, not a wheel spin; its button
-  text comes from `ObjectEntry.spinLabels` and its name from `ObjectEntry.spinName` ("Spin direction" for the cube, "Rotation" for the shapes, 1.0.4).
+  text comes from `ObjectEntry.spinLabels` and its name from `ObjectEntry.spinName` ("Swivel" for the cube, "Wheel" for the shapes, 1.1.0).
 - Spinning shapes accumulate their angle from elapsed time, speed and direction (`spin`), so a
   change of speed or direction continues from the current angle.
 - While the panel is open, the object's centre moves to the centre of the uncovered part of the
@@ -609,7 +610,7 @@ and may press the background's key reaction (see [notifications.md](features/not
 ## 11. Testing
 
 - Unit: settings fallback (including `spin`, `backgroundDirection`, the reaction switches, the
-  speed set, a saved `trident`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, the breathe
+  speed set, a saved `trident`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`, the breathe
   and rainbow switches, `objectColourSpeed`, `backgroundColourSpeed` (with the old `colourSpeed` as fallback), and the move from one saved colour to a colour per layer), the colour clock (Breathe range and period, the hue rate cap, frozen
   at 0, per-layer Breathe), `deriveTheme` giving object roles from the object colour and background
   roles from the background colour, `canSpin`, the float ease, the effect easing and the Gravity
@@ -636,7 +637,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
 - Playwright: start-up, menu and its order, the two views, Home's presets (delete, live hover) and the hover try, the bubble position picker, direction labels per
-  background, reaction switches, Spin (an Effects tile) shown only for the cube, the Rotation button following it and the Direction button, both on the Motion page (1.0.4),
+  background, reaction switches, Swivel and Wheel (Effects tiles) shown for the cube and the wheel shapes, the direction button following them and the Direction button, both on the Motion page (1.0.4),
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
   Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a
@@ -652,7 +653,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   colour, no console errors).
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Present since 0.26.1: a first set of Playwright checks in `e2e/` (`pnpm e2e`): start-up, the menu
-  and its two views and the presets, the pickers and Spin, White dwarf and Gravity on every object, the welcome, the
+  and its two views and the presets, the pickers and Swivel and Wheel, White dwarf and Gravity on every object, the welcome, the
   settings window, the helper guard answers and a fake helper for the music bubble and Max on battery.
   The rest of the Playwright list above is still the plan. `test:scripts` does not exist yet and the
   e2e build with test hooks is not made. The Rust desktop app has unit tests (`cargo test` in

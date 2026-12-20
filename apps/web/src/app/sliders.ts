@@ -12,6 +12,8 @@ export interface SliderOptions {
   readonly className?: string;
   /** Labelled stops under the track, for the quality and interval sliders. */
   readonly stops?: readonly string[];
+  /** A tick under the track at this value (min to max), for one slider that has a threshold. */
+  readonly mark?: number;
   /** Live preview while dragging. No storage write. */
   readonly onInput: (value: number) => void;
   /** At the end of the drag, or on a key step. This is where values are saved. */
@@ -55,7 +57,14 @@ export function createSlider(o: SliderOptions): SliderHandle {
     el('label', { class: 'row-label', text: o.label, attrs: { for: id } }),
     valueText,
   );
-  const root = el('div', { class: `slider ${o.className ?? ''}`.trim() }, head, input);
+  const root = el('div', { class: `slider ${o.className ?? ''}`.trim() }, head);
+  if (o.mark !== undefined && o.max > o.min) {
+    const tick = el('span', { class: 'range-mark', attrs: { 'aria-hidden': 'true' } });
+    tick.style.setProperty('--at', String((o.mark - o.min) / (o.max - o.min)));
+    root.append(el('div', { class: 'range-wrap' }, input, tick));
+  } else {
+    root.append(input);
+  }
   const stopLabels: HTMLElement[] = [];
   if (o.stops) {
     root.classList.add('has-stops');

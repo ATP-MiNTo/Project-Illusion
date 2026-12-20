@@ -1561,13 +1561,14 @@ mod tests {
         let (c, fake, _app) = ctx_with_app(true);
         let r = send(&c, page("GET", "/api/app", &[])).await;
         assert!(text(r).await.ends_with(
-            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
+            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         ));
         // The guard comes first, for every one of them.
         for path in [
             "/api/app/autostart/on",
             "/api/app/start-in/window",
             "/api/app/start-hidden/off",
+            "/api/app/see-through/40",
             "/api/app/delete-data",
         ] {
             for (m, uri, extra, status) in [
@@ -1594,6 +1595,18 @@ mod tests {
         assert_eq!(r.status(), 409);
         let r = send(&c, page("POST", "/api/app/start-hidden/on", &ORIGIN)).await;
         assert_eq!(r.status(), 409);
+        let r = send(&c, page("POST", "/api/app/see-through/40", &ORIGIN)).await;
+        assert_eq!(r.status(), 409, "no data folder to save in");
+        // Not in the list: 404 at the path allow-list.
+        for path in [
+            "/api/app/see-through/05",
+            "/api/app/see-through/76",
+            "/api/app/see-through/-5",
+            "/api/app/see-through/",
+        ] {
+            let r = send(&c, page("POST", path, &ORIGIN)).await;
+            assert_eq!(r.status(), 404, "{path}");
+        }
         let r = send(&c, page("POST", "/api/app/delete-data", &ORIGIN)).await;
         assert_eq!(r.status(), 202);
         assert_eq!(fake.0.load(Ordering::SeqCst), 1100);
@@ -1676,6 +1689,7 @@ mod tests {
             "/api/app/autostart/on",
             "/api/app/start-in/background",
             "/api/app/start-hidden/on",
+            "/api/app/see-through/40",
         ] {
             let r = send(&c, page("POST", path, &ORIGIN)).await;
             assert_eq!(r.status(), 409, "{path}");

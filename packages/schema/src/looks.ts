@@ -23,6 +23,7 @@ export const LOOK_KEYS = [
   'backgroundSpeed',
   'spin',
   'cubeSpin',
+  'wheelSpin',
   'floating',
   'whiteDwarf',
   'gravity',
