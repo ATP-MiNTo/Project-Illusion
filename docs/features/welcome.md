@@ -4,7 +4,7 @@ Status: Built. PRD: [5.7](../PRD.md#57-behaviour). Spec: [5](../TECH_SPEC.md#5-s
 
 ## Purpose
 
-On the very first run, a short three-step welcome over the scene: how to run Illusion (window or
+On the very first run, a short three-step welcome over the scene: how to run Project Illusion (window or
 background), a starting look, and, to finish, the tray and the start at sign-in. It shows once. It
 does not show after an update or at a later start, and it comes back only after the person deleted
 the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer reopens it (0.27.1).
@@ -41,12 +41,12 @@ the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer 
    (a new install, or after "Delete data"). In the second case it writes `pending` at once, so a quit
    in the middle shows the welcome again. It returns false when the marker says `done`, and when any
    other key exists (settings, or the update check time).
-2. Step 1, "Welcome to Illusion": Window, or Background when `GET /api/app` says it is available
+2. Step 1, "Welcome to Project Illusion": Window, or Background when `GET /api/app` says it is available
    (Windows and macOS). Step 2, "Pick a starting look": four looks; picking one applies it live
    through `preview` (the scene behind the dialog changes, nothing is saved). Step 3, "You're set": for
-   Background, "Illusion lives in the tray" with Left click (open settings), Right click (pause,
+   Background, "Project Illusion lives in the tray" with Left click (open settings), Right click (pause,
    switch mode and more) and Ctrl+Alt+I (open settings from anywhere); for Window, where the menu is.
-   When the app can, a box "Start Illusion when I sign in" (off by default).
+   When the app can, a box "Start Project Illusion when I sign in" (off by default).
 3. When there is only one mode (the browser build: Background is not available), step 1 is left out
    and the welcome has two steps (the look, then done): two dots, "Step n of 2", and Back hidden on
    the first one. The desktop app keeps three. Back and Next move between the steps; the dots and "Step n of 3" show where. Skip and Escape close

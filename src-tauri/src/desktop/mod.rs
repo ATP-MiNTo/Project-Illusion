@@ -222,7 +222,7 @@ struct Wall {
 }
 
 struct TrayItems {
-    /// "Show Illusion": the window mode's main window (it may be hidden by the hidden start).
+    /// "Show Project Illusion": the window mode's main window (it may be hidden by the hidden start).
     show: MenuItem<Wry>,
     pause: MenuItem<Wry>,
     mode: Option<MenuItem<Wry>>,
@@ -1011,7 +1011,7 @@ impl Desktop {
     /// The tray icon and its menu. A left click opens settings; a right click shows the menu.
     pub fn build_tray(self: &Arc<Self>) -> tauri::Result<()> {
         let h = &self.handle;
-        let show = MenuItem::with_id(h, "show", "Show Illusion", true, None::<&str>)?;
+        let show = MenuItem::with_id(h, "show", "Show Project Illusion", true, None::<&str>)?;
         let settings = MenuItem::with_id(h, "settings", "Open settings", true, None::<&str>)?;
         let pause = MenuItem::with_id(h, "pause", "Pause animation", true, None::<&str>)?;
         let next_object = MenuItem::with_id(h, "next-object", "Next object", true, None::<&str>)?;
@@ -1028,7 +1028,7 @@ impl Desktop {
         } else {
             None
         };
-        let quit = MenuItem::with_id(h, "quit", "Quit Illusion", true, None::<&str>)?;
+        let quit = MenuItem::with_id(h, "quit", "Quit Project Illusion", true, None::<&str>)?;
         let sep = PredefinedMenuItem::separator(h)?;
         let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![
             &show,
@@ -1052,7 +1052,7 @@ impl Desktop {
         let on_menu = Arc::clone(self);
         let on_click = Arc::clone(self);
         let mut tray = TrayIconBuilder::with_id("illusion")
-            .tooltip("Illusion")
+            .tooltip("Project Illusion")
             .menu(&menu)
             .show_menu_on_left_click(false)
             .on_menu_event(move |_app, event| on_menu.on_menu(event.id.as_ref()))

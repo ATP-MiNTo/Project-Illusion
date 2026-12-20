@@ -77,7 +77,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
     'label',
     { class: 'welcome-check-row', attrs: { for: `${titleId}-autostart` } },
     autostart,
-    el('span', { text: 'Start Illusion when I sign in' }),
+    el('span', { text: 'Start Project Illusion when I sign in' }),
   );
   autostartRow.hidden = !available;
 
@@ -160,7 +160,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
   const renderStep = (): void => {
     const paragraphs: Node[] = [];
     if (step === 1) {
-      title.textContent = 'Welcome to Illusion';
+      title.textContent = 'Welcome to Project Illusion';
       paragraphs.push(
         el('p', {
           class: 'confirm-text',
@@ -178,7 +178,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
         });
       }
       paragraphs.push(
-        choices<AppMode>('How to run Illusion', items, chosenMode, (id) => {
+        choices<AppMode>('How to run Project Illusion', items, chosenMode, (id) => {
           chosenMode = id;
         }),
       );
@@ -209,7 +209,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
         paragraphs.push(
           el('p', {
             class: 'confirm-text',
-            text: 'Illusion lives in the tray (the menu bar on a Mac).',
+            text: 'Project Illusion lives in the tray (the menu bar on a Mac).',
           }),
           el(
             'ul',

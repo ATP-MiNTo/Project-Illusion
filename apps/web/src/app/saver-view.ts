@@ -47,7 +47,7 @@ export function createSaverGroup(refresh: () => Promise<void>): {
     await refresh();
   };
 
-  const on = switchRow('saver-on', 'Show Illusion when my computer is idle', (value) => {
+  const on = switchRow('saver-on', 'Show Project Illusion when my computer is idle', (value) => {
     void attempt(setSaverOn(value));
   });
   const after = createSegmented<'1' | '5' | '10' | '15' | '30'>({

@@ -194,7 +194,7 @@ run `--install-update`.
   `~/Library/LaunchAgents/Project Illusion.plist` with the same argument. The system's entry is the
   truth: `GET /api/app` reads `is_enabled` each time, and no file of ours keeps it. `--autostart` is
   read in `lib.rs` like `--port` and goes nowhere else. Where the start is hidden (see
-  [background-mode.md](background-mode.md)) the tray's "Show Illusion" item and a second launch
+  [background-mode.md](background-mode.md)) the tray's "Show Project Illusion" item and a second launch
   show the window.
 - The settings export is the only download. [download.rs](../../src-tauri/src/download.rs) decides:
   the main and settings windows have an `on_download` hook that accepts only a `blob:` address of

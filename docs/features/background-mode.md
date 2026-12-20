@@ -67,7 +67,7 @@ mode there (the tray, the shortcut and the settings window still work).
    startHidden, launched with --autostart, background supported)`: any start follows `startIn`
    (`last` is the saved mode; background falls back to the window where it is not supported);
    `startHidden` applies only to the window mode and only when the system started the app with
-   `--autostart`, and then the window is built hidden (the tray's "Show Illusion", a second launch or
+   `--autostart`, and then the window is built hidden (the tray's "Show Project Illusion", a second launch or
    the settings window's mode switch bring it back). The decision is a pure function with a table
    test. Then it creates the `AppService` and builds the main window for that
    mode (window: today's window, the address `http://127.0.0.1:<port>/`, closing it quits the app;
@@ -113,10 +113,10 @@ mode there (the tray, the shortcut and the settings window still work).
    goes above High, or Medium with three or more wallpaper windows (Max and Ultra are for a window
    you watch). While the main wallpaper is paused, locked or has a full-screen app over it, the
    other screens' windows are hidden, and shown again after.
-6. Tray: left click (Windows) opens settings, right click shows the menu: Show Illusion (window mode
+6. Tray: left click (Windows) opens settings, right click shows the menu: Show Project Illusion (window mode
    only; disabled in background mode), Open settings, Pause or
    Resume animation, Next object, Next background, Check for updates, Switch to background or window
-   mode (not on Linux), Quit Illusion. Next object and Next background are lines on
+   mode (not on Linux), Quit Project Illusion. Next object and Next background are lines on
    the stream; the page commits the next id in registry order, wrapping, so the change is saved.
    There is no Presets submenu: presets are picked in the settings window only (see
    [presets.md](presets.md)). Check for

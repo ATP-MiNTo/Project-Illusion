@@ -25,10 +25,10 @@ import { createSegmented } from './segmented.ts';
 const EXPORT_NAME = 'illusion-settings.json';
 
 const IMPORT_MESSAGES: Readonly<Record<ImportFailure, string>> = {
-  'not-illusion': "This isn't an Illusion settings file.",
-  'newer-version': 'This file is from a newer version of Illusion.',
+  'not-illusion': "This isn't a Project Illusion settings file.",
+  'newer-version': 'This file is from a newer version of Project Illusion.',
   'invalid-values': "Some values in this file aren't valid.",
-  'too-large': "This isn't an Illusion settings file (it is too big).",
+  'too-large': "This isn't a Project Illusion settings file (it is too big).",
 };
 
 function section(title: string, headingId: string, ...children: Node[]): HTMLElement {
@@ -221,8 +221,8 @@ export function createDeleteDataGroup(): {
       clearAllStoredData();
       const quitting = await deleteAppData();
       status.textContent = quitting
-        ? 'Your data was deleted. Illusion is quitting.'
-        : "Your settings were removed, but Illusion couldn't finish. Quit it from the tray.";
+        ? 'Your data was deleted. Project Illusion is quitting.'
+        : "Your settings were removed, but Project Illusion couldn't finish. Quit it from the tray.";
     })();
   });
   // The heading at the left and the button at the right of one row; the status line is below.
@@ -316,9 +316,13 @@ export function createStartupGroup(): {
     }
     draw();
   };
-  const autostart = switchRow('startup-autostart', 'Start Illusion when I sign in', (on) => {
-    void attempt(setAutostart(on), { ...current, autostart: on });
-  });
+  const autostart = switchRow(
+    'startup-autostart',
+    'Start Project Illusion when I sign in',
+    (on) => {
+      void attempt(setAutostart(on), { ...current, autostart: on });
+    },
+  );
   const startIn = createSegmented<StartIn>({
     label: 'Start in',
     items: (Object.keys(START_IN_LABELS) as StartIn[]).map((id) => ({

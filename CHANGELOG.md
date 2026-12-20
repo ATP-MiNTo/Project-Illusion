@@ -25,6 +25,7 @@ a dated entry for that version. There is no "Unreleased" section.
 
 ### Changed
 
+- The tray menu, tray tooltip, welcome, screensaver and settings messages say Project Illusion instead of Illusion.
 - The glitch text ("Ultra", the brand name in Settings) is now a smooth colour wave that passes through the letters from left to right, then rests. Backgrounds in the main scene keep their exact edge smoothing at every quality; only thumbnails widen it.
 - Preset cards show the rainbow: a card of a look with a rainbow layer draws that layer in rainbow,
   and the live preview animates it at the look's colour speeds.
