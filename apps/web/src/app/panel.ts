@@ -928,7 +928,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     strength.root,
   );
 
-  // 8. Rotation button.
+  // 8. Rotation button (spin direction). It sits in the Motion page, Object half.
   const rotationText = el('span', { text: 'Clockwise' });
   const rotation = el(
     'button',
@@ -1097,7 +1097,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
   const soundStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
 
-  // Object effects: the cube's spin, the bob, the white dwarf and gravity.
+  // Object effects: the white dwarf, gravity and the bob. The cube's Spin switch lives in Motion.
   const cubeSpinRow = createSwitch('cube-spin', 'Spin', 'cubeSpin');
   const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
@@ -1294,11 +1294,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ...children,
     );
 
-  // Shape: the object, its size, the cube's spin and the bob. They fold away while it is hidden.
+  // Shape: the object and its size. They fold away while it is hidden.
   const objectCollapse = el(
     'div',
     { class: 'collapse' },
-    el('div', { class: 'collapse-inner' }, objectPicker.root, size.root, cubeSpinRow.root),
+    el('div', { class: 'collapse-inner' }, objectPicker.root, size.root),
   );
   const objectHiddenNote = el('p', {
     class: 'note',
@@ -1312,11 +1312,18 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     objectCollapse,
     objectHiddenNote,
   );
-  const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root, rotation, direction);
+  const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root, direction);
   const colourGroup = group('Colour', 'colour-heading', colour);
+  // Motion holds the object's speed, the cube's Spin switch and the spin direction (Rotation).
   // Motion and Effects hold an Object half and a Background half. In the studio one switch shows
   // one half (a class on the pane, so the halves show together once the settings window moves them).
-  const motionObjectHalf = half('object', objectMotion, objectColourMotion);
+  const motionObjectHalf = half(
+    'object',
+    objectMotion,
+    cubeSpinRow.root,
+    rotation,
+    objectColourMotion,
+  );
   const motionBackgroundHalf = half('background', backgroundMotion, backgroundColourMotion);
   const motionGroup = group('Motion', 'motion-heading', motionObjectHalf, motionBackgroundHalf);
   const effectsObjectHalf = half(

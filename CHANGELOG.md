@@ -8,6 +8,14 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.0.2] - 2026-12-20
+
+### Fixed
+
+- The cube's Spin switch and the spin direction (Rotation) are back on the Motion page, in the
+  Object half, right under the Motion slider. Rotation no longer sits in Scene and Spin no longer
+  sits in Shape. Spin on the cube still enables Rotation ("Left to right" or "Right to left").
+
 ## [1.0.0] - 2026-12-20
 
 ### Changed

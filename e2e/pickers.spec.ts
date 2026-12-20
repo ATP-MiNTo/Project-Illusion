@@ -26,18 +26,49 @@ test('picking an object marks its tile and survives a reload', async ({ page }) 
   await expect(objectTile(page, 'pentagon')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('the Spin switch shows for the cube only', async ({ page }) => {
+test('the Spin switch shows for the cube only, on the Motion page', async ({ page }) => {
   await seedSettings(page);
   await page.goto('/');
   await openMenu(page);
-  const spin = page.locator('#cube-spin');
   await page.locator('button.customise-btn').click();
+  const spin = page.locator('#studio-motion #cube-spin');
 
   await objectTile(page, 'cube').click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+  await expect(page.locator('#studio-motion')).toBeVisible();
   await expect(spin).toBeVisible();
+  await expect(page.locator('#studio-shape #cube-spin')).toHaveCount(0);
 
+  await page.locator('.studio-nav-item[data-section=shape]').click();
   await objectTile(page, 'square').click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
   await expect(spin).toBeHidden();
+});
+
+test('the Rotation button sits on the Motion page and turns the cube both ways', async ({
+  page,
+}) => {
+  await seedSettings(page);
+  await page.goto('/');
+  await openMenu(page);
+  await page.locator('button.customise-btn').click();
+  await objectTile(page, 'cube').click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+
+  const rotation = page.locator('#studio-motion button.wide-btn', { hasText: 'Rotation' });
+  await expect(rotation).toBeVisible();
+  await expect(page.locator('#studio-scene button.wide-btn', { hasText: 'Rotation' })).toHaveCount(
+    0,
+  );
+
+  const spin = page.locator('#studio-motion #cube-spin');
+  if (!(await spin.isChecked())) await spin.locator('xpath=ancestor::label').click();
+  await expect(rotation).toBeEnabled();
+  await expect(rotation).toContainText('Left to right');
+  await rotation.click();
+  await expect(rotation).toContainText('Right to left');
+  await rotation.click();
+  await expect(rotation).toContainText('Left to right');
 });
 
 // Own describe: the project default is reduced motion, which (rightly) keeps every preview still.

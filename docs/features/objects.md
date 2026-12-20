@@ -137,7 +137,7 @@ scaled so its farthest vertex is at radius 1, and the app scales that to the win
 beside the open panel. `spin` (`cw` default, or `ccw`) affects only shapes that turn now, is kept
 while another object is shown, and never makes a shape jump. The Rotation button is enabled exactly
 while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Spin
-switch shows only while the cube is selected. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
+switch (Customise > Motion, Object half, above the Rotation button; `#cube-spin`) shows only while the cube is selected. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
 Mobius strip moves on its own", while the Mobius strip is selected. Faces grow by a hair so no seam shows between
 neighbours; a sharp corner is bevelled (two vertices, each pushed along one edge normal) so no grown
 vertex sits more than 1.5 times the grow from its corner, because a long miter spike showed as a
