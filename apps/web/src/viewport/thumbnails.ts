@@ -18,12 +18,12 @@ import type { Viewport } from './viewport.ts';
 export const THUMB_WIDTH = 288;
 export const THUMB_HEIGHT = 216;
 /**
- * A tile shows a background as a scaled-down screen: this many logical pixels wide and high
- * (4:3, like the tile), drawn at `THUMB_WIDTH / REF_WIDTH` pixels per logical pixel, so the dots,
- * the grid and the waves keep their proportions to the screen instead of looking zoomed.
+ * A tile shows a 720 by 540 logical pixel piece of the screen (4:3, like the tile), drawn at
+ * `THUMB_WIDTH / REF_WIDTH` pixels per logical pixel: small enough to show the pattern's layout,
+ * large enough that dots, lines and waves stay readable on a small tile.
  */
-const REF_WIDTH = 1440;
-const REF_HEIGHT = 1080;
+const REF_WIDTH = 720;
+const REF_HEIGHT = 540;
 /** The hue (in turns) a still rainbow tile shows. */
 const STILL_HUE = 0.12;
 const HALF_HEIGHT = 1.28;
@@ -340,7 +340,7 @@ export class Thumbnails {
             gravity: this.stage.plainGravity,
           })
         : null;
-    // A whole screen, scaled down to the tile (see REF_WIDTH).
+    // A piece of the screen, scaled down to the tile (see REF_WIDTH).
     background?.setSize(REF_WIDTH, REF_HEIGHT, THUMB_WIDTH / REF_WIDTH);
     background?.setThumbnail();
     background?.setDetail(2);

@@ -28,8 +28,8 @@ a dated entry for that version. There is no "Unreleased" section.
 - The glitch text ("Ultra", the brand name in Settings) is now a smooth colour wave that passes through the letters from left to right, then rests. Backgrounds in the main scene keep their exact edge smoothing at every quality; only thumbnails widen it.
 - Preset cards show the rainbow: a card of a look with a rainbow layer draws that layer in rainbow,
   and the live preview animates it at the look's colour speeds.
-- Backgrounds in preset cards and picker tiles are drawn as a scaled-down full screen, so the dots,
-  grid and waves look like a miniature of the screen instead of zoomed in.
+- Backgrounds in preset cards and picker tiles are drawn as a scaled-down piece of the screen, so the
+  dots, grid and waves look like a miniature of the screen, neither zoomed in nor too small.
 - Home's Colour slider is hidden while both rainbows are on, and shows again when either is off.
 - The delete confirmation of a preset says "The current look will stay as-is, and the preset will be
   permanently removed." and the Delete data confirmation lists what happens as bullet points.
