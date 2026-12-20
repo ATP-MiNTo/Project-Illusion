@@ -54,7 +54,9 @@ the Look page still has it. Every control of the menu is on a settings page.
 ### Window group (1.1.0)
 
 The General page also has a "Window" group, shown only in the desktop app's background mode: a
-"Opacity" slider, 25 to 100% in steps of 5 (100 is solid), with the percent shown. It is not a page
+"Opacity" slider, 25 to 100% in steps of 5 (100 is solid), with the percent shown, a small yellow tick on the track at 85% and, only while the value is below
+85%, a yellow line under it: "Below 85%, text may be harder to read." (`role="status"`, toggled only when
+the value crosses 85). It is not a page
 setting: the value lives in `app.json` as `seeThrough` (100 minus the opacity), not in
 `localStorage`. The window fades to the new look when the mode changes. See [background-mode.md](background-mode.md).
 

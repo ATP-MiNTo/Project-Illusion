@@ -456,6 +456,28 @@ button {
   background: linear-gradient(to right, hsl(0 0% 40%), hsl(0 0% 85%));
 }
 
+.range-wrap {
+  position: relative;
+}
+
+/* The tick sits where the 16px thumb's centre is at that value: the thumb travels the track less
+   its own width. */
+.range-mark {
+  position: absolute;
+  top: 17px;
+  left: calc(8px + (100% - 16px) * var(--at));
+  width: 2px;
+  height: 6px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: #f2c94c;
+  pointer-events: none;
+}
+
+.opacity-warn {
+  margin: 4px 0 0;
+}
+
 .stops {
   position: relative;
   height: 20px;

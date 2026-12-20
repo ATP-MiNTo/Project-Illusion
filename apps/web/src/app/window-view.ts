@@ -9,6 +9,9 @@ const ALPHA_PROPERTY = '--settings-alpha';
 /** On `<html>` while the slider is dragged, so the surface follows at once (no fade). */
 const DRAGGING_CLASS = 'settings-dragging';
 
+/** Below this opacity the text may be harder to read: the slider marks it and a warning shows. */
+const READABLE_FROM = 85;
+
 /** The least time between two sends: the app's one-a-second limit, with a margin. */
 const SEND_GAP_MS = 1100;
 
@@ -66,6 +69,18 @@ export function createWindowGroup(refresh: () => Promise<void>): {
     });
   };
 
+  const warning = el('p', {
+    class: 'settings-title-warn opacity-warn',
+    text: 'Below 85%, text may be harder to read.',
+    attrs: { role: 'status' },
+  });
+  warning.hidden = true;
+  /** Toggles only when the value crosses the mark, so a screen reader hears it once. */
+  const showWarning = (v: number): void => {
+    const low = v < READABLE_FROM;
+    if (warning.hidden === low) warning.hidden = !low;
+  };
+
   const slider = createSlider({
     label: 'Opacity',
     className: 'opacity',
@@ -73,15 +88,18 @@ export function createWindowGroup(refresh: () => Promise<void>): {
     max: 100,
     step: 5,
     value: 100,
+    mark: READABLE_FROM,
     format: (v) => `${String(v)}%`,
     onInput: (v) => {
       document.documentElement.classList.add(DRAGGING_CLASS);
       slider.setValueText(`${String(v)}%`);
+      showWarning(v);
       apply(100 - v);
     },
     onChange: (v) => {
       document.documentElement.classList.remove(DRAGGING_CLASS);
       slider.setValueText(`${String(v)}%`);
+      showWarning(v);
       const percent = SEE_THROUGH_CHOICES.find((n) => n === 100 - v);
       if (percent === undefined) return;
       if (percent === saved) {
@@ -115,12 +133,14 @@ export function createWindowGroup(refresh: () => Promise<void>): {
       el('h3', { class: 'section-title', text: 'Window', attrs: { id: 'window-heading' } }),
     ),
     slider.root,
+    warning,
   );
   root.hidden = true;
 
   const showValue = (seeThrough: number): void => {
     slider.setValue(opacityOf(seeThrough));
     slider.setValueText(`${String(opacityOf(seeThrough))}%`);
+    showWarning(opacityOf(seeThrough));
   };
 
   const setMode = (next: AppMode): void => {

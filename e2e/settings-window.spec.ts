@@ -107,6 +107,10 @@ test('the Opacity group shows only in background mode, with its percent and no n
     desktop: true,
     seeThrough: 0,
   });
+  // The save at the end of a drag is stubbed (the preview server has no such route).
+  await page.route(/\/api\/app\/see-through\/\d+$/, (route) =>
+    route.fulfill({ status: 202, body: '' }),
+  );
   for (const mode of ['window', 'background']) {
     await page.route(/\/api\/app$/, (route) =>
       route.fulfill({
@@ -127,6 +131,13 @@ test('the Opacity group shows only in background mode, with its percent and no n
     await expect(group.locator('output')).toHaveText('100%');
     await expect(group.locator('.note')).toHaveCount(0);
     await expect(page.getByText('Text and controls stay solid')).toHaveCount(0);
+    const warn = group.getByText('Below 85%, text may be harder to read.');
+    await expect(warn).toBeHidden();
+    await expect(group.locator('.range-mark')).toHaveCount(1);
+    await group.locator('input[type="range"]').fill('85');
+    await expect(warn).toBeHidden();
+    await group.locator('input[type="range"]').fill('80');
+    await expect(warn).toBeVisible();
     await group.locator('input[type="range"]').fill('50');
     await expect(group.locator('output')).toHaveText('50%');
   }

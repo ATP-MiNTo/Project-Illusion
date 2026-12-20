@@ -20,7 +20,8 @@ compatible) the major number.
   100% the desktop shows through the window; text, tiles and buttons stay solid. It is saved in
   `app.json` as `seeThrough` (100 minus the opacity) and set with `POST /api/app/see-through/<n>`.
   The window fades to the new look when the mode changes, and follows the slider at once while it
-  is dragged.
+  is dragged. A tick marks 85% on the track, and a yellow line "Below 85%, text may be harder to
+  read." shows while the value is below it.
 
 ### Changed
 
