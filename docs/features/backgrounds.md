@@ -11,7 +11,7 @@ Eight moving illusion backgrounds that react to the cursor and to the keyboard.
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
 Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
 (`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
-Direction button shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
+Direction button (Customise > Motion, Background half, 1.0.4) shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
 disabled and the loop always runs it forward (sign 1), whatever direction is saved. An entry may also set
 `directionMode: 'slant'` (0.10.0, Zollner lines only). Its reverse does not run the pattern clock backwards; the
 clock keeps running forward (sign 1) and the slant of the lines eases between its two directions through the

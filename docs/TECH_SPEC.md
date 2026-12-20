@@ -190,7 +190,7 @@ them while Low holds, and show a note when the saved speed is above 2.
   (`spinning` for the always-spinning shapes, `spinOptional` for the cube). The Rotation button
   and the object (through `ObjectFrame.canSpin`) both read it. A cube that stops keeps its angle. The cube is real 3D geometry
   (`buildFrameBox`, depth tested) that turns about the vertical axis, not a wheel spin; its button
-  text comes from `ObjectEntry.spinLabels`.
+  text comes from `ObjectEntry.spinLabels` and its name from `ObjectEntry.spinName` ("Spin direction" for the cube, "Rotation" for the shapes, 1.0.4).
 - Spinning shapes accumulate their angle from elapsed time, speed and direction (`spin`), so a
   change of speed or direction continues from the current angle.
 - While the panel is open, the object's centre moves to the centre of the uncovered part of the
@@ -636,7 +636,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
 - Playwright: start-up, menu and its order, the two views, Home's presets (delete, live hover) and the hover try, the bubble position picker, direction labels per
-  background, reaction switches, Spin shown only for the cube and the Rotation button following it, both on the Motion page,
+  background, reaction switches, Spin (an Effects tile) shown only for the cube, the Rotation button following it and the Direction button, both on the Motion page (1.0.4),
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
   Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a

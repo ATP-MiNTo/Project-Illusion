@@ -26,28 +26,28 @@ test('picking an object marks its tile and survives a reload', async ({ page }) 
   await expect(objectTile(page, 'pentagon')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('the Spin switch shows for the cube only, on the Motion page', async ({ page }) => {
+test('the Spin tile shows for the cube only, in Effects', async ({ page }) => {
   await seedSettings(page);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
-  const spin = page.locator('#studio-motion #cube-spin');
+  const spin = page.locator('#studio-effects #cube-spin');
 
   await objectTile(page, 'cube').click();
-  await page.locator('.studio-nav-item[data-section=motion]').click();
-  await expect(page.locator('#studio-motion')).toBeVisible();
-  await expect(spin).toBeVisible();
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await expect(page.locator('#studio-effects')).toBeVisible();
+  await expect(spin).toBeAttached();
+  await expect(spin.locator('xpath=ancestor::label')).toBeVisible();
+  await expect(page.locator('#studio-motion #cube-spin')).toHaveCount(0);
   await expect(page.locator('#studio-shape #cube-spin')).toHaveCount(0);
 
   await page.locator('.studio-nav-item[data-section=shape]').click();
   await objectTile(page, 'square').click();
-  await page.locator('.studio-nav-item[data-section=motion]').click();
-  await expect(spin).toBeHidden();
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await expect(spin.locator('xpath=ancestor::label')).toBeHidden();
 });
 
-test('the Rotation button sits on the Motion page and turns the cube both ways', async ({
-  page,
-}) => {
+test('Rotation sits in Motion, Object half, and turns each shape both ways', async ({ page }) => {
   await seedSettings(page);
   await page.goto('/');
   await openMenu(page);
@@ -55,20 +55,58 @@ test('the Rotation button sits on the Motion page and turns the cube both ways',
   await objectTile(page, 'cube').click();
   await page.locator('.studio-nav-item[data-section=motion]').click();
 
-  const rotation = page.locator('#studio-motion button.wide-btn', { hasText: 'Rotation' });
+  const rotation = page.locator('#studio-motion #spin-direction');
   await expect(rotation).toBeVisible();
-  await expect(page.locator('#studio-scene button.wide-btn', { hasText: 'Rotation' })).toHaveCount(
-    0,
-  );
+  await expect(rotation).toContainText('Spin direction');
+  await expect(page.locator('#studio-scene #spin-direction')).toHaveCount(0);
 
-  const spin = page.locator('#studio-motion #cube-spin');
+  // The cube turns only while Spin (in Effects) is on.
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  const spin = page.locator('#studio-effects #cube-spin');
   if (!(await spin.isChecked())) await spin.locator('xpath=ancestor::label').click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
   await expect(rotation).toBeEnabled();
   await expect(rotation).toContainText('Left to right');
   await rotation.click();
   await expect(rotation).toContainText('Right to left');
   await rotation.click();
   await expect(rotation).toContainText('Left to right');
+
+  await page.locator('.studio-nav-item[data-section=shape]').click();
+  await objectTile(page, 'triangle').click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+  await expect(rotation).toBeEnabled();
+  await expect(rotation).toContainText('Rotation');
+  await expect(rotation).toContainText('Clockwise');
+  await rotation.click();
+  await expect(rotation).toContainText('Counter-clockwise');
+});
+
+test('the background Direction sits in Motion, Background half, not in Scene', async ({ page }) => {
+  await seedSettings(page);
+  await page.goto('/');
+  await openMenu(page);
+  await page.locator('button.customise-btn').click();
+  await page.locator('.studio-nav-item[data-section=scene]').click();
+  await expect(page.locator('#studio-scene')).toBeVisible();
+  await expect(page.locator('#studio-scene button.wide-btn', { hasText: 'Direction' })).toHaveCount(
+    0,
+  );
+
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+  await page
+    .locator('#studio-motion [aria-label="Motion for"] button.segment', { hasText: 'Background' })
+    .click();
+  const direction = page.locator('#studio-motion button.wide-btn:not(#spin-direction)', {
+    hasText: 'Direction',
+  });
+  await expect(direction).toBeVisible();
+  await expect(page.locator('#studio-motion #spin-direction')).toBeHidden();
+  if (await direction.isEnabled()) {
+    const before = await direction.textContent();
+    await direction.click();
+    await expect(direction).not.toHaveText(before ?? '');
+  }
 });
 
 // Own describe: the project default is reduced motion, which (rightly) keeps every preview still.

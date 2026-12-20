@@ -62,15 +62,15 @@ opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it o
 settings as they are now and applies nothing.
 
 - Shape: the object picker (one scrolling row), Size, the "Floating" switch (section 5.2) and the hide or show button
-- Scene: the background picker (8, in two lines) and the Direction button (section 5.3)
+- Scene: the background picker (8, in two lines) only
 - Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
 - Motion: an "Object | Background" switch; the motion slider of that layer and its "Colour speed"
   slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
-  "Spin" switch (only while the cube is selected) and the Rotation button (clockwise or
-  counter-clockwise on each click), between the motion slider and Colour speed
+  object direction button ("Spin direction" for the cube, "Rotation" for the shapes: clockwise or counter-clockwise on each click) and the Background half the
+  Direction button (section 5.3), each between the motion slider and Colour speed
 - Effects: an "Object | Background" switch, then picture tiles that switch on and off: Breathe,
-  Rainbow, White dwarf, Gravity, Sound pulse and Sound hue for the object (section 5.2), Breathe,
+  Rainbow, White dwarf, Gravity, Floating, Spin (only while the cube is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background, and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
@@ -148,11 +148,11 @@ Six objects in picker order. All have thickness, shading and shadow, never flat.
 | Impossible rhombus, shallow isometric frame | Fixed view |
 
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
-counter-clockwise. The cube turns about its vertical axis (the Rotation button reads "Left to right" or "Right to left"), at the object's motion speed, while its "Spin"
+counter-clockwise. The cube turns about its vertical axis (its direction button is named "Spin direction" and reads "Left to right" or "Right to left"; for the shapes the button is named "Rotation", 1.0.4), at the object's motion speed, while its "Spin"
 switch is on (default off); switching it off stops it where it is, with no jump back. A change of
-direction continues from the current angle, so the shape never jumps. The Rotation button is
+direction continues from the current angle, so the shape never jumps. The direction button is
 enabled exactly while the selected object turns, and disabled otherwise; the chosen direction is
-kept. Rotation affects objects only; backgrounds have their own Direction button (section 5.3).
+kept. Rotation affects objects only; backgrounds have their own Direction button (section 5.3). Both buttons sit on the Motion page, in their layer's half.
 
 Floating (default on): every shape object bobs softly up and down. Off, the bob eases back to rest
 over about half a second and no shape jumps; on, it resumes. The Mobius strip moves on its own, so
