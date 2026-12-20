@@ -16,6 +16,13 @@ compatible) the major number.
   Object half, right under the Motion slider. Rotation no longer sits in Scene and Spin no longer
   sits in Shape. Spin on the cube still enables Rotation ("Left to right" or "Right to left").
 
+## [1.0.1] - 2026-12-20
+
+### Fixed
+
+- The desktop app's update tests use a fake release above any real version, so they pass from
+  1.0.0 on. No change in behaviour.
+
 ## [1.0.0] - 2026-12-20
 
 ### Changed
