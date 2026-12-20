@@ -183,7 +183,7 @@ button {
 
 .panel-header {
   display: grid;
-  grid-template-columns: 36px 1fr auto;
+  grid-template-columns: 36px 1fr auto auto;
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
@@ -195,31 +195,73 @@ button {
   gap: 4px;
 }
 
-/* In the studio and the App view the back button takes the left and close moves to the right. */
-.panel.is-sub .panel-header .close-btn {
-  grid-column: 3;
+/* In the studio the close button stays on the left, then the back button, then Save at the right. */
+.panel-header .close-btn {
+  grid-column: 1;
   grid-row: 1;
 }
 
-.panel.is-sub .back-btn {
-  grid-column: 1 / 3;
+.panel.is-sub .studio-title {
+  grid-column: 2;
   grid-row: 1;
 }
 
-.back-btn {
-  justify-self: start;
-  padding: 6px 10px 6px 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+.panel.is-sub .save-look-btn {
+  grid-column: 4;
+  grid-row: 1;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.save-look-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.save-look-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.save-look-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.save-look-btn[hidden] {
+  display: none;
+}
+
+.save-short {
+  display: none;
+}
+
+.back-btn {
+  justify-self: end;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.back-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .back-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .back-btn[hidden],
@@ -446,108 +488,51 @@ button {
   text-decoration: line-through;
 }
 
-/* Ultra: each letter shifts by a pixel or two in a short burst, one letter at a time from the first
-   to the last, then again. A letter's burst is 10% of its cycle and the cycle is the letter count
-   (--n, set on the word) times --step, so Ultra (5 letters) bursts for 0.4 s every 4 s in turn.
-   Each letter starts --i steps late. Faint cyan and magenta fringes; a small displacement, never a
-   change of brightness. */
+/* Glitch word (Ultra, the brand): a soft wave of colour and lift passes through the letters from
+   left to right, then a pause, then again. Each letter runs the same keyframes and starts --i
+   steps (--step) after the one before it, so the wave moves at one letter per --step. The shimmer
+   is the first 40% of the cycle (--cycle); the rest is rest. Only transform and colour change. */
 .glitch-word {
-  --step: 0.8s;
+  --step: 0.14s;
+  --cycle: 3.6s;
 }
 
 .glitch {
-  position: relative;
   display: inline-block;
   white-space: pre;
-  --cycle: calc(var(--n, 1) * var(--step, 0.8s));
-  --offset: calc(var(--i, 0) * var(--step, 0.8s));
+  animation: glitch-wave var(--cycle) ease-in-out calc(var(--i, 0) * var(--step)) infinite;
 }
 
-.glitch::before,
-.glitch::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.glitch::before {
-  color: hsl(185 90% 60%);
-  animation: glitch-a var(--cycle) steps(1, end) var(--offset) infinite;
-}
-
-.glitch::after {
-  color: hsl(320 90% 65%);
-  animation: glitch-b var(--cycle) steps(1, end) var(--offset) infinite;
-}
-
-@keyframes glitch-a {
+@keyframes glitch-wave {
   0%,
-  10%,
+  40%,
   100% {
-    opacity: 0;
     transform: none;
-  }
-
-  1% {
-    opacity: 0.55;
-    transform: translate(-2px, 0);
-    clip-path: inset(10% 0 55% 0);
-  }
-
-  4% {
-    opacity: 0.55;
-    transform: translate(1px, 1px);
-    clip-path: inset(50% 0 10% 0);
-  }
-
-  7% {
-    opacity: 0.55;
-    transform: translate(-1px, 0);
-    clip-path: inset(25% 0 35% 0);
-  }
-}
-
-@keyframes glitch-b {
-  0%,
-  10%,
-  100% {
-    opacity: 0;
-    transform: none;
-  }
-
-  2% {
-    opacity: 0.55;
-    transform: translate(2px, 0);
-    clip-path: inset(55% 0 5% 0);
-  }
-
-  5% {
-    opacity: 0.55;
-    transform: translate(-1px, -1px);
-    clip-path: inset(5% 0 60% 0);
   }
 
   8% {
-    opacity: 0.55;
-    transform: translate(1px, 0);
-    clip-path: inset(35% 0 25% 0);
+    color: hsl(185 90% 65%);
+    transform: translateY(-1.5px);
+  }
+
+  16% {
+    color: hsl(320 90% 70%);
+    transform: translateY(0.5px);
+  }
+
+  26% {
+    color: hsl(185 90% 65%);
+    transform: translateY(-0.5px);
   }
 }
 
-.stop.is-disabled .glitch::before,
-.stop.is-disabled .glitch::after,
-.reduce-motion .glitch::before,
-.reduce-motion .glitch::after {
-  display: none;
+.stop.is-disabled .glitch,
+.reduce-motion .glitch {
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glitch::before,
-  .glitch::after {
-    display: none;
+  .glitch {
     animation: none;
   }
 }
@@ -995,6 +980,43 @@ button {
   white-space: nowrap;
 }
 
+/* Shown when this build cannot update itself: one short line under the pills. */
+.update-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.update-notice[hidden] {
+  display: none;
+}
+
+/* The settings window keeps the footer at the bottom of its side column, in two rows. */
+.settings-side .panel-footer {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: auto;
+  padding: 0 4px;
+}
+
+.settings-side .wake-pill {
+  align-self: flex-start;
+}
+
+.settings-side .footer-right {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-left: 0;
+}
+
 .reduce-motion .panel,
 .reduce-motion .panel.is-open {
   transition: none;
@@ -1390,17 +1412,91 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
   height: 18px;
 }
 
-.segmented-wrap {
+/* The label row: "Position" on the left, the media status on the right. */
+.position-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.position-head .position-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The bubble position: a small screen with six squares to pick from. */
+.position-picker {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: stretch;
+  justify-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 140px;
+  padding: 8px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  box-sizing: border-box;
 }
 
-.segmented-wrap .segment:nth-child(-n + 3) {
-  border-bottom: 1px solid var(--line);
+.position-dot {
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
 }
 
-.segmented-wrap .segment:nth-child(3n) {
-  border-right: 0;
+.position-dot:nth-child(-n + 3) {
+  align-self: start;
+}
+
+.position-dot:nth-child(n + 4) {
+  align-self: end;
+}
+
+.position-dot:nth-child(3n + 1) {
+  justify-self: start;
+}
+
+.position-dot:nth-child(3n) {
+  justify-self: end;
+}
+
+.position-dot:hover {
+  border-color: var(--text);
+  transform: scale(1.12);
+}
+
+.position-dot[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.position-dot:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.position-picker:has(.position-dot:disabled) {
+  opacity: 0.5;
 }
 
 .segment:disabled:hover {
@@ -1646,6 +1742,14 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
   line-height: 1.45;
 }
 
+.confirm-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .update-danger {
   border-color: transparent;
   background: var(--notice-alert);
@@ -1808,7 +1912,7 @@ html.settings-window #app {
 
 .settings {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   min-width: 0;
@@ -1874,19 +1978,70 @@ html.settings-window #app {
   overflow-y: auto;
 }
 
-.settings-title {
+.settings-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
   margin: 0 0 12px;
+}
+
+.settings-title {
+  margin: 0;
   font-size: 20px;
   font-weight: 650;
+}
+
+.settings-title-warn {
+  margin: 0;
+  font-size: 12px;
+  color: #f2c94c;
+}
+
+.settings-title-warn[hidden] {
+  display: none;
+}
+
+.settings-data-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.section-head > .wide-btn {
+  width: auto;
+  flex: none;
+  padding-inline: 16px;
 }
 
 .settings-page {
   max-width: 560px;
 }
 
+.about-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
 .about-name {
   font-size: 16px;
   font-weight: 650;
+}
+
+.about-link {
+  color: inherit;
+  opacity: 0.75;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-link:hover,
+.about-link:focus-visible {
+  opacity: 1;
 }
 
 /* Runtime status lines of services the settings window does not run. */
@@ -1980,9 +2135,56 @@ html.settings-window #app {
 }
 
 .look-thumb {
+  position: relative;
   display: block;
   aspect-ratio: 4 / 3;
   background: #000;
+}
+
+/* The live preview lies over the still image, which stays until the first live frame is drawn. */
+.look-thumb .tile-live {
+  position: absolute;
+  inset: 0;
+}
+
+.look-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* Shown on hover and on focus; always reachable by keyboard (it is never display: none). */
+.look-card:hover .look-delete,
+.look-card:focus-within .look-delete,
+.look-delete:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .look-delete {
+    opacity: 1;
+  }
+}
+
+.look-delete:hover {
+  background: #b3261e;
+}
+
+.look-delete:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .look-thumb .tile-image {
@@ -2199,6 +2401,22 @@ html.settings-window #app {
   white-space: nowrap;
 }
 
+.studio-pane[data-section='advanced'] .section-head,
+.studio-pane[data-section='shape'] .section-head {
+  min-height: 36px;
+  justify-content: space-between;
+}
+
+.studio-pane[data-section='advanced'] .section-title,
+.studio-pane[data-section='shape'] .section-title {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
 .studio-pane .half > .group-title {
   display: none;
 }
@@ -2212,6 +2430,33 @@ html.settings-window #app {
   margin-top: 8px;
 }
 
+/* The name row under the Customise header. */
+.save-preset {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-bg);
+  margin: 0 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.save-preset[hidden] {
+  display: none;
+}
+
+.save-preset .look-save {
+  margin-bottom: 6px;
+}
+
+.save-preset .save-status {
+  margin: 0;
+}
+
+.save-preset .save-status:empty {
+  display: none;
+}
+
 .try-note {
   position: sticky;
   bottom: 0;
@@ -2219,6 +2464,16 @@ html.settings-window #app {
   margin: 8px 0 0;
   padding: 4px 0;
   background: var(--panel-bg);
+}
+
+@media (max-width: 480px) {
+  .save-long {
+    display: none;
+  }
+
+  .save-short {
+    display: inline;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2352,14 +2607,40 @@ html.settings-window #app {
   text-align: center;
 }
 
-.customise-btn {
-  justify-content: center;
+.customise-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
   margin-top: 14px;
+}
+
+.customise-row .advanced-btn {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 38px;
+  height: auto;
+  margin: 10px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.customise-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  margin: 10px 0 6px;
   text-align: center;
 }
 
-.view-app > .section + .section {
+.studio-pane[data-section='advanced'] > .section + .section {
   margin-top: 10px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
+}
+
+.screen-layout.is-disabled {
+  opacity: 0.45;
+}
+
+.presets-view {
+  display: block;
 }

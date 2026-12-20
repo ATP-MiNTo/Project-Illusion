@@ -25,10 +25,10 @@ import { createSegmented } from './segmented.ts';
 const EXPORT_NAME = 'illusion-settings.json';
 
 const IMPORT_MESSAGES: Readonly<Record<ImportFailure, string>> = {
-  'not-illusion': "This isn't an Illusion settings file.",
-  'newer-version': 'This file is from a newer version of Illusion.',
+  'not-illusion': "This isn't a Project Illusion settings file.",
+  'newer-version': 'This file is from a newer version of Project Illusion.',
   'invalid-values': "Some values in this file aren't valid.",
-  'too-large': "This isn't an Illusion settings file (it is too big).",
+  'too-large': "This isn't a Project Illusion settings file (it is too big).",
 };
 
 function section(title: string, headingId: string, ...children: Node[]): HTMLElement {
@@ -186,8 +186,7 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   return section(
     'Settings',
     'settings-data-heading',
-    exportButton,
-    importButton,
+    el('div', { class: 'settings-data-pair' }, exportButton, importButton),
     resetButton,
     picker,
     status,
@@ -208,9 +207,12 @@ export function createDeleteDataGroup(): {
   deleteButton.addEventListener('click', () => {
     void (async () => {
       const { answer } = await askConfirm({
-        title: 'Delete all your Illusion data?',
-        text: [
-          'Your settings and saved data are removed and Illusion quits. The next start is like a new install.',
+        title: 'Delete all your Project Illusion data?',
+        text: [],
+        list: [
+          'Your settings and saved data are removed.',
+          'Project Illusion quits.',
+          'The next start is like a new install.',
         ],
         buttons: [{ id: 'delete', label: 'Delete and quit', kind: 'danger' }],
       });
@@ -219,18 +221,24 @@ export function createDeleteDataGroup(): {
       clearAllStoredData();
       const quitting = await deleteAppData();
       status.textContent = quitting
-        ? 'Your data was deleted. Illusion is quitting.'
-        : "Your settings were removed, but Illusion couldn't finish. Quit it from the tray.";
+        ? 'Your data was deleted. Project Illusion is quitting.'
+        : "Your settings were removed, but Project Illusion couldn't finish. Quit it from the tray.";
     })();
   });
-  const root = section(
-    'Your data',
-    'delete-data-heading',
-    el('p', {
-      class: 'note',
-      text: 'Removes your settings and saved data from this computer.',
-    }),
-    deleteButton,
+  // The heading at the left and the button at the right of one row; the status line is below.
+  const root = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'delete-data-heading' } },
+    el(
+      'div',
+      { class: 'section-head' },
+      el('h3', {
+        class: 'section-title',
+        text: 'Your data',
+        attrs: { id: 'delete-data-heading' },
+      }),
+      deleteButton,
+    ),
     status,
   );
   root.hidden = true;
@@ -308,9 +316,13 @@ export function createStartupGroup(): {
     }
     draw();
   };
-  const autostart = switchRow('startup-autostart', 'Start Illusion when I sign in', (on) => {
-    void attempt(setAutostart(on), { ...current, autostart: on });
-  });
+  const autostart = switchRow(
+    'startup-autostart',
+    'Start Project Illusion when I sign in',
+    (on) => {
+      void attempt(setAutostart(on), { ...current, autostart: on });
+    },
+  );
   const startIn = createSegmented<StartIn>({
     label: 'Start in',
     items: (Object.keys(START_IN_LABELS) as StartIn[]).map((id) => ({

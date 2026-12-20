@@ -21,11 +21,13 @@ export interface WelcomeContext {
   setMode(mode: AppMode): Promise<boolean>;
 }
 
-const STEPS = 3;
+/** The last step: the steps are 1 (how to run), 2 (a look) and 3 (done). */
+const LAST = 3;
 let counter = 0;
 
 /**
- * The welcome: a native modal `<dialog>` of three steps (how to run, a starting look, done). Built
+ * The welcome: a native modal `<dialog>` of three steps (how to run, a starting look, done). With only one mode
+ * (the browser build) the first step is left out: two steps. Built
  * when asked and removed when it closes. Escape and the Skip link close it without changing
  * anything (a look being tried is put back). Done saves the look, writes the marker that stops
  * the welcome coming again, turns on the start at sign-in when ticked and, when Background was
@@ -41,7 +43,10 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
   const available = setup?.info.available ?? false;
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
-  let step = 1;
+  // With one mode only there is nothing to choose: the dialog starts at the look step.
+  const first = available ? 1 : 2;
+  const total = LAST - first + 1;
+  let step = first;
   let chosenMode: AppMode = setup?.info.mode ?? 'window';
   let chosenLook: string | null = null;
   const original: LookPatch = currentLook(store.get());
@@ -50,7 +55,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
   const title = el('h2', { class: 'update-title', attrs: { id: titleId, tabindex: '-1' } });
   const body = el('div', { class: 'welcome-step' });
   const progress = el('p', { class: 'note welcome-progress', attrs: { role: 'status' } });
-  const dots = Array.from({ length: STEPS }, () =>
+  const dots = Array.from({ length: total }, () =>
     el('span', { class: 'welcome-dot', attrs: { 'aria-hidden': 'true' } }),
   );
   const back = el('button', { class: 'update-btn', text: 'Back', attrs: { type: 'button' } });
@@ -72,7 +77,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
     'label',
     { class: 'welcome-check-row', attrs: { for: `${titleId}-autostart` } },
     autostart,
-    el('span', { text: 'Start Illusion when I sign in' }),
+    el('span', { text: 'Start Project Illusion when I sign in' }),
   );
   autostartRow.hidden = !available;
 
@@ -155,7 +160,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
   const renderStep = (): void => {
     const paragraphs: Node[] = [];
     if (step === 1) {
-      title.textContent = 'Welcome to Illusion';
+      title.textContent = 'Welcome to Project Illusion';
       paragraphs.push(
         el('p', {
           class: 'confirm-text',
@@ -173,7 +178,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
         });
       }
       paragraphs.push(
-        choices<AppMode>('How to run Illusion', items, chosenMode, (id) => {
+        choices<AppMode>('How to run Project Illusion', items, chosenMode, (id) => {
           chosenMode = id;
         }),
       );
@@ -204,7 +209,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
         paragraphs.push(
           el('p', {
             class: 'confirm-text',
-            text: 'Illusion lives in the tray (the menu bar on a Mac).',
+            text: 'Project Illusion lives in the tray (the menu bar on a Mac).',
           }),
           el(
             'ul',
@@ -226,11 +231,11 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
     }
     body.replaceChildren(...paragraphs);
     dots.forEach((d, i) => {
-      d.classList.toggle('is-on', i + 1 === step);
+      d.classList.toggle('is-on', i + first === step);
     });
-    progress.textContent = `Step ${String(step)} of ${String(STEPS)}`;
-    back.hidden = step === 1;
-    next.textContent = step === STEPS ? 'Done' : 'Next';
+    progress.textContent = `Step ${String(step - first + 1)} of ${String(total)}`;
+    back.hidden = step === first;
+    next.textContent = step === LAST ? 'Done' : 'Next';
   };
 
   const putLookBack = (): void => {
@@ -260,7 +265,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
   };
 
   next.addEventListener('click', () => {
-    if (step < STEPS) {
+    if (step < LAST) {
       step += 1;
       renderStep();
       title.focus({ preventScroll: true });
@@ -269,7 +274,7 @@ export async function openWelcome(ctx: WelcomeContext): Promise<void> {
     }
   });
   back.addEventListener('click', () => {
-    if (step > 1) {
+    if (step > first) {
       step -= 1;
       renderStep();
       title.focus({ preventScroll: true });

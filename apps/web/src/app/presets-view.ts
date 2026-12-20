@@ -12,7 +12,7 @@ import { saveLooks } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { el, icon } from './dom.ts';
-import { applyLook, listLooks, saveLook } from './looks.ts';
+import { applyLook, deleteLook, listLooks, saveLook } from './looks.ts';
 import type { LookThumbSource } from './settings-thumbs.ts';
 
 export interface PresetsContext {
@@ -197,13 +197,20 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
     void (async () => {
       const { answer } = await askConfirm({
         title: `Delete "${entry.name}"?`,
-        text: ['This preset is removed. Your current look stays as it is.'],
+        text: ['The current look will stay as-is, and the preset will be permanently removed.'],
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
       });
       if (answer !== 'delete') return;
-      if (store(entries.filter((e) => e.id !== entry.id))) {
+      // Read again: the other window may have changed the list.
+      const fresh = listLooks();
+      const out = deleteLook(fresh, entry.id);
+      if (out.status === 'missing') entries = fresh;
+      if (out.status === 'deleted') {
+        entries = out.entries;
         ctx.thumbs.forgetLook(entry.id);
         say(`Deleted ${entry.name}.`);
+      } else if (out.status === 'failed') {
+        say("Presets couldn't be saved.");
       }
       render();
     })();
@@ -369,22 +376,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
 
   const root = el(
     'div',
-    { class: 'presets' },
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': `${uid}-save-heading` } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', {
-          class: 'section-title',
-          text: 'Save current look as',
-          attrs: { id: `${uid}-save-heading` },
-        }),
-      ),
-      el('div', { class: 'look-save' }, nameInput, saveButton),
-      count,
-    ),
+    { class: 'presets-view' },
     el(
       'section',
       { class: 'section', attrs: { 'aria-labelledby': `${uid}-list-heading` } },
@@ -400,6 +392,21 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
       grid,
       empty,
       status,
+    ),
+    el(
+      'section',
+      { class: 'section', attrs: { 'aria-labelledby': `${uid}-save-heading` } },
+      el(
+        'div',
+        { class: 'section-head' },
+        el('h3', {
+          class: 'section-title',
+          text: 'Save current look as',
+          attrs: { id: `${uid}-save-heading` },
+        }),
+      ),
+      el('div', { class: 'look-save' }, nameInput, saveButton),
+      count,
     ),
   );
 

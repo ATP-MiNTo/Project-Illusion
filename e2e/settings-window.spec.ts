@@ -13,6 +13,9 @@ test('every visible settings page opens from the nav, and desktop-only pages sta
   const items = nav.locator('.settings-nav-item');
   const count = await items.count();
   expect(count).toBeGreaterThan(5);
+  // Presets come before Look.
+  const labels = await items.allTextContents();
+  expect(labels.indexOf('Presets')).toBeLessThan(labels.indexOf('Look'));
 
   let shown = 0;
   for (let i = 0; i < count; i += 1) {
@@ -28,4 +31,14 @@ test('every visible settings page opens from the nav, and desktop-only pages sta
   for (const id of hidden) {
     await expect(page.locator(`section#settings-${id}`)).toBeHidden();
   }
+});
+
+test('the brand reads Project Illusion and the footer sits in the side column', async ({
+  page,
+}) => {
+  await seedSettings(page);
+  await page.goto('/?view=settings');
+  await expect(page.locator('.settings-side .settings-brand')).toContainText('Project Illusion');
+  await expect(page.locator('.settings-side .panel-footer')).toBeVisible();
+  await expect(page.locator('.settings-content .panel-footer')).toHaveCount(0);
 });

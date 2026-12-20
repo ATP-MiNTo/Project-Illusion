@@ -6,6 +6,68 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
+## [0.28.0] - 2026-12-20
+
+### Added
+
+- Update from the browser build: the update pill pulls the latest `main` (`POST /api/update/pull`,
+  fixed `git` commands, fast-forward only, on a clean `main` checkout) and shows the result. Restart
+  `pnpm start` to use it.
+- An About page link to github.com/ATP-MiNTo/Project-Illusion. In the desktop app it opens in the
+  system browser; it is the only outside address the app opens.
+- Any preset can be deleted, the four built-in ones too, with a small x on its Home card. It asks
+  first, and deleted presets never come back, also after an update.
+- Preset cards on Home play live when you point at them or focus them, and show rainbow layers.
+  Not with reduced motion.
+- "Save as new preset" in the Customise header. It asks for a name in a row under the header,
+  applies nothing and is greyed out while the look matches a saved preset.
+- A new Advanced section in Customise (app mode, performance, notifications), and a gear button
+  beside "Customise…" on Home that opens it.
+- A Strength slider in Home's quick changes.
+- The music bubble Position is picked on a screen with six squares (arrow keys, Home and End work).
+- A yellow note on the settings Music page in background mode: the music bubble shows only in
+  window mode.
+
+### Changed
+
+- "Looks" is now "Presets", "Surprise me" is "Random" and "Sound" is "Music bubble". The tray menu
+  and tooltip, the settings brand and window title, the welcome, and the screensaver and settings
+  messages say "Project Illusion" instead of "Illusion".
+- Customise header: close on the left, the title, then "Back" and "Save as new preset".
+- Floating is an effect tile in Customise > Effects (Object half). The hide-object eye sits on the
+  Shape heading.
+- Home's quick changes are Calm ↔ Lively, Colour and Strength; Size stays in Customise.
+- Hue and Colour are never greyed by Rainbow: moving them (or picking a swatch) turns that Rainbow
+  off. Home's Colour slider is hidden while both rainbows are on.
+- The sound sensitivity slider shows only while Sound level or Sound frequency is on.
+- Settings window: Presets come before Look in the nav; the footer sits at the bottom of the side
+  column in two rows; Export and Import share one row; "Your data" is one row; the Presets page lists
+  "Your presets" first; Auto-hide menu button is above App mode; the Screens picture is greyed
+  out when only one screen is found.
+- Picker thumbnails are sharp on a 2x screen and show a scaled-down piece of the screen.
+- The delete confirmations are reworded: the preset one says the current look will stay as-is, and
+  Delete data lists what happens as bullet points.
+- The glitch text of the brand name is a smooth colour wave from left to right, then rests.
+- The welcome has two steps in the browser build (there is no mode to choose); the desktop app
+  keeps three.
+
+### Removed
+
+- The App view and its gear in the Home header; the settings are in Customise > Advanced.
+- The "Applied" and "Surprise!" lines on Home.
+- "Show the welcome again" and the version line on the About page.
+- The "Always paused while the screen is locked." and "Only one screen found..." notes.
+
+### Fixed
+
+- Wallpaper and screensaver windows cover the whole screen: they are built without the window
+  shadow, which made Windows inset the picture and leave a gap at the edges and the bottom.
+- The page reads the update state at start even when no check is due, so the update pill is right
+  from the start.
+- Deleting a preset reads the saved list again first, so a preset saved in the other window is kept.
+- The settings window's CPU and Memory figures show readings.
+- The "Show music bubble" switch is a normal row with its label, not alone under the text.
+
 ## [0.27.0] - 2026-12-19
 
 ### Added

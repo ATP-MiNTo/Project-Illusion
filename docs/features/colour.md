@@ -27,12 +27,12 @@ both layers and are not written again.
   eight shared uniforms (strength, hue, rainbow and sound hue per layer).
   [fx-glsl.ts](../../apps/web/src/viewport/fx-glsl.ts): the `fxApply` GLSL helper.
   [loop.ts](../../apps/web/src/viewport/loop.ts) steps it.
-- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (the Colour section of the studio; Home has a second "Colour" slider, one hue for both layers through `layerPatch('both', ...)`) and the
+- [panel.ts](../../apps/web/src/app/panel.ts): the colour selector, presets, sliders (the Colour section of the studio; Home has a second "Colour" slider, one hue for both layers, and a "Strength" slider, one strength for both layers, both through `layerPatch('both', ...)`) and the
   Breathe and Rainbow tiles (Effects section) and a Colour speed per layer (Motion section). While a layer's Rainbow is on
   (0.10.0) the Colour for control, the swatches and the Hue slider follow the rules in
   [app-shell.md](app-shell.md): the selector moves a layer with Rainbow on to the other single layer (Both is never chosen for
-  it), and the swatches and Hue grey out when the selected
-  layer has Rainbow on (Strength stays free, because it still scales the rainbow's saturation).
+  it). Nothing greys out for a Rainbow (0.28.0): moving Hue or Home's Colour, or picking a swatch,
+  turns that layer's Rainbow off and sets the colour (both layers for Home and Both).
   [styles.css](../../apps/web/src/app/styles.css): the fixed neutral panel colours.
 
 ## Key flows
@@ -43,9 +43,11 @@ both layers and are not written again.
    show the object's values, any change writes the same values to both layers, and a preset is
    pressed only when both layers equal it. Switching layer saves nothing. While the object is
    hidden the selector shows Background and its Object and Both options are disabled; the earlier
-   choice returns when the object is shown (runtime only, nothing is saved). With Rainbow on for a
-   single selected layer its swatches and Hue are greyed; with Both selected and any Rainbow on, only
-   Hue is greyed (title "Rainbow is on for ...") and the swatches and Strength stay usable.
+   choice returns when the object is shown (runtime only, nothing is saved). A Rainbow never
+   disables the swatches or Hue (0.28.0): moving Hue, or picking a swatch, turns off the Rainbow of the
+   layers it edits (the selected layer; both under Both), in the same preview while dragging and the
+   same single commit on release. Home's Colour slider does the same for both layers.
+   Home's Colour slider is hidden while both rainbows are on (nothing to set) and shows again when either is off (0.28.0).
 2. Dragging a slider updates the theme live, also while motion is stopped, with no storage write.
    Releasing it (the `change` event) saves once and marks the thumbnails due again (object thumbnails for the object colour; the
    background colour marks the background thumbnails and the object thumbnails, which stand on its

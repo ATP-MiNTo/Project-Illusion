@@ -128,7 +128,11 @@ export function createScreensGroup(refresh: () => Promise<void>): {
       body.replaceChildren();
       if (screens.length === 0) return;
       const looks = loadLooks();
-      body.append(layoutPicture(screens));
+      const picture = layoutPicture(screens);
+      body.append(picture);
+      if (screens.length === 1) {
+        picture.classList.add('is-disabled');
+      }
       for (const screen of screens) {
         if (!screen.primary) body.append(row(screen, looks));
       }

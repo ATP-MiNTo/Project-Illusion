@@ -126,7 +126,7 @@ run `--install-update`.
    `HOMEBASE_HUB_TOKEN` once, then removes the token from the process environment so no child
    inherits it. Bind `127.0.0.1:<port>`, retrying only on "address in use" every 100 ms for at most 3 s (the old
    copy may still be exiting after an update); if that fails, show a dialog and exit.
-   Start the server, then open the window for the saved mode on the server's URL (`/` or `/?mode=background`). Only same-origin navigation is allowed (the query is allowed).
+   Start the server, then open the window for the saved mode on the server's URL (`/` or `/?mode=background`). Only same-origin navigation is allowed (the query is allowed). One exception (0.28.0, `desktop/outside.rs`): a navigation to exactly `https://github.com/ATP-MiNTo/Project-Illusion` (the About page's link, which has no `target` in the desktop app) is refused like any other outside address and the app opens it in the system browser instead: Windows `ShellExecuteW` with the constant wide string and "open", macOS `/usr/bin/open` by absolute path with the constant as its only argument, no shell, nothing from input, at most one open in 2 s. Unit tests cover the guard decision (the constant opens; prefixes, suffixes, other hosts, ports, schemes and the trailing slash are refused).
 2. A request: every page route runs its ordered checks as in the Node helper and fails closed; the
    bundle is served from memory with `Content-Type`, `X-Content-Type-Options: nosniff` and
    `Cache-Control` `no-store` for `index.html`, immutable for the hashed files under `assets/` and
@@ -194,7 +194,7 @@ run `--install-update`.
   `~/Library/LaunchAgents/Project Illusion.plist` with the same argument. The system's entry is the
   truth: `GET /api/app` reads `is_enabled` each time, and no file of ours keeps it. `--autostart` is
   read in `lib.rs` like `--port` and goes nowhere else. Where the start is hidden (see
-  [background-mode.md](background-mode.md)) the tray's "Show Illusion" item and a second launch
+  [background-mode.md](background-mode.md)) the tray's "Show Project Illusion" item and a second launch
   show the window.
 - The settings export is the only download. [download.rs](../../src-tauri/src/download.rs) decides:
   the main and settings windows have an `on_download` hook that accepts only a `blob:` address of

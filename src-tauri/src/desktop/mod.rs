@@ -17,6 +17,7 @@
 pub mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
+mod outside;
 #[cfg(windows)]
 mod win32;
 
@@ -221,7 +222,7 @@ struct Wall {
 }
 
 struct TrayItems {
-    /// "Show Illusion": the window mode's main window (it may be hidden by the hidden start).
+    /// "Show Project Illusion": the window mode's main window (it may be hidden by the hidden start).
     show: MenuItem<Wry>,
     pause: MenuItem<Wry>,
     mode: Option<MenuItem<Wry>>,
@@ -355,9 +356,18 @@ impl Desktop {
             .ok()
     }
 
-    /// The page never leaves its own origin (the query is allowed).
+    /// The page never leaves its own origin (the query is allowed). The one other address, the
+    /// project link on the About page, is refused too and opened in the system browser instead
+    /// (see `outside.rs`).
     fn guard_navigation(port: u16) -> impl Fn(&Url) -> bool + Send + 'static {
-        move |u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
+        move |u| match outside::decide(u, port) {
+            outside::Decision::Allow => true,
+            outside::Decision::Open => {
+                outside::open_project();
+                false
+            }
+            outside::Decision::Refuse => false,
+        }
     }
 
     /// The webview's download hook: only the settings export (see `download`) is saved.
@@ -553,6 +563,7 @@ impl Desktop {
                 .on_navigation(Self::guard_navigation(self.port))
                 .on_download(Self::download_hook(self.port))
                 .decorations(false)
+                .shadow(false)
                 .skip_taskbar(true)
                 .resizable(false)
                 .focusable(false)
@@ -775,6 +786,7 @@ impl Desktop {
             .on_navigation(Self::guard_navigation(self.port))
             .on_download(Self::download_hook(self.port))
             .decorations(false)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .resizable(false)
@@ -881,7 +893,7 @@ impl Desktop {
             };
             let built =
                 WebviewWindowBuilder::new(&this.handle, "settings", WebviewUrl::External(url))
-                    .title("Illusion settings")
+                    .title("Project Illusion settings")
                     .inner_size(980.0, 680.0)
                     .min_inner_size(760.0, 520.0)
                     .theme(Some(tauri::Theme::Dark))
@@ -999,7 +1011,7 @@ impl Desktop {
     /// The tray icon and its menu. A left click opens settings; a right click shows the menu.
     pub fn build_tray(self: &Arc<Self>) -> tauri::Result<()> {
         let h = &self.handle;
-        let show = MenuItem::with_id(h, "show", "Show Illusion", true, None::<&str>)?;
+        let show = MenuItem::with_id(h, "show", "Show Project Illusion", true, None::<&str>)?;
         let settings = MenuItem::with_id(h, "settings", "Open settings", true, None::<&str>)?;
         let pause = MenuItem::with_id(h, "pause", "Pause animation", true, None::<&str>)?;
         let next_object = MenuItem::with_id(h, "next-object", "Next object", true, None::<&str>)?;
@@ -1016,7 +1028,7 @@ impl Desktop {
         } else {
             None
         };
-        let quit = MenuItem::with_id(h, "quit", "Quit Illusion", true, None::<&str>)?;
+        let quit = MenuItem::with_id(h, "quit", "Quit Project Illusion", true, None::<&str>)?;
         let sep = PredefinedMenuItem::separator(h)?;
         let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![
             &show,
@@ -1040,7 +1052,7 @@ impl Desktop {
         let on_menu = Arc::clone(self);
         let on_click = Arc::clone(self);
         let mut tray = TrayIconBuilder::with_id("illusion")
-            .tooltip("Illusion")
+            .tooltip("Project Illusion")
             .menu(&menu)
             .show_menu_on_left_click(false)
             .on_menu_event(move |_app, event| on_menu.on_menu(event.id.as_ref()))

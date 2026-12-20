@@ -39,3 +39,35 @@ test('the Spin switch shows for the cube only', async ({ page }) => {
   await objectTile(page, 'square').click();
   await expect(spin).toBeHidden();
 });
+
+// Own describe: the project default is reduced motion, which (rightly) keeps every preview still.
+test.describe('hover preview with motion allowed', () => {
+  test.use({ reducedMotion: 'no-preference' });
+
+  test('hovering a Scene tile in Customise animates its live canvas', async ({ page }) => {
+    test.slow();
+    await seedSettings(page);
+    await page.goto('/');
+    await openMenu(page);
+    await page.locator('button.customise-btn').click();
+    await page.locator('.studio-nav-item[data-section=scene]').click();
+    const tile = page.locator('button.tile[data-id="moire"]');
+    await expect(tile).toBeVisible();
+    await tile.scrollIntoViewIfNeeded();
+    await tile.hover();
+    const live = tile.locator('canvas.tile-live');
+    await expect(live).toBeVisible();
+    const sample = (): Promise<string> =>
+      live.evaluate((c) => {
+        const canvas = c as HTMLCanvasElement;
+        const ctx = canvas.getContext('2d');
+        return ctx ? canvas.toDataURL() : '';
+      });
+    // The first live frame replaces the still image; then it must keep changing.
+    await page.waitForTimeout(700);
+    const first = await sample();
+    await expect
+      .poll(async () => (await sample()) !== first, { timeout: 5000, intervals: [250] })
+      .toBe(true);
+  });
+});

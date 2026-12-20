@@ -41,6 +41,8 @@ export interface BackgroundInstance {
   setTime(seconds: number): void;
   /** Size in CSS pixels and the ratio of drawing pixels to CSS pixels. */
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void;
+  /** Thumbnails only, after `setSize`: widens the edge smoothing for a small pixel ratio. */
+  setThumbnail(): void;
   setDetail(detail: number): void;
   /** Ultra: samples per pixel (1 or 4), motion blur on or off, and the output dither. */
   setQuality(samples: number, motionBlur: boolean, dither: boolean): void;

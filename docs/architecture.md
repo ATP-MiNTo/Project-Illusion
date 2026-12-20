@@ -15,7 +15,7 @@ flowchart LR
     Q[Quality governor<br/>pure]
   end
   subgraph Local server on 127.0.0.1
-    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake, POST /api/wake/on and /off<br/>GET /api/update, POST /api/update/check, /download, /defer, /install and /seen, desktop app only<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
+    H[System helper<br/>GET /api/system<br/>GET /api/media<br/>POST /api/media/action<br/>GET /api/audio and /api/audio/stream<br/>GET /api/wake, POST /api/wake/on and /off<br/>GET /api/update, POST /api/update/check, /download, /defer, /install and /seen, desktop app only<br/>POST /api/update/pull, Node helper only (git fast-forward of main)<br/>GET /api/notify and /api/notify/stream<br/>POST /homebase/notify, signed, from HomeBase]
   end
   OS[macOS or Windows<br/>system readings, media player and system audio]
   HB[HomeBase<br/>local app, forwards app notices]
@@ -195,7 +195,7 @@ sequenceDiagram
   only, never stored or sent) and its only action is six fixed media commands. The audio child is
   the second long-lived child: it runs only while one guarded `/api/audio/stream` is open. Page
   requests (`/api/system`, `/api/media`, `/api/audio`, `/api/wake` with `/on` and `/off`,
-  `/api/update` with `/check`, `/download`, `/defer`, `/install` and `/seen`, `/api/notify`) pass the
+  `/api/update` with `/check`, `/download`, `/defer`, `/install`, `/seen` and (Node helper only) `/pull`, `/api/notify`) pass the
   path, Host, method, query, `X-Illusion-Client`, `Origin` and `Sec-Fetch-Site` checks, no body is
   allowed, commands are
   rate limited, and no CORS header is ever sent. HomeBase's `POST /homebase/notify` is the one other

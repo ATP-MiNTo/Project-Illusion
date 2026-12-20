@@ -10,12 +10,12 @@ import type {
 import type { AppMode } from '../app/app-client.ts';
 import { Store } from './store.ts';
 
-/** The three panel views. Runtime only; opening the menu always lands on Home. */
-export type PanelView = 'home' | 'studio' | 'app';
+/** The two panel views. Runtime only; opening the menu always lands on Home. */
+export type PanelView = 'home' | 'studio';
 
 /** The sections of the Customise studio. Runtime only; Customise opens on the last one used. */
 export type StudioSection =
-  'shape' | 'scene' | 'colour' | 'motion' | 'effects' | 'reactions' | 'sound';
+  'shape' | 'scene' | 'colour' | 'motion' | 'effects' | 'reactions' | 'sound' | 'advanced';
 
 /** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
 export type ColourLayer = 'object' | 'background' | 'both';
@@ -68,6 +68,8 @@ export interface AppState extends Settings {
   notifyConnected: boolean;
   /** Whether this app can update itself (the desktop app only). Everything below is hidden if not. */
   updateSupported: boolean;
+  /** True when the browser build's helper can pull the latest main into its own checkout. */
+  updateSource: boolean;
   /** Whether it may install an update. False under HomeBase unless it is a managed run. */
   updateInstallable: boolean;
   /** True on a managed HomeBase run: HomeBase stops and restarts the app to install. */
@@ -146,6 +148,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     notifyAvailable: false,
     notifyConnected: false,
     updateSupported: false,
+    updateSource: false,
     updateInstallable: false,
     updateManaged: false,
     updateState: 'idle',

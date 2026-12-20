@@ -24,7 +24,15 @@ keeps the display awake; see [desktop-app.md](desktop-app.md)). `POST /api/wake/
 `GET /api/app`: `{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"saver":false,"autostart":false,"startIn":"last","startHidden":false,"screens":[],"span":false,"canSpan":false,"saverAvailable":false,"saverOn":false,"saverAfter":10,"saverLook":"same","desktop":false}` here (only the desktop app has a background mode, a tray and a settings window; see [background-mode.md](background-mode.md)). `GET /api/app/stream`, `POST /api/app/mode/window`, `POST /api/app/mode/background`, `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`, `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`, `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`, `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same|<id>` and `/preview` and `POST /api/app/delete-data` pass the same checks and then answer 404 here.
 
 `GET /api/update`, `POST /api/update/check`: `{"supported":false}` here; `POST /api/update/download`,
-`/defer` and `/install`: 409 `{"ok":false}`; `POST /api/update/seen`: 204. Only the desktop app
+`/defer` and `/install`: 409 `{"ok":false}`; `POST /api/update/seen`: 204. `GET /api/update` adds
+`"source":true` when the repository root is a git checkout (found once at start). `POST
+/api/update/pull` (Node helper only) fast-forwards a clean `main` checkout from `origin main` with six
+fixed `git` commands (`src/update/git.ts`: `rev-parse --show-toplevel`, `symbolic-ref --short HEAD`,
+`status --porcelain --untracked-files=no`, `fetch --no-tags origin main`, `rev-list --count
+HEAD..FETCH_HEAD`, `merge --ff-only FETCH_HEAD`; no shell, root from the module path, 60 s for the
+fetch and 15 s for the rest, small output limit, output never logged), one at a time (409), one per 30
+s (429), and answers `{"result":"updated|up-to-date|not-repo|not-main|dirty|failed"}`. See
+[updates.md](updates.md). Only the desktop app
 updates itself (see [updates.md](updates.md)); the stub passes the same guard as the media routes
 (GET for the state, POST with `Origin` for the others) and makes no network call.
 
@@ -147,7 +155,7 @@ No shell: `execFile` or `spawn` with
 `shell: false`, fixed arguments, a timeout. Reads are asynchronous and never block the server.
 
 Two kinds of request reach the helper. Page requests (`/api/system`, `/api/media`, `/api/audio`,
-`/api/wake` and its `/on` and `/off`, `/api/update` and its five POST routes, `/api/notify`, `/api/app` and its stream, two mode routes and settings route) keep
+`/api/wake` and its `/on` and `/off`, `/api/update` and its six POST routes, `/api/notify`, `/api/app` and its stream, two mode routes and settings route) keep
 every rule above. HomeBase's `POST /homebase/notify` is not a page request, so
 it does not use `checkRequest` and has its own checks, in order, failing closed, with short fixed
 JSON errors and no `Access-Control-*` header: path exactly (sub-path 404), single Host (403), POST

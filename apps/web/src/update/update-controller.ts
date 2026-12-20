@@ -137,8 +137,9 @@ export class UpdateController implements UpdateActions {
     // Without a schedule, or with the setting off, nothing is checked by itself, but one read of
     // the state tells whether updates exist here at all, so the pill shows in the app and not in
     // the browser.
+    // A check that is not due yet starts nothing, so the state is read once here too.
     if (this.schedule && this.store.get().updateCheck) this.run();
-    else void this.sync();
+    if (!this.busy) void this.sync();
   }
 
   /** Clears the timers and listeners. */
@@ -384,6 +385,7 @@ export class UpdateController implements UpdateActions {
       this.stopCountdown();
       this.store.set({
         updateSupported: false,
+        updateSource: snapshot.source,
         updateInstallable: false,
         updateManaged: false,
         updateState: 'idle',
@@ -426,6 +428,7 @@ export class UpdateController implements UpdateActions {
 
     this.store.set({
       updateSupported: true,
+      updateSource: false,
       updateInstallable: snapshot.installable,
       updateManaged: snapshot.homebase,
       updateState: state,

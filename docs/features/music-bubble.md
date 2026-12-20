@@ -45,8 +45,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
 6. Auto-hide: with it on, the bubble fades after 3 s without pointer movement or a key press and
    returns on movement, a key press or focus inside it, or when a song starts. It does not fade while
    it has keyboard focus.
-7. Position: the picker is a 3 by 2 grid (Top left, Top centre, Top right; Bottom left, Bottom
-   centre, Bottom right). The bubble follows the panel like the object: while the panel is open,
+7. Position: the picker (0.28.0) is a rectangle as wide as the pane (16:9, at most 140 px high) that stands for the screen with six small squares (Top left, Top centre, Top right; Bottom left, Bottom
+   centre, Bottom right) that the person picks: a `radiogroup` "Position" of six `radio` buttons (`aria-checked`, `aria-label` "Top left" and so on, roving tabindex, arrow keys move and choose, Home and End go to the ends), the chosen square filled with the accent; the label row has "Position" on the left and the media status (`role="status"`, e.g. "Playing from www.youtube.com", ellipsis when long; hidden in the settings window) on the right; `position-picker.ts`, the same in the menu and in the settings window. The bubble follows the panel like the object: while the panel is open,
    left positions sit at the left edge of the free area (panel right edge plus 24 px) and centre
    positions are centred in it; right positions do not move. Closed: top left beside the menu
    button (68 px), bottom left at 20 px, centres at the window centre. `updatePlacement` in
@@ -65,9 +65,8 @@ saved, in [state.ts](../../apps/web/src/store/state.ts): `mediaAvailable`, `medi
    "App", else the part before it; then a package publisher suffix (`_<13 characters>`), a
    Chromium app hash (`-<8 hex>`) and `.exe` are dropped. "music.youtube.com-5929F88E_vezhnr0wkvrcy!App"
    shows as "music.youtube.com".
-10. The Music group (the Sound section of the Customise studio, since 0.27.0) has the Show switch at the right end of its heading (no visible label;
-   the accessible name is "Show music bubble"). Below it, in a collapsing block, are the "Auto-hide music
-   bubble" switch, the Position control (two rows) and the status line: "Not available on this system",
+10. In background mode (the wallpaper) the bubble is never made. The settings window's Music page shows a yellow note on the title row, "The music bubble shows only in window mode." (`role="status"`), while `appMode` is `background`; it follows the store with no polling and is empty in window mode and on other pages.
+11. The Music group (the Sound section of the Customise studio, since 0.27.0) has the Show switch as a normal row below its heading (0.28.0: the text "Show music bubble" on the left, the switch on the right, in the studio and on the settings window's Music page; before, the switch sat alone with a hidden label). Below it, in a collapsing block, are the status line (first, under the Show row, since 0.28.0: "Music info is not available on this system.",
    "Nothing playing", "Playing from <app>" or "Playing" when no app name is known. While Show is off the block folds away (the same
    `collapse` as the Object picker) and is `inert`, so its controls leave the tab order.
 

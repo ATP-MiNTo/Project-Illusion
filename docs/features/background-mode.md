@@ -67,7 +67,7 @@ mode there (the tray, the shortcut and the settings window still work).
    startHidden, launched with --autostart, background supported)`: any start follows `startIn`
    (`last` is the saved mode; background falls back to the window where it is not supported);
    `startHidden` applies only to the window mode and only when the system started the app with
-   `--autostart`, and then the window is built hidden (the tray's "Show Illusion", a second launch or
+   `--autostart`, and then the window is built hidden (the tray's "Show Project Illusion", a second launch or
    the settings window's mode switch bring it back). The decision is a pure function with a table
    test. Then it creates the `AppService` and builds the main window for that
    mode (window: today's window, the address `http://127.0.0.1:<port>/`, closing it quits the app;
@@ -83,7 +83,9 @@ mode there (the tray, the shortcut and the settings window still work).
    (`decide_attach`). The window loses `WS_POPUP` and `WS_CAPTION`, gains `WS_CHILD`, and is sized to
    its own monitor's rectangle (the primary one for the main window) moved into the parent's client coordinates (the parent spans the
    virtual screen, so its origin can be negative). Every wallpaper window attaches to the same parent. The icons stay above it, so clicks reach them
-   and the window does not ignore the cursor itself.
+   and the window does not ignore the cursor itself. The wallpaper and saver windows are built with `shadow(false)`: the default
+   undecorated shadow makes the OS inset the client area by the frame thickness (about 8 px), which left
+   a gap at the edges and the bottom of the screen.
 3. macOS wallpaper: the window level is `CGWindowLevelForKey(kCGDesktopWindowLevelKey)` (below the
    icons), the collection behaviour is can join all Spaces, stationary and ignores cycle, mouse
    events are ignored, the frame is the window's own display, and the activation policy is Accessory (no
@@ -111,10 +113,10 @@ mode there (the tray, the shortcut and the settings window still work).
    goes above High, or Medium with three or more wallpaper windows (Max and Ultra are for a window
    you watch). While the main wallpaper is paused, locked or has a full-screen app over it, the
    other screens' windows are hidden, and shown again after.
-6. Tray: left click (Windows) opens settings, right click shows the menu: Show Illusion (window mode
+6. Tray: left click (Windows) opens settings, right click shows the menu: Show Project Illusion (window mode
    only; disabled in background mode), Open settings, Pause or
    Resume animation, Next object, Next background, Check for updates, Switch to background or window
-   mode (not on Linux), Quit Illusion. Next object and Next background are lines on
+   mode (not on Linux), Quit Project Illusion. Next object and Next background are lines on
    the stream; the page commits the next id in registry order, wrapping, so the change is saved.
    There is no Presets submenu: presets are picked in the settings window only (see
    [presets.md](presets.md)). Check for

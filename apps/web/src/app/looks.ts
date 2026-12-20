@@ -65,6 +65,25 @@ export function saveLook(
   return { status: 'saved', entries: next, entry };
 }
 
+export type DeleteLookOutcome =
+  | { readonly status: 'deleted'; readonly entries: LookEntry[] }
+  /** No look has that id (another window deleted it first); nothing was written. */
+  | { readonly status: 'missing' }
+  /** Storage refused the write; nothing changed. */
+  | { readonly status: 'failed' };
+
+/**
+ * Deletes the look `id` from `entries` and writes the whole list once. The starters are
+ * deleted the same way as the person's own looks. The last look leaves a stored empty list (the
+ * key stays), so the starters never come back: they are only shown while nothing is stored.
+ */
+export function deleteLook(entries: readonly LookEntry[], id: string): DeleteLookOutcome {
+  const next = entries.filter((e) => e.id !== id);
+  if (next.length === entries.length) return { status: 'missing' };
+  if (!saveLooks(next)) return { status: 'failed' };
+  return { status: 'deleted', entries: next };
+}
+
 /**
  * A selector for `store.subscribe` that answers a number which changes only when a field of a
  * look changed. It compares the fields one by one against the last answer and builds no text, so

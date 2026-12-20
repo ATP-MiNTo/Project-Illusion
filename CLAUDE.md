@@ -66,8 +66,7 @@ Not yet present, because those tests are deferred: `test:scripts`.
   fixed media commands (play, pause, toggle, next, previous, restart) and metering audio as numbers
   only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
   no parameters. Page requests: every `/api/media`, `/api/audio`, `/api/wake` (also `POST /api/wake/on`
-  and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install` and
-  `/seen`), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
+  and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install`, `/seen` and `/pull`, the last in the Node helper only), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
   `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
   `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`,
   `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`,
@@ -84,7 +83,15 @@ Not yet present, because those tests are deferred: `test:scripts`.
   before parsing; clean text; ignore `data`; never log or echo the token.
 - Run OS commands without a shell, with fixed arguments. There are at most two long-lived
   children: the PowerShell media script (Windows) and the audio child. Both are started from paths
-  resolved from the module, never from input.
+  resolved from the module, never from input. The one exception: on `POST /api/update/pull` only,
+  the Node helper may run `git` (from `PATH`) with these fixed argument lists, in the repository root
+  resolved from the module (never from input or the working folder), each with its own timeout (60 s
+  for the fetch, 15 s for the others) and a small output limit: `rev-parse --show-toplevel`,
+  `symbolic-ref --short HEAD`, `status --porcelain --untracked-files=no`,
+  `fetch --no-tags origin main`, `rev-list --count HEAD..FETCH_HEAD` and `merge --ff-only FETCH_HEAD`.
+  It runs them only for a checkout that is on `main` with no tracked changes, one pull at a time and at
+  most one every 30 s, and never logs their output or the remote address. The desktop app has no
+  such route.
 - The notice stream (`GET /api/notify/stream`) is one at a time, with a heartbeat timer that exists
   only while it is open, at most 20 lines waiting for a slow socket, and is ended when the server
   closes.
@@ -132,14 +139,23 @@ Not yet present, because those tests are deferred: `test:scripts`.
   (`GetLastInputInfo` on Windows, Core Graphics on macOS) with in-process calls, no shell and no
   child, and one full-screen window (`saver`) on the primary screen; it never holds the system awake.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
+- The desktop app opens one outside address in the person's browser: the About page's link to
+  `https://github.com/ATP-MiNTo/Project-Illusion` (a constant). The page has no IPC, so its
+  navigation guard refuses every address except its own page and, for exactly that constant, asks
+  the system to open it (Windows `ShellExecuteW` with the constant wide string and "open"; macOS
+  `/usr/bin/open` by absolute path with the constant as the only argument, no shell), at most once
+  in 2 s. Nothing from input reaches the call and the app makes no network request itself.
 - No external network calls, with one narrow exception: only the desktop app's Rust backend may
   make one request type, the update check and download against the GitHub releases of
   `ATP-MiNTo/Project-Illusion`, only when the page asks (`POST /api/update/check`, `/download` or
   `/defer`; a saved update is also looked up once at the next start) and a check runs when the
   `updateCheck` setting is on (the automatic check, daily at 03:00 local time) or when the person clicks the footer pill. It accepts
   only installers signed with the app's updater key, and nothing about the user is sent. The page
-  gets no Tauri IPC and never reaches GitHub; the Node helper makes no such call. Do not log the
-  notes, the address or the key. The one other call is the loopback hub request
+  gets no Tauri IPC and never reaches GitHub; the Node helper makes no such call, apart from the one
+  below. Do not log the
+  notes, the address or the key. Another outside call is the Node helper's `git fetch` of the
+  checkout's own `origin main`, only on `POST /api/update/pull` (the browser build's update pill click);
+  it sends nothing about the user and the desktop app never makes it. The one other call is the loopback hub request
   (`POST http://127.0.0.1:<port>/hub/v1/self/update`, never again once HomeBase has accepted, with
   HomeBase's bearer token), made by the Rust backend only under `HOMEBASE_DESKTOP_UPDATE=1`, never
   from the page; do not log the token, address or body.

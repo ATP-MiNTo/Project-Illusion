@@ -35,11 +35,12 @@ label.
    direction of travel (up from High lands on Auto, down from Auto lands on High), for pointer and
    keyboard alike; a committed change onto either reverts to the last stop. The stops are Auto,
    Ultra, Max, High, Medium, Low. "Ultra" has a glitch effect: `glitchText` builds one span per letter (`.glitch`, inside a
-   `.glitch-word` with `aria-label="Ultra"`, the letters `aria-hidden`), and a 0.4 s burst runs
-   across the letters in order, U, l, t, r, a, then loops. Each letter's animation lasts
-   `--n` (the letter count) times `--step` (0.8 s), so 4 s for Ultra, and starts `--i` steps late.
-   The burst is 10% of that cycle, so another word's bursts scale with its length. Off under
-   reduced motion (the `.reduce-motion` class and the media query) and while greyed.
+   `.glitch-word` with `aria-label="Ultra"`, the letters `aria-hidden`), and a soft wave of colour
+   (cyan, then magenta, then cyan) and a 1.5 px lift passes through the letters from left to right,
+   then rests. Every letter runs the same 3.6 s CSS animation (`--cycle`), delayed by `--i` times
+   `--step` (0.14 s); the shimmer is the first 40% of the cycle. Only `transform` and `color` change,
+   with no timers. Off under reduced motion (the `.reduce-motion` class and the media query) and
+   while greyed.
 5. While the level in use is Low, the effective motion speed of each layer is the lesser of the
    saved speed and 2x (`effectiveObjectSpeed` and `effectiveBackgroundSpeed` in the store). The
    saved speed is untouched and applies again when the level leaves Low. The motion sliders grey
@@ -49,7 +50,9 @@ label.
    return to the tab reads at once only when a full interval has passed since the last reading
    finished, otherwise it waits the rest, and never while a reading is still running (a return to
    the tab during a slow read adds no second read behind it). A Battery Status API event asks for a
-   reading through the same chain.
+   reading through the same chain. The settings window has no quality controller: it runs a second
+   `SystemPoller` (stopped by `stop()`) only while its Performance page is shown and the window is
+   visible, to fill the CPU and Memory figures; it never sets the level.
 7. Sound (0.7.0): while the level in use is Low (manual Low, or Auto dropping to Low) the sound stream
    is aborted and the helper stops capturing; the status line says "Paused at Low quality" and, from 0.10.0, every sound control is greyed out
    (display only, saved values untouched). It

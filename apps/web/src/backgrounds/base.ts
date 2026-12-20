@@ -20,6 +20,7 @@ uniform float uTime;
 uniform float uPeriod;
 uniform vec2 uRes;
 uniform float uDpr;
+uniform float uAaScale;
 uniform vec2 uPointer;
 uniform float uPresence;
 // Key effects: x, y, age in reaction seconds (-1 is free), w a per-instance value.
@@ -122,7 +123,8 @@ vec2 bendPos(vec2 fragCoord) {
   }
   return f / uDpr;
 }
-float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)); }
+// Below one pixel per logical pixel (a scaled-down tile) one device pixel is wider than that.
+float aaw() { return mix(1.3, 0.75, clamp(uDetail / 3.0, 0.0, 1.0)) * uAaScale; }
 `;
 
 /**
@@ -190,6 +192,7 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly uTime: IUniform<number> = { value: 0 };
   private readonly uRes: IUniform<Vector2> = { value: new Vector2(1, 1) };
   private readonly uDpr: IUniform<number> = { value: 1 };
+  private readonly uAaScale: IUniform<number> = { value: 1 };
   private readonly uPointer: IUniform<Vector2> = { value: new Vector2(0.5, 0.5) };
   private readonly uPresence: IUniform<number> = { value: 0 };
   private readonly uDetail: IUniform<number> = { value: 2 };
@@ -223,6 +226,7 @@ export class ShaderBackground implements BackgroundInstance {
         uPeriod: { value: options.period },
         uRes: this.uRes,
         uDpr: this.uDpr,
+        uAaScale: this.uAaScale,
         uPointer: this.uPointer,
         uPresence: this.uPresence,
         uKey: { value: this.reactions.slots },
@@ -259,6 +263,11 @@ export class ShaderBackground implements BackgroundInstance {
     this.uLife.value = this.reactions.life;
     this.uDpr.value = pixelRatio;
     this.uRes.value.set(cssWidth * pixelRatio, cssHeight * pixelRatio);
+  }
+
+  setThumbnail(): void {
+    // Thumbnails draw at a small pixel ratio: widen the edge smoothing so thin lines do not speckle.
+    this.uAaScale.value = Math.max(1, 1 / this.uDpr.value);
   }
 
   setDetail(detail: number): void {
