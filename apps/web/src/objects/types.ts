@@ -27,7 +27,7 @@ export interface ObjectPose {
 export interface ObjectFrame {
   /** 1 for clockwise, -1 for counter-clockwise. */
   spin: number;
-  /** Whether the object turns now. One answer for the Rotation button and the motion. */
+  /** Whether the object turns now. One answer for the direction button and the motion. */
   canSpin: boolean;
   /** Whether the object bobs. Off eases the bob back to rest. */
   floating: boolean;
@@ -61,14 +61,15 @@ export interface ObjectInstance {
   dispose(): void;
 }
 
+/** The two ways an object turns. Each has its own on/off setting. */
+export type Turn = 'swivel' | 'wheel';
+
 export interface ObjectEntry {
   readonly id: ObjectId;
   readonly label: string;
-  /** Always spins (in the picture plane), so the Rotation button applies. */
-  readonly spinning: boolean;
-  /** Spins when the Spin setting is on (the cube). */
-  readonly spinOptional: boolean;
-  /** Name of the object direction button: "Spin direction" for a turntable, "Rotation" for a wheel. */
+  /** How it turns: "swivel" (the cube, left and right), "wheel" (in the picture plane), or not at all. */
+  readonly turn: Turn | null;
+  /** Name of the object direction button: "Swivel" for the cube, "Wheel" for the wheel shapes. */
   readonly spinName: string;
   /** Direction button text for the saved `spin` values `cw` and `ccw`. */
   readonly spinLabels: readonly [string, string];
@@ -77,7 +78,12 @@ export interface ObjectEntry {
   create(env: ObjectEnv): ObjectInstance;
 }
 
-/** The one answer to "does this object turn now", for the Rotation button and the motion. */
-export function canSpin(entry: ObjectEntry, cubeSpin: boolean): boolean {
-  return entry.spinning || (entry.spinOptional && cubeSpin);
+/** The one answer to "does this object turn now", for the direction button and the motion. */
+export function canSpin(
+  entry: ObjectEntry,
+  s: { readonly cubeSpin: boolean; readonly wheelSpin: boolean },
+): boolean {
+  if (entry.turn === 'swivel') return s.cubeSpin;
+  if (entry.turn === 'wheel') return s.wheelSpin;
+  return false;
 }

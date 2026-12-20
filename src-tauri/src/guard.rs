@@ -1,7 +1,7 @@
 //! Zero-trust checks for every page request to the helper's routes, in a fixed order, failing
 //! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
 
-use crate::appmode::{Pref, StartIn};
+use crate::appmode::{self, Pref, StartIn};
 use crate::saver::{self, SaverPref};
 use crate::screens::{Choice, LookId};
 use hyper::header::{HeaderMap, HeaderName};
@@ -44,6 +44,8 @@ pub const APP_SAVER_PREVIEW_PATH: &str = "/api/app/saver/preview";
 /// `POST /api/app/saver/after/<1|5|10|15|30>` and `/look/same|<id>`.
 pub const APP_SAVER_AFTER_PREFIX: &str = "/api/app/saver/after/";
 pub const APP_SAVER_LOOK_PREFIX: &str = "/api/app/saver/look/";
+/// `POST /api/app/see-through/<0 to 75, step 5>`.
+pub const APP_SEE_THROUGH_PREFIX: &str = "/api/app/see-through/";
 pub const APP_DELETE_DATA_PATH: &str = "/api/app/delete-data";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
@@ -238,6 +240,9 @@ fn saver_look(rest: &str) -> Option<Pref> {
 fn app_pref(path: &str) -> Option<Pref> {
     if let Some(rest) = path.strip_prefix(APP_SAVER_AFTER_PREFIX) {
         return saver::parse_after(rest).map(|m| Pref::Saver(SaverPref::After(m)));
+    }
+    if let Some(rest) = path.strip_prefix(APP_SEE_THROUGH_PREFIX) {
+        return appmode::parse_see_through(rest).map(Pref::SeeThrough);
     }
     if let Some(rest) = path.strip_prefix(APP_SAVER_LOOK_PREFIX) {
         return saver_look(rest);
@@ -734,7 +739,7 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    fn posts() -> [(&'static str, Route); 33] {
+    fn posts() -> [(&'static str, Route); 36] {
         [
             (
                 "/api/app/autostart/on",
@@ -820,6 +825,18 @@ mod tests {
                 Route::AppPref(Pref::Saver(SaverPref::Look(Choice::Look(
                     LookId::parse("night-calm").unwrap(),
                 )))),
+            ),
+            (
+                "/api/app/see-through/0",
+                Route::AppPref(Pref::SeeThrough(0)),
+            ),
+            (
+                "/api/app/see-through/5",
+                Route::AppPref(Pref::SeeThrough(5)),
+            ),
+            (
+                "/api/app/see-through/75",
+                Route::AppPref(Pref::SeeThrough(75)),
             ),
             ("/api/app/delete-data", Route::AppDeleteData),
             ("/api/app/mode/window", Route::AppModeWindow),
@@ -1175,6 +1192,20 @@ mod tests {
             "/api/app/saver/after/+5",
             "/api/app/saver/after/5/",
             "/api/app/saver/after/5/extra",
+            "/api/app/see-through",
+            "/api/app/see-through/",
+            "/api/app/see-through/00",
+            "/api/app/see-through/05",
+            "/api/app/see-through/080",
+            "/api/app/see-through/1",
+            "/api/app/see-through/76",
+            "/api/app/see-through/80",
+            "/api/app/see-through/100",
+            "/api/app/see-through/-5",
+            "/api/app/see-through/+5",
+            "/api/app/see-through/5/",
+            "/api/app/see-through/5/extra",
+            "/api/app/see-through/Five",
             "/api/app/saver/look",
             "/api/app/saver/look/",
             "/api/app/saver/look/Same",

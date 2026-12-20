@@ -298,7 +298,8 @@ type PictureName =
   | 'sound-level'
   | 'sound-frequency'
   | 'floating'
-  | 'spin';
+  | 'swivel'
+  | 'wheel';
 
 /** The strokes and fills of each tile picture, in a 48 by 32 box. Static: nothing moves. */
 const PICTURES: Readonly<
@@ -361,12 +362,18 @@ const PICTURES: Readonly<
       },
     ],
   ],
-  spin: [
+  swivel: [
     ['rect', { x: '19', y: '11', width: '10', height: '10', rx: '1.500' }],
     ['path', { d: 'M34 9a13 13 0 0 1-2 14', opacity: '0.7' }],
     ['path', { d: 'M31 21.500l1 2.500 2.500-1.500', opacity: '0.7' }],
     ['path', { d: 'M14 23a13 13 0 0 1 2-14', opacity: '0.7' }],
     ['path', { d: 'M17 10.500l-1-2.500-2.500 1.500', opacity: '0.7' }],
+  ],
+  wheel: [
+    ['circle', { cx: '24', cy: '16', r: '9' }],
+    ['circle', { cx: '24', cy: '16', r: '2', fill: 'currentColor' }],
+    ['path', { d: 'M24 7a9 9 0 0 1 9 9', opacity: '0.7', 'stroke-width': '3' }],
+    ['path', { d: 'M36.500 14l-3.500 3-3-3.500', opacity: '0.7' }],
   ],
 };
 
@@ -419,6 +426,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'bgPauseBattery'
     | 'bgSlowCovered'
     | 'cubeSpin'
+    | 'wheelSpin'
     | 'floating'
     | 'whiteDwarf'
     | 'gravity'
@@ -936,10 +944,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     strength.root,
   );
 
-  // 8. Rotation button (spin direction). It sits in the Motion page, Object half.
-  // Its name follows the object: "Spin direction" for the cube, "Rotation" for the shapes.
+  // 8. Direction button. It sits in the Motion page, Object half.
+  // Its name follows the object: "Swivel" for the cube, "Wheel" for the shapes.
   const rotationText = el('span', { text: 'Clockwise' });
-  const rotationLabel = el('span', { class: 'wide-btn-label', text: 'Rotation' });
+  const rotationLabel = el('span', { class: 'wide-btn-label', text: 'Wheel' });
   const rotation = el(
     'button',
     { class: 'wide-btn', attrs: { type: 'button', id: 'spin-direction' } },
@@ -1107,8 +1115,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
   const soundStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
 
-  // Object effects: Spin (the cube only), the white dwarf, gravity and the bob.
-  const cubeSpinRow = createTile('cube-spin', 'Spin', 'cubeSpin', 'spin');
+  // Object effects: Swivel (the cube) and Wheel (the wheel shapes), the white dwarf, gravity and the bob.
+  const cubeSpinRow = createTile('cube-spin', 'Swivel', 'cubeSpin', 'swivel');
+  const wheelSpinRow = createTile('wheel-spin', 'Wheel', 'wheelSpin', 'wheel');
   const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   const floatingRow = createTile('floating', 'Floating', 'floating', 'floating');
@@ -1347,6 +1356,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       gravityRow,
       floatingRow,
       cubeSpinRow,
+      wheelSpinRow,
       soundPulseObjectRow,
       soundHueObjectRow,
     ),
@@ -1995,7 +2005,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (id) => {
       objectPicker.select(id);
       const entry = OBJECTS.find((o) => o.id === id);
-      cubeSpinRow.root.hidden = !(entry?.spinOptional ?? false);
+      cubeSpinRow.root.hidden = entry?.turn !== 'swivel';
+      wheelSpinRow.root.hidden = entry?.turn !== 'wheel';
       const floats = entry?.floats ?? false;
       floatingRow.input.disabled = !floats;
       floatingRow.root.classList.toggle('is-disabled', !floats);
@@ -2003,13 +2014,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
-  // The Rotation button and the motion read the same answer: `canSpin`.
+  // The direction button and the motion read the same answer: `canSpin`.
   store.subscribe(
-    (s) => `${s.object}|${String(s.cubeSpin)}`,
+    (s) => `${s.object}|${String(s.cubeSpin)}|${String(s.wheelSpin)}`,
     () => {
       const s = store.get();
       const entry = OBJECTS.find((o) => o.id === s.object);
-      const spins = entry ? canSpin(entry, s.cubeSpin) : false;
+      const spins = entry ? canSpin(entry, s) : false;
       rotation.disabled = !spins;
       rotation.title = spins ? 'Switch the direction' : 'This object does not turn';
     },
@@ -2322,7 +2333,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       const s = store.get();
       const entry = OBJECTS.find((o) => o.id === s.object) ?? OBJECTS[0];
       const labels = entry?.spinLabels;
-      const name = entry?.spinName ?? 'Rotation';
+      const name = entry?.spinName ?? 'Wheel';
       const value = (s.spin === 'cw' ? labels?.[0] : labels?.[1]) ?? '';
       rotationLabel.textContent = name;
       rotationText.textContent = value;

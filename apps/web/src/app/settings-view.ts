@@ -17,6 +17,7 @@ import {
 } from './settings-data.ts';
 import { probeAudio, probeNotify, probeSystem } from './settings-probes.ts';
 import { LazyThumbs } from './settings-thumbs.ts';
+import { createWindowGroup } from './window-view.ts';
 
 /** The project's source, the one outside address the About page shows. */
 const PROJECT_URL = 'https://github.com/ATP-MiNTo/Project-Illusion';
@@ -73,10 +74,18 @@ export function startSettings(root: HTMLElement): void {
     markDesktop(setup.startup.desktop);
     screens.show(setup.startup);
     saver.show(setup.startup);
+    windowGroup.show(setup.startup, setup.info.mode);
     setSaverShown(setup.startup.saverAvailable);
   };
   const screens = createScreensGroup(refreshApp);
   const saver = createSaverGroup(refreshApp);
+  const windowGroup = createWindowGroup(refreshApp);
+  store.subscribe(
+    (st) => st.appMode,
+    (mode) => {
+      windowGroup.setMode(mode);
+    },
+  );
   const presets = createPresetsView({ store, thumbs, commit });
   // A whole new set of settings was saved (import, reset): the tiles may need redrawing.
   const settingsData = createSettingsDataGroup({
@@ -119,7 +128,7 @@ export function startSettings(root: HTMLElement): void {
     section.hidden = true;
     pages.set(id, section);
   };
-  page('general', s.menu, startup.root, settingsData);
+  page('general', s.menu, startup.root, windowGroup.root, settingsData);
   page('look', ...s.look);
   page('presets', presets.root);
   page('motion', ...s.motion);

@@ -1908,6 +1908,8 @@ html.settings-window,
 html.settings-window body,
 html.settings-window #app {
   overflow: auto;
+  /* Clear, so the see-through surface below is all that paints (see window-view.ts). */
+  background: transparent;
 }
 
 .settings {
@@ -1916,7 +1918,8 @@ html.settings-window #app {
   height: 100vh;
   height: 100dvh;
   min-width: 0;
-  background: #101010;
+  /* `--settings-alpha` is 1 except in background mode with See-through above 0. */
+  background: rgba(16, 16, 16, var(--settings-alpha, 1));
 }
 
 .settings-side {

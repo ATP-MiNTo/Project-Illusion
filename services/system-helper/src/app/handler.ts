@@ -12,7 +12,7 @@ import { checkRequest, isAppPath } from '../media/guard.ts';
  * media request first, send no CORS headers, answer no preflight, read nothing and keep nothing.
  */
 const STATE =
-  '{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"saver":false,"autostart":false,"startIn":"last","startHidden":false,"screens":[],"span":false,"canSpan":false,"saverAvailable":false,"saverOn":false,"saverAfter":10,"saverLook":"same","desktop":false}';
+  '{"available":false,"mode":"window","fullscreenApp":false,"locked":false,"covered":false,"paused":false,"saver":false,"autostart":false,"startIn":"last","startHidden":false,"screens":[],"span":false,"canSpan":false,"saverAvailable":false,"saverOn":false,"saverAfter":10,"saverLook":"same","seeThrough":0,"desktop":false}';
 
 export function createAppHandler() {
   return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {

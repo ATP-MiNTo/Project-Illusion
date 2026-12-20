@@ -301,6 +301,7 @@ export function createStartupGroup(): {
     saverOn: false,
     saverAfter: 10,
     saverLook: 'same',
+    seeThrough: 0,
   };
   const draw = (): void => {
     autostart.input.checked = current.autostart;

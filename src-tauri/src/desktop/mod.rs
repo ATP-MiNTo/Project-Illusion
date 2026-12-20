@@ -897,6 +897,9 @@ impl Desktop {
                     .inner_size(980.0, 680.0)
                     .min_inner_size(760.0, 520.0)
                     .theme(Some(tauri::Theme::Dark))
+                    // Clear, so the page can show the desktop through it (background mode, see
+                    // "See-through"). The page paints it opaque at 0. No blur or acrylic.
+                    .transparent(cfg!(any(windows, target_os = "macos")))
                     .on_navigation(Self::guard_navigation(this.port))
                     .on_download(Self::download_hook(this.port))
                     .build();

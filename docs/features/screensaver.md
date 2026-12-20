@@ -66,7 +66,7 @@ never holds the display awake for it.
 4. Page: `?view=saver` draws only, like another screen's wallpaper window: no panel, bubble,
    notices, sound, system poller, update check, welcome or app stream, cursor and keyboard
    reactions off, nothing saved, the cursor hidden, Auto quality capped at High. A preset replaces
-   the 32 look fields in memory only, as on the other screens. The main wallpaper pauses while
+   the 33 look fields in memory only, as on the other screens. The main wallpaper pauses while
    `saver` is true, and the window view stops its loop and starts it again.
 5. Settings: the Screensaver page (hidden when `saverAvailable` is false) has the switch, After 1,
    5, 10, 15 or 30 minutes, the Look choice, Preview and a note. A refused change is put back.

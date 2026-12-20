@@ -68,7 +68,7 @@ Run by `node scripts/start.mjs --port 5174 --no-browser` (the config starts it, 
 already on that port when not in CI), in one Chromium project with software WebGL (ANGLE and
 SwiftShader), reduced motion and one retry in CI. Each spec seeds `localStorage` with an init
 script and fails on any console or page error. The specs: `app-shell` (canvas, burger, close, page
-toggle), `pickers` (object tile, saved across a reload, Spin only for the cube), `effects` (White
+toggle), `pickers` (object tile, saved across a reload, Swivel only for the cube, Wheel only for the triangle, square and pentagon), `effects` (White
 dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settings), `settings-window`
 (nav, `aria-current`, desktop-only pages hidden), `helper-guard` (the guard's status codes, with
 the request fixture and no page) and `fake-helper` (`page.route` on `/api/media` for the music

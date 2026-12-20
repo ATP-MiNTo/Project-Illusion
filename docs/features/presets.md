@@ -12,9 +12,9 @@ as `objectPreset`).
 
 ## Data model
 
-- The look fields (`LOOK_KEYS`, 32 of the 48 settings): `object`, `background`, `objectPreset`,
+- The look fields (`LOOK_KEYS`, 33 of the 49 settings): `object`, `background`, `objectPreset`,
   `objectHue`, `objectStrength`, `backgroundPreset`, `backgroundHue`, `backgroundStrength`,
-  `objectSpeed`, `backgroundSpeed`, `spin`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`,
+  `objectSpeed`, `backgroundSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`,
   `breatheObject`, `breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`,
   `backgroundColourSpeed`, `backgroundDirection`, `cursorReactions`, `keyboardReactions`,
   `soundLevel`, `soundFrequency`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`,

@@ -70,8 +70,8 @@ Not yet present, because those tests are deferred: `test:scripts`.
   `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
   `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`,
   `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`,
-  `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same` and `/look/<id>` and `/preview`
-  and `POST /api/app/delete-data`) and `/api/notify` request is
+  `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same` and `/look/<id>` and `/preview`,
+  `POST /api/app/see-through/<0 to 75, step 5>` and `POST /api/app/delete-data`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
   query, `X-Illusion-Client: 1`, `Origin` (required for `POST`), `Sec-Fetch-Site`, no body. Never
   send an `Access-Control-*` header. Commands are rate limited. No request data reaches a command
@@ -112,7 +112,7 @@ Not yet present, because those tests are deferred: `test:scripts`.
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
   in install mode only, `install.exe` (the verified installer, removed by the next start). The
-  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":1|5|10|15|30,"look":"same"|"look:<id>"}}`,
+  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":1|5|10|15|30,"look":"same"|"look:<id>"},"seeThrough":0..75}`,
   at most 4 KiB, a temp file then a rename; read once at start, each field with its own default).
   On Windows and macOS the start at sign-in is the system's own entry, made and removed by the
   app on request (Windows: the HKCU Run value `Project Illusion`; macOS: a LaunchAgent plist

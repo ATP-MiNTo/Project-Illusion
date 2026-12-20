@@ -160,6 +160,7 @@ describe('parseSettingsImport', () => {
       { size: '1' },
       { interval: 10 },
       { cubeSpin: 'yes' },
+      { wheelSpin: 'yes' },
       { objectSpeed: 3 },
       { objectHue: 361 },
     ]) {

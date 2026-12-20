@@ -26,7 +26,7 @@ test('picking an object marks its tile and survives a reload', async ({ page }) 
   await expect(objectTile(page, 'pentagon')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('the Spin tile shows for the cube only, in Effects', async ({ page }) => {
+test('the Swivel tile shows for the cube only, in Effects', async ({ page }) => {
   await seedSettings(page);
   await page.goto('/');
   await openMenu(page);
@@ -47,7 +47,9 @@ test('the Spin tile shows for the cube only, in Effects', async ({ page }) => {
   await expect(spin.locator('xpath=ancestor::label')).toBeHidden();
 });
 
-test('Rotation sits in Motion, Object half, and turns each shape both ways', async ({ page }) => {
+test('the direction button sits in Motion, Object half, and turns each shape both ways', async ({
+  page,
+}) => {
   await seedSettings(page);
   await page.goto('/');
   await openMenu(page);
@@ -57,10 +59,10 @@ test('Rotation sits in Motion, Object half, and turns each shape both ways', asy
 
   const rotation = page.locator('#studio-motion #spin-direction');
   await expect(rotation).toBeVisible();
-  await expect(rotation).toContainText('Spin direction');
+  await expect(rotation).toContainText('Swivel');
   await expect(page.locator('#studio-scene #spin-direction')).toHaveCount(0);
 
-  // The cube turns only while Spin (in Effects) is on.
+  // The cube turns only while Swivel (in Effects) is on.
   await page.locator('.studio-nav-item[data-section=effects]').click();
   const spin = page.locator('#studio-effects #cube-spin');
   if (!(await spin.isChecked())) await spin.locator('xpath=ancestor::label').click();
@@ -76,10 +78,45 @@ test('Rotation sits in Motion, Object half, and turns each shape both ways', asy
   await objectTile(page, 'triangle').click();
   await page.locator('.studio-nav-item[data-section=motion]').click();
   await expect(rotation).toBeEnabled();
-  await expect(rotation).toContainText('Rotation');
+  await expect(rotation).toContainText('Wheel');
   await expect(rotation).toContainText('Clockwise');
   await rotation.click();
   await expect(rotation).toContainText('Counter-clockwise');
+});
+
+test('the Wheel tile shows for the wheel shapes only, and turns the direction button off', async ({
+  page,
+}) => {
+  await seedSettings(page);
+  await page.goto('/');
+  await openMenu(page);
+  await page.locator('button.customise-btn').click();
+  const wheelLabel = page.locator('#studio-effects #wheel-spin').locator('xpath=ancestor::label');
+
+  for (const id of ['triangle', 'square', 'pentagon', 'cube', 'rhombus', 'mobius']) {
+    await page.locator('.studio-nav-item[data-section=shape]').click();
+    await objectTile(page, id).click();
+    await page.locator('.studio-nav-item[data-section=effects]').click();
+    if (['triangle', 'square', 'pentagon'].includes(id)) {
+      await expect(wheelLabel).toBeVisible();
+    } else {
+      await expect(wheelLabel).toBeHidden();
+    }
+  }
+
+  await page.locator('.studio-nav-item[data-section=shape]').click();
+  await objectTile(page, 'triangle').click();
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  const wheel = page.locator('#studio-effects #wheel-spin');
+  await expect(wheel).toBeChecked();
+  await wheelLabel.click();
+  await expect(wheel).not.toBeChecked();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+  await expect(page.locator('#studio-motion #spin-direction')).toBeDisabled();
+  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await wheelLabel.click();
+  await page.locator('.studio-nav-item[data-section=motion]').click();
+  await expect(page.locator('#studio-motion #spin-direction')).toBeEnabled();
 });
 
 test('the background Direction sits in Motion, Background half, not in Scene', async ({ page }) => {

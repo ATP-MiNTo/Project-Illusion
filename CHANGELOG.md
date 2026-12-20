@@ -8,6 +8,26 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.1.0] - 2026-12-20
+
+### Added
+
+- Wheel: a new Effects tile (Object, right after Swivel) turns the wheel shapes (triangle, square,
+  pentagon) on or off, like the cube's. On by default, so nothing changes until you turn it off. It
+  is the new saved setting `wheelSpin`, part of a look.
+- See-through: in the desktop app's settings window, General has a Window group with a "See-through"
+  slider (0 to 75%, in steps of 5) while the app is in background mode. It lets the desktop show
+  through the window; text, tiles and buttons stay solid. It is saved in `app.json` as `seeThrough`
+  and set with `POST /api/app/see-through/<n>`.
+
+### Changed
+
+- The cube's Spin tile is now "Swivel" (the stored setting is still `cubeSpin`).
+- The object direction button is named "Swivel" for the cube and "Wheel" for the wheel shapes, and
+  is off while the object's own switch is off.
+- The desktop app's settings window is built clear (`transparent`) on Windows and macOS; the macOS
+  build turns on Tauri's `macos-private-api` feature for it. It is opaque at 0%.
+
 ## [1.0.4] - 2026-12-20
 
 ### Changed

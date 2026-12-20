@@ -51,6 +51,12 @@ Notifications group (hidden until available); Performance the Performance group;
 group, which the menu shows in Customise > Advanced. The hide-object eye is in the Shape group heading, so
 the Look page still has it. Every control of the menu is on a settings page.
 
+### Window group (1.1.0)
+
+The General page also has a "Window" group, shown only in the desktop app's background mode: a
+"See-through" slider, 0 to 75% in steps of 5. It is not a page setting: the value lives in
+`app.json` (`seeThrough`), not in `localStorage`. See [background-mode.md](background-mode.md).
+
 ### Import, export and reset (0.23.0)
 
 The settings window's General page has a "Settings" group:
@@ -98,8 +104,8 @@ None.
 
 Storage errors never stop the app. A bad field falls back alone; a saved `object` of `trident` (removed in 0.5.0) becomes `triangle`, an
 non-boolean `whiteDwarf`, `gravity`, `breatheObject`, `breatheBackground`, `soundLevel`, `soundFrequency`, `soundPulseObject`,
-`soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `cubeSpin`,
-`rainbowObject` or `rainbowBackground` becomes false, a non-boolean `notifications` or `notificationReactions` becomes true, a non-boolean `floating` becomes true, a
+`soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `cubeSpin`, `wheelSpin`,
+`rainbowObject` or `rainbowBackground` becomes false, a non-boolean `notifications` or `notificationReactions` becomes true, a non-boolean `floating` or `wheelSpin` becomes true, a
 `objectColourSpeed` or `backgroundColourSpeed` that is not one of `SPEEDS` becomes 1 (a valid legacy `colourSpeed` from before the split is used for both instead, and is not written again), an invalid `spin` becomes `cw`, an invalid
 `backgroundDirection` becomes `forward`, and a non-boolean `cursorReactions` or `keyboardReactions`
 becomes true. A non-boolean `updateCheck`, `screenAwake`, `bgPauseFullscreen`, `bgPauseBattery` or `bgSlowCovered` becomes true. A stored `updateSkipped` is ignored (unknown keys are dropped). A `soundSensitivity`, `soundSensitivityObject` or `soundSensitivityBackground` that is not a number from 0.25 to 2 becomes 1. A saved speed of 0 is valid; a speed that is not one of `SPEEDS` (0, 0.25 to 2 in
@@ -118,7 +124,7 @@ slice they select changed. An ESLint rule bans `localStorage` outside `persisten
 
 Present: Vitest in `packages/schema/src/*.test.ts` (`pnpm test`) covers the defaults, field by field
 fallback, the speed set, the legacy colour and `colourSpeed` saves, the background mode switches,
-the storage envelope and version, the notice guards and `cleanText`. Planned beyond that: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed`, the legacy `colourSpeed`, `updateCheck` and `screenAwake`, a non-boolean
+the storage envelope and version, the notice guards and `cleanText`. Planned beyond that: unit for defaults, bad values (including speeds, `spin`, `backgroundDirection`, the reaction switches, a saved `trident`, `whiteDwarf`, `gravity`, the breathe and rainbow switches, `soundLevel`, `soundFrequency`, the four per-layer sound switches, `notifications`, `notificationReactions`, a save with one colour becoming two, `cubeSpin`, `wheelSpin`, `floating`, `objectColourSpeed`, `backgroundColourSpeed`, the legacy `colourSpeed`, `updateCheck` and `screenAwake`, a non-boolean
 becoming true), the speed
 set (4 and 8 valid, 3 invalid), speed 0 kept, an entry from 0.3.0 loading with new defaults, the Low
 hold leaving the saved speed alone, reduced motion

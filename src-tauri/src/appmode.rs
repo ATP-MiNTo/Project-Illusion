@@ -5,7 +5,7 @@
 //! mode, the two start choices and the screen choices are kept in `<app data>/app.json`
 //! (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,
 //! "screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,
-//! "saver":{"on":bool,"after":n,"look":"same"|"look:<id>"}}`): read once at start, written
+//! "saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`): read once at start, written
 //! atomically, never logged. Nothing here reads the operating system.
 
 use crate::http::{ndjson_response, stream, Body, Overflow, StreamWriter};
@@ -100,6 +100,22 @@ pub struct Prefs {
     pub span: bool,
     /// The screensaver (Windows and macOS).
     pub saver: SaverPrefs,
+    /// Percent the settings window shows the desktop through, in background mode (0 to 75, step 5).
+    pub see_through: u8,
+}
+
+/// The most the settings window may be see-through, in percent.
+pub const SEE_THROUGH_MAX: u8 = 75;
+
+/// A see-through value: a multiple of 5 from 0 to 75.
+const fn valid_see_through(n: u8) -> bool {
+    n <= SEE_THROUGH_MAX && n.is_multiple_of(5)
+}
+
+/// A see-through value as plain digits: 0, 5, 10 ... 75 (no sign, no leading zero).
+pub fn parse_see_through(text: &str) -> Option<u8> {
+    let n: u8 = text.parse().ok()?;
+    (text == n.to_string() && valid_see_through(n)).then_some(n)
 }
 
 /// The saved choices. Missing, unreadable, invalid or oversized is the defaults; a field that is
@@ -134,6 +150,12 @@ pub fn read_prefs(dir: &Path) -> Prefs {
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
             saver: SaverPrefs::from_json(object.get("saver")),
+            see_through: object
+                .get("seeThrough")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|n| valid_see_through(*n))
+                .unwrap_or(0),
         })
     };
     read().unwrap_or_default()
@@ -142,13 +164,14 @@ pub fn read_prefs(dir: &Path) -> Prefs {
 /// The whole file's text.
 fn render(prefs: &Prefs) -> String {
     format!(
-        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"saver\":{}}}",
+        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"saver\":{},\"seeThrough\":{}}}",
         prefs.mode.name(),
         prefs.start_in.name(),
         prefs.start_hidden,
         prefs.screens.to_json(),
         prefs.span,
-        prefs.saver.to_json()
+        prefs.saver.to_json(),
+        prefs.see_through
     )
 }
 
@@ -357,6 +380,8 @@ pub enum Pref {
     Saver(SaverPref),
     /// Open the screensaver now (its own rate limit).
     SaverPreview,
+    /// How see-through the settings window is, in percent (0 to 75, step 5; its own rate limit).
+    SeeThrough(u8),
 }
 
 impl Pref {
@@ -377,6 +402,7 @@ impl Pref {
             Self::Span(_) => 4,
             Self::Saver(_) => 5,
             Self::SaverPreview => 6,
+            Self::SeeThrough(_) => 7,
         }
     }
 }
@@ -396,7 +422,7 @@ struct Inner {
     stream: Option<StreamWriter>,
     last_switch: Option<u64>,
     prefs: Prefs,
-    last_pref: [Option<u64>; 7],
+    last_pref: [Option<u64>; 8],
     /// The connected screens, as the desktop code last read them (background mode only).
     screens: Vec<Screen>,
     can_span: bool,
@@ -459,7 +485,7 @@ impl AppService {
                 stream: None,
                 last_switch: None,
                 prefs,
-                last_pref: [None; 7],
+                last_pref: [None; 8],
                 screens: Vec::new(),
                 can_span: false,
             }),
@@ -511,7 +537,7 @@ impl AppService {
         let inner = self.lock();
         let background = inner.snap.mode == Mode::Background;
         format!(
-            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"saverAvailable\":{},\"saverOn\":{},\"saverAfter\":{},\"saverLook\":\"{}\",\"desktop\":true}}",
+            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"saverAvailable\":{},\"saverOn\":{},\"saverAfter\":{},\"saverLook\":\"{}\",\"seeThrough\":{},\"desktop\":true}}",
             fields(self.available, &inner.snap),
             inner.prefs.start_in.name(),
             inner.prefs.start_hidden,
@@ -525,7 +551,8 @@ impl AppService {
             self.available,
             inner.prefs.saver.on,
             inner.prefs.saver.after_min,
-            inner.prefs.saver.look.name()
+            inner.prefs.saver.look.name(),
+            inner.prefs.see_through
         )
     }
 
@@ -655,6 +682,10 @@ impl AppService {
                 SaverPref::Look(look) => p.saver.look = look,
             }),
             Pref::SaverPreview => actions.saver_preview(),
+            Pref::SeeThrough(percent) if valid_see_through(percent) => {
+                self.save(|p| p.see_through = percent)
+            }
+            Pref::SeeThrough(_) => false,
         };
         if done && matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
             actions.screens_changed();
@@ -804,11 +835,12 @@ mod tests {
             screens: Choices::default(),
             span: true,
             saver: SaverPrefs::default(),
+            see_through: 35,
         };
         assert!(write_prefs(&dir, &all));
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
-            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true,\"saver\":{\"on\":false,\"after\":10,\"look\":\"same\"}}"
+            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true,\"saver\":{\"on\":false,\"after\":10,\"look\":\"same\"},\"seeThrough\":35}"
         );
         assert_eq!(read_prefs(&dir), all);
         assert!(!dir.join("app.json.tmp").exists(), "no temp file left");
@@ -1006,7 +1038,7 @@ mod tests {
         let s = service(true, Arc::new(AtomicU64::new(0)));
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         );
         s.set_mode(Mode::Background);
         s.set_detected(Detected {
@@ -1017,7 +1049,7 @@ mod tests {
         assert!(s.toggle_paused());
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         );
         // Leaving background mode clears what only the wallpaper uses.
         s.set_mode(Mode::Window);
@@ -1080,7 +1112,7 @@ mod tests {
         s.set_actions(a.clone());
         assert!(s
             .body()
-            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"));
+            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"));
         // Autostart goes to the system and is read back from it; no file holds it.
         assert_eq!(s.set_pref(Pref::Autostart(true)), Change::Done);
         assert!(a.autostart.load(Ordering::SeqCst));
@@ -1091,7 +1123,7 @@ mod tests {
         assert_eq!(s.set_pref(Pref::StartHidden(false)), Change::Done);
         assert!(s
             .body()
-            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"));
+            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"));
         assert_eq!(read_prefs(&dir).start_in, StartIn::Window);
         assert!(!read_prefs(&dir).start_hidden);
         assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::TooSoon);
@@ -1183,7 +1215,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
             format!(
-                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true,\"saver\":{{\"on\":false,\"after\":10,\"look\":\"same\"}}}}"
+                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true,\"saver\":{{\"on\":false,\"after\":10,\"look\":\"same\"}},\"seeThrough\":0}}"
             )
         );
         assert_eq!(read_prefs(&dir), prefs);
@@ -1239,7 +1271,7 @@ mod tests {
         let (s, _) = screen_service(None, Arc::new(AtomicU64::new(0)));
         let key = two_screens()[1].key.clone();
         assert!(s.body().contains(
-            "\"screens\":[{\"index\":0,\"primary\":true,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"},{\"index\":1,\"primary\":false,\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"}],\"span\":false,\"canSpan\":true,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"desktop\":true}"
+            "\"screens\":[{\"index\":0,\"primary\":true,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"},{\"index\":1,\"primary\":false,\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,\"shows\":\"same\"}],\"span\":false,\"canSpan\":true,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         ), "{}", s.body());
         s.lock()
             .prefs
@@ -1295,6 +1327,89 @@ mod tests {
         now.store(30_000, Ordering::SeqCst);
         assert_eq!(s.set_pref(nothing), Change::Unavailable);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bad_see_through_in_the_file_is_the_default() {
+        let dir = temp_dir("seethrough-file");
+        for (text, want) in [
+            ("75", 75),
+            ("0", 0),
+            ("5", 5),
+            ("80", 0),
+            ("7", 0),
+            ("-5", 0),
+            ("5.5", 0),
+            ("\"10\"", 0),
+            ("300", 0),
+            ("null", 0),
+        ] {
+            fs::write(
+                dir.join("app.json"),
+                format!("{{\"mode\":\"background\",\"seeThrough\":{text}}}"),
+            )
+            .unwrap();
+            let got = read_prefs(&dir);
+            assert_eq!(got.see_through, want, "{text}");
+            assert_eq!(got.mode, Mode::Background, "{text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn see_through_is_one_of_0_to_75_in_steps_of_5_written_plainly() {
+        for n in (0..=75).step_by(5) {
+            assert_eq!(parse_see_through(&n.to_string()), Some(n), "{n}");
+        }
+        for bad in [
+            "", "05", "00", "080", "76", "80", "-5", "+5", "7", "5 ", " 5", "5.0", "1e1", "255",
+            "256", "0x5",
+        ] {
+            assert_eq!(parse_see_through(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_see_through_choice_is_saved_with_its_own_rate_limit() {
+        let dir = temp_dir("seethrough");
+        let now = Arc::new(AtomicU64::new(10_000));
+        let clock: Clock = {
+            let now = now.clone();
+            Arc::new(move || now.load(Ordering::SeqCst))
+        };
+        let s = AppService::with_storage(
+            clock,
+            true,
+            Mode::Background,
+            Prefs::default(),
+            Some(dir.clone()),
+        );
+        s.set_actions(fake(true));
+        assert_eq!(s.set_pref(Pref::SeeThrough(40)), Change::Done);
+        assert_eq!(read_prefs(&dir).see_through, 40);
+        assert!(s.body().contains("\"seeThrough\":40,\"desktop\":true}"));
+        // Under a second later: too soon, and nothing changes.
+        now.store(10_500, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::SeeThrough(75)), Change::TooSoon);
+        assert_eq!(read_prefs(&dir).see_through, 40);
+        // The saver group has its own gap.
+        assert_eq!(s.set_pref(Pref::Saver(SaverPref::On(true))), Change::Done);
+        now.store(11_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::SeeThrough(75)), Change::Done);
+        assert_eq!(read_prefs(&dir).see_through, 75);
+        // A value outside the list is never saved.
+        now.store(13_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::SeeThrough(76)), Change::Unavailable);
+        assert_eq!(read_prefs(&dir).see_through, 75);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn see_through_is_unavailable_where_the_app_modes_are() {
+        let s =
+            AppService::with_storage(Arc::new(|| 0), false, Mode::Window, Prefs::default(), None);
+        s.set_actions(fake(true));
+        assert_eq!(s.set_pref(Pref::SeeThrough(10)), Change::Unavailable);
     }
 
     #[test]
