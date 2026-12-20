@@ -187,8 +187,9 @@ the owner; the rules below are the plan for them.
 ## Versioning
 
 Every merged change bumps `VERSION` and adds a dated entry to `CHANGELOG.md`. No "Unreleased"
-section. A feature raises the minor number; a fix, docs or chore change raises the patch number.
-Stay on `0.x` until the owner explicitly says to release `1.0.0`.
+section. A feature raises the minor number; a fix, docs or chore change raises the patch number. A
+breaking change (settings, stored data or the HomeBase contract no longer compatible) raises the
+major number, only with the owner's explicit approval.
 
 ## Commits, branches and pull requests
 

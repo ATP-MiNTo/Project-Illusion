@@ -467,4 +467,4 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Frame timing in Auto | Reacts within seconds regardless of the interval |
 | Sound reactions | The helper meters the system audio (numbers only) for the background and colour reactions (0.7.0); sound effects played by the app stay out |
 | Notifications | HomeBase pushes signed messages from apps it runs, such as PRDashboards, to the helper, which relays cleaned text to the page as a toast and a short background reaction (0.8.0) |
-| Versioning | Bump on every merge; 1.0.0 only on the owner's word |
+| Versioning | Bump on every merge; a major bump only on the owner's word |
