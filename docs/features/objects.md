@@ -12,7 +12,7 @@ Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhom
 label is "Cube". A saved `trident` (removed in 0.5.0) falls back to `triangle`.
 Settings `objectSpeed`, `spin`, `cubeSpin`, `floating`, `whiteDwarf`, `gravity`, `size`, `hidden`. `triangle`, `square` and
 `pentagon` are marked `spinning`; the cube is marked `spinOptional`; every shape object is marked
-`floats` and the Mobius strip is not. Each entry has `spinLabels`, the Rotation button text for the
+`floats` and the Mobius strip is not. Each entry has `spinName`, the name of the object direction button ("Spin direction" for the cube, "Rotation" for every other object, 1.0.4), and `spinLabels`, its value text for the
 saved `cw` and `ccw`: "Clockwise" and "Counter-clockwise", except the cube: "Left to right" and
 "Right to left". `canSpin(entry, cubeSpin)` in
 [types.ts](../../apps/web/src/objects/types.ts) is the one answer to "does it turn now". `packages/geometry` returns `Shape` data: faces as flat convex polygons with a shade role
@@ -137,7 +137,7 @@ scaled so its farthest vertex is at radius 1, and the app scales that to the win
 beside the open panel. `spin` (`cw` default, or `ccw`) affects only shapes that turn now, is kept
 while another object is shown, and never makes a shape jump. The Rotation button is enabled exactly
 while `canSpin` is true, and the motion reads the same value, so they cannot disagree. The Spin
-switch (Customise > Motion, Object half, above the Rotation button; `#cube-spin`) shows only while the cube is selected. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
+tile (Customise > Effects, Object half, after Floating; `#cube-spin`, 1.0.4) shows only while the cube is selected; the Rotation button stays in Motion, Object half. The Floating tile (Customise > Effects, Object half; `#floating`) is disabled, with the title "The
 Mobius strip moves on its own", while the Mobius strip is selected. Faces grow by a hair so no seam shows between
 neighbours; a sharp corner is bevelled (two vertices, each pushed along one edge normal) so no grown
 vertex sits more than 1.5 times the grow from its corner, because a long miter spike showed as a

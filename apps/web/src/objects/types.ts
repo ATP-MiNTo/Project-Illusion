@@ -68,7 +68,9 @@ export interface ObjectEntry {
   readonly spinning: boolean;
   /** Spins when the Spin setting is on (the cube). */
   readonly spinOptional: boolean;
-  /** Rotation button text for the saved `spin` values `cw` and `ccw`. */
+  /** Name of the object direction button: "Spin direction" for a turntable, "Rotation" for a wheel. */
+  readonly spinName: string;
+  /** Direction button text for the saved `spin` values `cw` and `ccw`. */
   readonly spinLabels: readonly [string, string];
   /** Bobs, so the Floating setting applies. The Mobius strip moves on its own. */
   readonly floats: boolean;

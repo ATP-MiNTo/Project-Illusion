@@ -8,6 +8,15 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.0.4] - 2026-12-20
+
+### Changed
+
+- Spin is a tile in Effects (Object, right after Floating), shown for the cube only.
+- Rotation and the background Direction both sit on the Motion page, each in its layer's half.
+- Scene keeps only the background picker.
+- The object direction button is named "Spin direction" for the cube ("Left to right" or "Right to left") and "Rotation" for the shapes ("Clockwise" or "Counter-clockwise").
+
 ## [1.0.3] - 2026-12-20
 
 ### Fixed
