@@ -92,3 +92,42 @@ test('the Look tiles are drawn again after their pixels are lost and the window 
     })
     .toBe(true);
 });
+
+test('the Opacity group shows only in background mode, with its percent and no note', async ({
+  page,
+}) => {
+  const state = (mode: string): Record<string, unknown> => ({
+    available: true,
+    mode,
+    fullscreenApp: false,
+    locked: false,
+    covered: false,
+    paused: false,
+    saver: false,
+    desktop: true,
+    seeThrough: 0,
+  });
+  for (const mode of ['window', 'background']) {
+    await page.route(/\/api\/app$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(state(mode)),
+      }),
+    );
+    await seedSettings(page);
+    await page.goto('/?view=settings');
+    const group = page.locator('section[aria-labelledby="window-heading"]');
+    if (mode === 'window') {
+      await expect(group).toBeHidden();
+      continue;
+    }
+    await expect(group).toBeVisible();
+    await expect(group.getByText('Opacity', { exact: true })).toBeVisible();
+    await expect(group.locator('output')).toHaveText('100%');
+    await expect(group.locator('.note')).toHaveCount(0);
+    await expect(page.getByText('Text and controls stay solid')).toHaveCount(0);
+    await group.locator('input[type="range"]').fill('50');
+    await expect(group.locator('output')).toHaveText('50%');
+  }
+});

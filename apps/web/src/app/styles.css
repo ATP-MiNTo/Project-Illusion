@@ -1918,8 +1918,20 @@ html.settings-window #app {
   height: 100vh;
   height: 100dvh;
   min-width: 0;
-  /* `--settings-alpha` is 1 except in background mode with See-through above 0. */
+  /* `--settings-alpha` is 1 except in background mode with Opacity below 100%. */
   background: rgba(16, 16, 16, var(--settings-alpha, 1));
+  /* A change of mode or of the saved value fades; dragging the slider does not (below). */
+  transition: background-color 0.6s ease;
+}
+
+html.settings-dragging .settings {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.settings-window .settings {
+    transition: none;
+  }
 }
 
 .settings-side {

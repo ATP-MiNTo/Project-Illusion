@@ -6,12 +6,18 @@ import { createSlider } from './sliders.ts';
 /** The CSS custom property the settings window's surface reads (1 is opaque). */
 const ALPHA_PROPERTY = '--settings-alpha';
 
+/** On `<html>` while the slider is dragged, so the surface follows at once (no fade). */
+const DRAGGING_CLASS = 'settings-dragging';
+
 /** The least time between two sends: the app's one-a-second limit, with a margin. */
 const SEND_GAP_MS = 1100;
 
 /**
- * The "Window" group of the General page (desktop app, background mode only): how much of the
- * desktop shows through the settings window. Dragging only changes the window's look; the value is
+ * The "Window" group of the General page (desktop app, background mode only): the window's
+ * opacity (25 to 100%, right end solid). It is kept and sent as see-through (100 minus the
+ * opacity), so the app's route and `app.json` are unchanged. A change of mode or of the saved
+ * value fades in CSS (`.settings` transitions its colour); while dragging the window follows at
+ * once. Dragging only changes the window's look; the value is
  * sent at the end of the drag. The app accepts one change a second, so a release that comes sooner
  * waits for one trailing send of the latest value (never more than one timer). While a value waits,
  * a fresh state does not put the older saved value back. If the app refuses a send, the page asks
@@ -31,6 +37,8 @@ export function createWindowGroup(refresh: () => Promise<void>): {
   let pending: SeeThrough | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSend = -Infinity;
+
+  const opacityOf = (seeThrough: number): number => 100 - seeThrough;
 
   const apply = (percent: number): void => {
     const alpha = mode === 'background' ? 1 - percent / 100 : 1;
@@ -59,20 +67,24 @@ export function createWindowGroup(refresh: () => Promise<void>): {
   };
 
   const slider = createSlider({
-    label: 'See-through',
-    className: 'see-through',
-    min: 0,
-    max: 75,
+    label: 'Opacity',
+    className: 'opacity',
+    min: 25,
+    max: 100,
     step: 5,
-    value: 0,
+    value: 100,
     format: (v) => `${String(v)}%`,
     onInput: (v) => {
-      apply(v);
+      document.documentElement.classList.add(DRAGGING_CLASS);
+      slider.setValueText(`${String(v)}%`);
+      apply(100 - v);
     },
     onChange: (v) => {
-      const percent = SEE_THROUGH_CHOICES.find((n) => n === v);
+      document.documentElement.classList.remove(DRAGGING_CLASS);
+      slider.setValueText(`${String(v)}%`);
+      const percent = SEE_THROUGH_CHOICES.find((n) => n === 100 - v);
       if (percent === undefined) return;
-      if (v === saved) {
+      if (percent === saved) {
         // Back at the saved value: nothing to send, and any waiting value is dropped.
         if (pending !== undefined) {
           pending = undefined;
@@ -103,12 +115,13 @@ export function createWindowGroup(refresh: () => Promise<void>): {
       el('h3', { class: 'section-title', text: 'Window', attrs: { id: 'window-heading' } }),
     ),
     slider.root,
-    el('p', {
-      class: 'note',
-      text: 'Lets the desktop show through this window. Text and controls stay solid.',
-    }),
   );
   root.hidden = true;
+
+  const showValue = (seeThrough: number): void => {
+    slider.setValue(opacityOf(seeThrough));
+    slider.setValueText(`${String(opacityOf(seeThrough))}%`);
+  };
 
   const setMode = (next: AppMode): void => {
     mode = next;
@@ -120,7 +133,7 @@ export function createWindowGroup(refresh: () => Promise<void>): {
     root,
     show: (startup, next) => {
       saved = startup.seeThrough;
-      slider.setValue(pending ?? saved);
+      showValue(pending ?? saved);
       setMode(next);
     },
     setMode,

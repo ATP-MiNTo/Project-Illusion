@@ -15,10 +15,12 @@ compatible) the major number.
 - Wheel: a new Effects tile (Object, right after Swivel) turns the wheel shapes (triangle, square,
   pentagon) on or off, like the cube's. On by default, so nothing changes until you turn it off. It
   is the new saved setting `wheelSpin`, part of a look.
-- See-through: in the desktop app's settings window, General has a Window group with a "See-through"
-  slider (0 to 75%, in steps of 5) while the app is in background mode. It lets the desktop show
-  through the window; text, tiles and buttons stay solid. It is saved in `app.json` as `seeThrough`
-  and set with `POST /api/app/see-through/<n>`.
+- Opacity: in the desktop app's settings window, General has a Window group with an "Opacity"
+  slider (25 to 100%, in steps of 5, the percent shown) while the app is in background mode. Below
+  100% the desktop shows through the window; text, tiles and buttons stay solid. It is saved in
+  `app.json` as `seeThrough` (100 minus the opacity) and set with `POST /api/app/see-through/<n>`.
+  The window fades to the new look when the mode changes, and follows the slider at once while it
+  is dragged.
 
 ### Changed
 

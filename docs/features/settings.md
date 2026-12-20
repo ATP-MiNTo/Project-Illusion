@@ -54,8 +54,9 @@ the Look page still has it. Every control of the menu is on a settings page.
 ### Window group (1.1.0)
 
 The General page also has a "Window" group, shown only in the desktop app's background mode: a
-"See-through" slider, 0 to 75% in steps of 5. It is not a page setting: the value lives in
-`app.json` (`seeThrough`), not in `localStorage`. See [background-mode.md](background-mode.md).
+"Opacity" slider, 25 to 100% in steps of 5 (100 is solid), with the percent shown. It is not a page
+setting: the value lives in `app.json` as `seeThrough` (100 minus the opacity), not in
+`localStorage`. The window fades to the new look when the mode changes. See [background-mode.md](background-mode.md).
 
 ### Import, export and reset (0.23.0)
 
