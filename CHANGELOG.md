@@ -6,95 +6,67 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
 a dated entry for that version. There is no "Unreleased" section.
 
-## [0.27.1] - 2026-12-19
+## [0.28.0] - 2026-12-20
 
 ### Added
 
-- Preset cards on Home move when you point at them (mouse or pen) or focus them with the keyboard:
-  the preset plays live in its picture, one at a time, and stops when you leave. Not with reduced
-  motion.
-- A delete button (a small x) on each Home preset card, shown on hover and on focus. It asks first.
-  The four built-in presets can be deleted too, and they do not come back after an update.
-- "Save as new preset" at the right of the Customise header (a short "Save" on a narrow screen). It
-  opens a name field in a row under the header, only adds a preset from your current settings and
-  applies nothing.
-- A small gear button at the left of "Customise…" on Home opens Customise directly on Advanced.
-- A new "Advanced" section in Customise with the app mode, performance and notifications settings.
-- In the browser build, where there are no updates, Advanced says "The desktop app updates itself.
-  To update this version, pull the latest code and run pnpm start." in place of the update switch.
+- Update from the browser build: the update pill pulls the latest `main` (`POST /api/update/pull`,
+  fixed `git` commands, fast-forward only, on a clean `main` checkout) and shows the result. Restart
+  `pnpm start` to use it.
+- An About page link to github.com/ATP-MiNTo/Project-Illusion. In the desktop app it opens in the
+  system browser; it is the only outside address the app opens.
+- Any preset can be deleted, the four built-in ones too, with a small x on its Home card. It asks
+  first, and deleted presets never come back, also after an update.
+- Preset cards on Home play live when you point at them or focus them, and show rainbow layers.
+  Not with reduced motion.
+- "Save as new preset" in the Customise header. It asks for a name in a row under the header,
+  applies nothing and is greyed out while the look matches a saved preset.
+- A new Advanced section in Customise (app mode, performance, notifications), and a gear button
+  beside "Customise…" on Home that opens it.
+- A Strength slider in Home's quick changes.
+- The music bubble Position is picked on a screen with six squares (arrow keys, Home and End work).
+- A yellow note on the settings Music page in background mode: the music bubble shows only in
+  window mode.
 
 ### Changed
 
-- The tray menu, tray tooltip, welcome, screensaver and settings messages say Project Illusion instead of Illusion.
-- The glitch text ("Ultra", the brand name in Settings) is now a smooth colour wave that passes through the letters from left to right, then rests. Backgrounds in the main scene keep their exact edge smoothing at every quality; only thumbnails widen it.
-- Preset cards show the rainbow: a card of a look with a rainbow layer draws that layer in rainbow,
-  and the live preview animates it at the look's colour speeds.
-- Backgrounds in preset cards and picker tiles are drawn as a scaled-down piece of the screen, so the
-  dots, grid and waves look like a miniature of the screen, neither zoomed in nor too small.
-- Home's Colour slider is hidden while both rainbows are on, and shows again when either is off.
-- The delete confirmation of a preset says "The current look will stay as-is, and the preset will be
-  permanently removed." and the Delete data confirmation lists what happens as bullet points.
-- The Floating switch moved from Customise > Shape to Customise > Effects, in the Object half.
-- "Looks" is now "Presets" and "Surprise me" is now "Random" in the menu. Home no longer shows the
-  "Applied" and "Surprise!" lines, and "Save as a look" moved from Home to Customise.
-- The music bubble Position is now a screen as wide as the pane with six squares to pick from (arrow
-  keys, Home and End work too). "Playing from ..." moved to the right of the "Position" label.
-- Customise header: close on the left, the plain title "Customise", then a "Back" button and
-  "Save as new preset" at the right (no "‹").
-- The update pill is back in every build. In the browser build (`pnpm start`) a click updates the
-  checkout from the latest main (`POST /api/update/pull`: a fast-forward only, on a clean `main`, with
-  fixed `git` commands) and says what happened; restart `pnpm start` to use it. If the checkout is not
-  on `main` or has changes it says so and does nothing. Without a git checkout the note reads "To
-  update, pull the latest code and run pnpm start."; the desktop app without the updater says "This
-  build doesn't update itself. Install a release to get updates." The Advanced note is gone.
-- Settings window: the brand reads "Project Illusion" (window title "Project Illusion settings") and
-  the footer (Screen awake; update pill and version) sits at the bottom of the side column.
-- The hide-object eye left the Home header; it sits on the "Shape" heading row in Customise.
-- The "Sound" section is named "Music bubble". The Effects and Reactions texts are shorter.
-- The global "Sound sensitivity" slider, and the "Off" status under it, show only while Sound level
-  or Sound frequency is on (the status also when sound cannot run, with the reason).
-- Presets are deleted through one shared rule in `app/looks.ts`, also used by the settings window.
-- Deleting a preset reads the saved list again first, so a preset saved in the other window is never lost.
-
-- Settings window: Presets come before Look in the nav; Export and Import sit on one row; Presets
-  shows "Your presets" above "Save current look as"; "Your data" is one row with a compact
-  "Delete data…" button. The Music page shows a yellow "The music bubble shows only in window mode."
-  beside its title in background mode. Background > Screens greys out the picture with a note when
-  only one screen is found (the note was removed again later in this version).
-- Floating moved again, from Motion to Customise > Effects (Object half) as a tile with a picture.
-- "Save as new preset" is greyed out while the settings equal a saved preset.
-- Auto-hide menu button sits above App mode in Advanced and the settings General page.
-
-- Home's Quick changes are Calm ↔ Lively and Colour only (Size stays in Customise). The Colour slider
-  on Home and Hue in Customise > Colour are never greyed by a Rainbow: moving them turns that
-  Rainbow off (both layers on Home and under Both) and sets the hue; a swatch does the same.
-- Picker thumbnails and live previews are drawn at twice the pixels (288 by 216), so they are
-  sharp on a 2x screen. Backgrounds keep the same pattern size on the tile.
-- About page: one line with "Project Illusion" and a link to github.com/ATP-MiNTo/Project-Illusion.
-  In the desktop app the link opens in the system browser (the only outside address the app opens,
-  by Windows `ShellExecuteW` or macOS `/usr/bin/open`, at most once in 2 s). "Show the welcome again"
-  and the version note are gone from About.
+- "Looks" is now "Presets", "Surprise me" is "Random" and "Sound" is "Music bubble". The tray menu
+  and tooltip, the settings brand and window title, the welcome, and the screensaver and settings
+  messages say "Project Illusion" instead of "Illusion".
+- Customise header: close on the left, the title, then "Back" and "Save as new preset".
+- Floating is an effect tile in Customise > Effects (Object half). The hide-object eye sits on the
+  Shape heading.
+- Home's quick changes are Calm ↔ Lively, Colour and Strength; Size stays in Customise.
+- Hue and Colour are never greyed by Rainbow: moving them (or picking a swatch) turns that Rainbow
+  off. Home's Colour slider is hidden while both rainbows are on.
+- The sound sensitivity slider shows only while Sound level or Sound frequency is on.
+- Settings window: Presets come before Look in the nav; the footer sits at the bottom of the side
+  column in two rows; Export and Import share one row; "Your data" is one row; the Presets page lists
+  "Your presets" first; Auto-hide menu button is above App mode; the Screens picture is greyed
+  out when only one screen is found.
+- Picker thumbnails are sharp on a 2x screen and show a scaled-down piece of the screen.
+- The delete confirmations are reworded: the preset one says the current look will stay as-is, and
+  Delete data lists what happens as bullet points.
+- The glitch text of the brand name is a smooth colour wave from left to right, then rests.
+- The welcome has two steps in the browser build (there is no mode to choose); the desktop app
+  keeps three.
 
 ### Removed
 
-- The gear button and the App view. Their settings are in Customise > Advanced.
-- The "Only one screen found..." note (the greyed picture stays) and the "Always paused while the
-  screen is locked." note.
+- The App view and its gear in the Home header; the settings are in Customise > Advanced.
+- The "Applied" and "Surprise!" lines on Home.
+- "Show the welcome again" and the version line on the About page.
+- The "Always paused while the screen is locked." and "Only one screen found..." notes.
 
 ### Fixed
 
-- The settings window's CPU and Memory figures show readings: the window reads the system once per
-  interval, only while the Performance page is shown and the window is visible.
-- The welcome has two steps in the browser build (there is no mode to choose); the desktop app keeps three.
-- "Save as new preset" closes the name field when clicked again.
-- About: "Your data" and "Delete data…" share one row (the note is gone) and the project link is at the far right.
-- Home Quick changes: a "Strength" slider (colour strength of both layers) after Colour.
-- Wallpaper and screensaver windows are built without the window shadow, which made Windows inset
-  the picture by the frame thickness and left a gap at the edges and the bottom of the screen.
-- After a reload with no update check due, the page now still reads the update state once, so the
-  update pill and its options are right from the start.
-- The "Show music bubble" switch no longer floats alone under the Sound text: it is a normal row
-  with its label, in the menu and in the settings window.
+- Wallpaper and screensaver windows cover the whole screen: they are built without the window
+  shadow, which made Windows inset the picture and leave a gap at the edges and the bottom.
+- The page reads the update state at start even when no check is due, so the update pill is right
+  from the start.
+- Deleting a preset reads the saved list again first, so a preset saved in the other window is kept.
+- The settings window's CPU and Memory figures show readings.
+- The "Show music bubble" switch is a normal row with its label, not alone under the text.
 
 ## [0.27.0] - 2026-12-19
 

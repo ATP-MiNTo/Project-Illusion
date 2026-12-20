@@ -21,7 +21,7 @@ When `updateSupported` is false (the browser build, or a desktop build without t
 makes no backend call, except in the browser build with a git checkout (below): it shows a `role="status"` line (`#update-notice`, in the footer under the pills,
 cleared after 10 s, when the menu closes and when updates become supported). In the browser it reads
 "To update, pull the latest code and run pnpm start."; in the desktop app (`appAvailable`) "This build
-doesn't update itself. Install a release to get updates." (0.27.1).
+doesn't update itself. Install a release to get updates." (0.28.0).
 
 **Browser build, update from main.** `GET /api/update` answers `{"supported":false}` and adds
 `"source":true` when the helper's repository root (resolved from its own module path) is a git

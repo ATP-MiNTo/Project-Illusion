@@ -37,7 +37,7 @@ terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often ha
 Full-screen background, one object centred, burger button top left. The button expands with a
 transition into a larger panel. The product name is "Project Illusion".
 
-The menu has two views in the same panel: Home and the Customise studio (the App view became the Advanced section of the studio in 0.27.1). The header and a
+The menu has two views in the same panel: Home and the Customise studio (the App view became the Advanced section of the studio in 0.28.0). The header and a
 shared bottom (the fullscreen note and the footer) stay in place; the middle changes. Opening the
 menu always lands on Home. The view is not saved.
 
@@ -84,7 +84,7 @@ settings as they are now and applies nothing.
   right) and a status line: "Music info is not available on this system.", "Nothing playing", "Playing from <app>" or
   "Playing" (section 5.8)
 
-Advanced (the last Customise section; it was the App view before 0.27.1). The "Menu" group: the app mode (desktop
+Advanced (the last Customise section; it was the App view before 0.28.0). The "Menu" group: the app mode (desktop
 app only), the auto-hide menu button toggle (default off), in the desktop app only the "Check for
 updates daily" switch (default on) and the "All settings" button. Then "Performance": "Quality" label
 with the current quality beside it, then the quality slider; "Update interval" label with the current

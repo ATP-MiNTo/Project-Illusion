@@ -76,7 +76,7 @@ constant, and held at the base with no fresh sound or with reduced motion.
    bass, mid and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
    the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
    frame. The gain is read from the store, so nothing is allocated. The helper sends the
-   unscaled numbers. The Sound sensitivity slider (Reactions section; shown only while Sound level or Sound frequency is on, with its "Off" status line, 0.27.1) has 1x in the middle of its track (see
+   unscaled numbers. The Sound sensitivity slider (Reactions section; shown only while Sound level or Sound frequency is on, with its "Off" status line, 0.28.0) has 1x in the middle of its track (see
    [app-shell.md](app-shell.md)).
    Soft curve (0.10.0): `softCurve` in `sound-levels.ts` replaced the hard clamp at 1, which made
    loud music saturate above about 1.5x and the beats less distinct. Values up to 0.7 pass

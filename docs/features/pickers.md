@@ -33,10 +33,10 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
    the queue waits for the next open. No tile is drawn while a live preview runs or the graphics
    context is lost.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
-   Since 0.27.1 the Home preset cards use the same machinery: `Thumbnails.startLookPreview(look, canvas)` plays a whole look (its background and object in its own colours, speeds, spin and direction; no effects) in a canvas over the card's picture; see [app-shell.md](app-shell.md).
+   Since 0.28.0 the Home preset cards use the same machinery: `Thumbnails.startLookPreview(look, canvas)` plays a whole look (its background and object in its own colours, speeds, spin and direction; no effects) in a canvas over the card's picture; see [app-shell.md](app-shell.md).
 3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
 4. A thumbnail is drawn into one 288 by 216 (twice the size a tile shows at, so a 2x screen is sharp) render target on the main renderer, read into one
-   Backgrounds are drawn as a scaled-down piece of the screen (0.27.1): `setSize(720, 540, 288/720)`, so the pattern keeps readable proportions instead of looking zoomed or tiny. A look tile or preview of a look with `rainbowObject` or `rainbowBackground` draws that layer in rainbow: the shared thumbnail `ColourFx` uniforms (rainbow 1, a hue clock) are set for the draw only and put back at once; the live preview advances the hue clocks at the look's colour speeds (`advanceHue`). Picker tiles keep the base colour.
+   Backgrounds are drawn as a scaled-down piece of the screen (0.28.0): `setSize(720, 540, 288/720)`, so the pattern keeps readable proportions instead of looking zoomed or tiny. A look tile or preview of a look with `rainbowObject` or `rainbowBackground` draws that layer in rainbow: the shared thumbnail `ColourFx` uniforms (rainbow 1, a hue clock) are set for the draw only and put back at once; the live preview advances the hue clocks at the look's colour speeds (`advanceHue`). Picker tiles keep the base colour.
    reused buffer and put straight into the tile's canvas with `putImageData` (no PNG, no `<img>`,
    no flatten canvas). The canvas keeps the pixels bottom row first and `.tile-image` flips it with
    CSS, like the live preview. The canvas is `aria-hidden`; the button's `aria-label` names the tile.

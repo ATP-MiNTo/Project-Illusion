@@ -7,7 +7,7 @@ Status: Built. PRD: [5.7](../PRD.md#57-behaviour). Spec: [5](../TECH_SPEC.md#5-s
 On the very first run, a short three-step welcome over the scene: how to run Project Illusion (window or
 background), a starting look, and, to finish, the tray and the start at sign-in. It shows once. It
 does not show after an update or at a later start, and it comes back only after the person deleted
-the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer reopens it (0.27.1).
+the app's data (see [desktop-app.md](desktop-app.md)). The About page no longer reopens it (0.28.0).
 
 ## Data model
 
