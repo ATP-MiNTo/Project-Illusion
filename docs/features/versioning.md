@@ -37,9 +37,10 @@ None.
 ## Rules and invariants
 
 No "Unreleased" section. Top entry equals `VERSION`. Higher than the base branch (CI, with `--base`).
-The desktop crate version equals `VERSION`. The script does not check the `0.x` rule (`0.x` until
-the owner says `1.0.0`) or the bump size (a feature raises the minor number, a fix, docs or chore
-change raises the patch number); both are rules in CLAUDE.md.
+The desktop crate version equals `VERSION`. The script does not check the bump size (a feature
+raises the minor number, a fix, docs or chore change the patch number, a breaking change to
+settings, stored data or the HomeBase contract the major number, only with the owner's approval);
+it is a rule in CLAUDE.md.
 
 ## Tests
 

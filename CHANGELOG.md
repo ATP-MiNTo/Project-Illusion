@@ -3,8 +3,17 @@
 All notable changes to Project Illusion are listed here, newest first.
 
 Versioning: [semver](https://semver.org/). The version lives in the `VERSION` file at the repo
-root and stays `0.x` until the owner releases `1.0.0`. Every merged change bumps `VERSION` and adds
-a dated entry for that version. There is no "Unreleased" section.
+root. Every merged change bumps `VERSION` and adds a dated entry for that version. There is no
+"Unreleased" section. A feature raises the minor number, a fix, docs or chore change the patch
+number, and a breaking change (settings, stored data or the HomeBase contract no longer
+compatible) the major number.
+
+## [1.0.0] - 2026-12-20
+
+### Changed
+
+- First stable release. No changes in behaviour since 0.28.0: the version leaves `0.x`, and from
+  now on a breaking change raises the major number.
 
 ## [0.28.0] - 2026-12-20
 
