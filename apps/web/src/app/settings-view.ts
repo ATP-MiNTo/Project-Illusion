@@ -178,10 +178,14 @@ export function startSettings(root: HTMLElement): void {
     for (const [key, section] of pages) section.hidden = key !== id;
     title.textContent = PAGES.find((p) => p.id === id)?.label ?? '';
     syncTitleWarn();
-    if (id === 'look') panel.refreshThumbnails();
-    else thumbs.stopPreview();
-    if (id === 'presets') presets.show();
-    else presets.hide();
+    if (id === 'look') {
+      thumbs.redrawAll();
+      panel.refreshThumbnails();
+    } else thumbs.stopPreview();
+    if (id === 'presets') {
+      thumbs.redrawAll();
+      presets.show();
+    } else presets.hide();
     syncFigures();
     // The presets may have changed since the screens were last drawn.
     if (id === 'background' || id === 'screensaver') void refreshApp();
@@ -287,6 +291,7 @@ export function startSettings(root: HTMLElement): void {
   const onShown = (): void => {
     void refreshApp();
     void readOnce();
+    if (current === 'look' || current === 'presets') thumbs.redrawAll();
     if (current === 'look') panel.refreshThumbnails();
     if (current === 'presets') presets.show();
   };
@@ -297,6 +302,8 @@ export function startSettings(root: HTMLElement): void {
   });
   window.addEventListener('focus', () => {
     void refreshApp();
+    // The window may have been hidden without a visibility change: the tiles may have lost pixels.
+    if (current === 'look' || current === 'presets') thumbs.redrawAll();
   });
 
   updates.start();

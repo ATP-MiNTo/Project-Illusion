@@ -51,6 +51,8 @@ interface Entry {
   readonly id: string;
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D | null;
+  /** The canvas's `contextrestored` listener, removed in `dispose`. */
+  readonly onRestored: () => void;
   /** Whether the canvas holds an image yet. */
   drawn: boolean;
   /** Whether the page asked for the tile (the panel has been opened), so it is drawn and redrawn. */
@@ -151,6 +153,8 @@ export class Thumbnails {
     /** Where a tile's canvas comes from; the settings window keeps them across a dispose. */
     private readonly makeCanvas: (kind: ThumbKind, id: string) => HTMLCanvasElement = () =>
       document.createElement('canvas'),
+    /** Called when a tile was queued outside a request (a lost image): the owner runs its loop. */
+    private readonly onDue: () => void = () => undefined,
   ) {
     this.camera.position.z = 5;
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -182,12 +186,26 @@ export class Thumbnails {
   }
 
   /**
+   * Every requested tile is due again, once: it is marked undrawn and queued, and its old image
+   * stays until the new one is ready. For a window that may have lost its canvas pixels.
+   */
+  redrawAll(): void {
+    for (const entry of this.entries.values()) {
+      if (!entry.requested) continue;
+      entry.drawn = false;
+      this.enqueue(entry);
+    }
+  }
+
+  /**
    * After a restored graphics context: the instances held GPU objects that are gone, so they are
-   * dropped and made again when next needed. Images already drawn stay valid.
+   * dropped and made again when next needed. The images are redrawn too, since a context loss
+   * may have taken the tiles' pixels with it.
    */
   contextRestored(): void {
     this.stopPreview();
     this.releaseSlots();
+    this.redrawAll();
     // The programs are gone too: prepare them again in idle time, if the warm-up had started.
     this.warmEpoch += 1;
     this.warmBusy = false;
@@ -220,17 +238,30 @@ export class Thumbnails {
       const canvas = this.makeCanvas(kind, id);
       canvas.width = THUMB_WIDTH;
       canvas.height = THUMB_HEIGHT;
-      entry = {
+      // CPU-backed: a GPU-accelerated 2D canvas can lose its pixels (a hidden window, a device
+      // reset), and a tile is written once and read rarely.
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const created: Entry = {
         kind,
         id,
         canvas,
-        context: canvas.getContext('2d'),
+        context,
+        onRestored: () => {
+          // The canvas was cleared by a 2D context loss: draw the tile again.
+          created.drawn = false;
+          if (created.requested && this.entries.get(key) === created) {
+            this.enqueue(created);
+            this.onDue();
+          }
+        },
         drawn: false,
         requested: false,
         queued: false,
         look: null,
         key: '',
       };
+      entry = created;
+      canvas.addEventListener('contextrestored', created.onRestored);
       this.entries.set(key, entry);
     }
     return entry;
@@ -289,6 +320,7 @@ export class Thumbnails {
     if (!entry) return;
     entry.look = null;
     entry.requested = false;
+    entry.canvas.removeEventListener('contextrestored', entry.onRestored);
     this.entries.delete(key);
   }
 
@@ -628,6 +660,9 @@ export class Thumbnails {
     this.cancelWarm();
     this.stopPreview();
     this.releaseSlots();
+    for (const entry of this.entries.values()) {
+      entry.canvas.removeEventListener('contextrestored', entry.onRestored);
+    }
     this.target.dispose();
   }
 }
