@@ -636,7 +636,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.
 - Playwright: start-up, menu and its order, the two views, Home's presets (delete, live hover) and the hover try, the bubble position picker, direction labels per
-  background, reaction switches, Spin shown only for the cube and the Rotation button following it,
+  background, reaction switches, Spin shown only for the cube and the Rotation button following it, both on the Motion page,
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
   Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a

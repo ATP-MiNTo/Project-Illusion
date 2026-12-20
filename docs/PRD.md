@@ -61,14 +61,14 @@ with a line of text. In a narrow window the list sits on top. Under every sectio
 opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it only adds a preset from the
 settings as they are now and applies nothing.
 
-- Shape: the object picker (one scrolling row), Size, the "Spin" switch (only while the cube is
-  selected), the "Floating" switch (section 5.2) and the hide or show button
-- Scene: the background picker (8, in two lines), the Rotation button (clockwise or
-  counter-clockwise on each click) and the Direction button (section 5.3)
+- Shape: the object picker (one scrolling row), Size, the "Floating" switch (section 5.2) and the hide or show button
+- Scene: the background picker (8, in two lines) and the Direction button (section 5.3)
 - Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
 - Motion: an "Object | Background" switch; the motion slider of that layer and its "Colour speed"
-  slider, shown only while that layer's Breathe or Rainbow is on
+  slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
+  "Spin" switch (only while the cube is selected) and the Rotation button (clockwise or
+  counter-clockwise on each click), between the motion slider and Colour speed
 - Effects: an "Object | Background" switch, then picture tiles that switch on and off: Breathe,
   Rainbow, White dwarf, Gravity, Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background, and that layer's "Sound sensitivity" slider
@@ -94,7 +94,7 @@ notifications" switch at the right end of the heading and the "Notification reac
 status line, hidden until the app can connect to HomeBase (section 5.9).
 
 Hidden object: while the object is hidden, the Shape section shows only its heading row with the eye
-button and a note; the object picker, Size, Spin and Floating fold away with a short height and opacity
+button and a note; the object picker, Size and Floating fold away with a short height and opacity
 transition (instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
 its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when
 the object is shown. In Motion and Effects the Object option is disabled and Background shows. Nothing is saved beyond the `hidden` setting, and showing
