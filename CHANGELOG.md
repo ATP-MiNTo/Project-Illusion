@@ -8,6 +8,16 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.0.3] - 2026-12-20
+
+### Fixed
+
+- The Shape and Scene tiles in the settings window no longer stay empty black boxes (seen in the
+  desktop app on Windows) when the window's canvases lose their pictures. The tile canvases are now
+  CPU-backed, a tile is drawn again after a lost canvas or a restored graphics context, and the
+  Look and Presets pages redraw their tiles when shown or when the window gets focus again. A
+  renderer that failed to start is tried again on the next request.
+
 ## [1.0.2] - 2026-12-20
 
 ### Fixed

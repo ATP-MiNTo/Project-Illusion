@@ -97,8 +97,20 @@ export class LazyThumbs implements ThumbSource, LookThumbSource {
     this.kick();
   }
 
+  /**
+   * Every requested tile is drawn again, once (one per frame), the old image staying until then:
+   * the window was shown or focused and the browser may have dropped the canvases' pixels. A
+   * renderer that failed to start is tried again by the next request.
+   */
+  redrawAll(): void {
+    this.failed = false;
+    this.runtime?.thumbs.redrawAll();
+    this.kick();
+  }
+
   /** Gives the renderer back (the document is hidden). The next request makes a new one. */
   release(): void {
+    this.failed = false;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     const rt = this.runtime;
@@ -144,7 +156,15 @@ export class LazyThumbs implements ThumbSource, LookThumbSource {
     const fx = new ColourFx();
     fx.reset(this.store.get());
     const stage = new Stage(viewport, theme, fx);
-    const thumbs = new Thumbnails(viewport, stage, theme, (kind, id) => this.canvasFor(kind, id));
+    const thumbs = new Thumbnails(
+      viewport,
+      stage,
+      theme,
+      (kind, id) => this.canvasFor(kind, id),
+      () => {
+        this.kick();
+      },
+    );
     const unsubscribe = this.store.subscribe(
       (s) =>
         `${String(s.objectHue)}|${String(s.objectStrength)}|${String(s.backgroundHue)}|${String(s.backgroundStrength)}`,

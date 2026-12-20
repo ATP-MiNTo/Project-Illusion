@@ -65,8 +65,10 @@ accumulated real time (the pixel readback stalls the GPU), and it reuses one buf
 frame allocates nothing. A drag past 4 px does not select. An object-row arrow shows only while tiles are scrolled out of view on its side. The
 hover effect is subtle and not clipped (the row has padding for it). The preview time is real time,
 not the layer's speed. Tile instances are disposed with the app, and when the graphics context is
-restored (canvases already drawn stay; the instances are made again when next needed). The trade is
+restored (the instances are made again when next needed, and every requested tile is queued to be drawn again). The trade is
 a little memory held for the 14 instances (6 objects, 8 backgrounds) against a shader rebuild on every draw and hover.
+
+**Redraw rules (1.0.3).** Tile canvases use a CPU-backed 2D context (`willReadFrequently`), because an accelerated 2D canvas can lose its pixels (a hidden or occluded window, a device reset) and a tile is written once and read rarely. A tile is drawn again, one per frame, when: a colour change ends (`invalidate`); the canvas fires `contextrestored` (a lost 2D context; the entry is marked undrawn and queued if requested, and a look tile keeps its look); the WebGL context is restored (`Thumbnails.contextRestored` calls `redrawAll`, which marks every requested tile undrawn and queues it once, look tiles included); or, in the settings window, the Look or Presets page is shown or the window regains focus or visibility while on one (`LazyThumbs.redrawAll`). The old image stays until the new one is ready. `LazyThumbs` clears its `failed` flag when the renderer is released and on `redrawAll`, so a renderer that failed to start is tried again on the next request. Playwright (`e2e/settings-window.spec.ts`): the Look tiles are drawn again after their pixels are cleared and the window gets focus.
 
 ## Tests
 
