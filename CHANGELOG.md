@@ -8,6 +8,13 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.0.1] - 2026-12-20
+
+### Fixed
+
+- The desktop app's update tests use a fake release above any real version, so they pass from
+  1.0.0 on. No change in behaviour.
+
 ## [1.0.0] - 2026-12-20
 
 ### Changed

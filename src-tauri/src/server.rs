@@ -620,8 +620,9 @@ mod tests {
 
     fn newer() -> Option<crate::update::Release> {
         Some(crate::update::Release {
-            version: "0.99.0".into(),
-            notes: Some("## [0.99.0] - 2027-01-02\n\n### Added\n\n- New.\n".into()),
+            // Must stay above any real version, so the update is always newer.
+            version: "99.0.0".into(),
+            notes: Some("## [99.0.0] - 2027-01-02\n\n### Added\n\n- New.\n".into()),
             signature: "c2ln".into(),
         })
     }
@@ -651,7 +652,7 @@ mod tests {
         assert_eq!(
             text(r).await,
             format!(
-                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"0.99.0\",\"entries\":[{{\"version\":\"0.99.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}],\"mode\":null,\"progress\":null,\"whatsNew\":null,\"homebase\":false}}"
+                "{{\"supported\":true,\"installable\":true,\"state\":\"available\",\"current\":\"{current}\",\"latest\":\"99.0.0\",\"entries\":[{{\"version\":\"99.0.0\",\"date\":\"2027-01-02\",\"groups\":[{{\"title\":\"Added\",\"items\":[\"New.\"]}}]}}],\"mode\":null,\"progress\":null,\"whatsNew\":null,\"homebase\":false}}"
             )
         );
         // The cached state, and a second check inside a minute, fetch nothing more.
@@ -719,7 +720,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        assert_eq!(v["latest"], "0.99.0");
+        assert_eq!(v["latest"], "99.0.0");
         is(post_status(&c, "/api/update/install").await, REFUSED);
         // A check while installing answers from the state and fetches nothing.
         let r = send(&c, page("POST", "/api/update/check", &ORIGIN)).await;
