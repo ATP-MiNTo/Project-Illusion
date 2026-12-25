@@ -1,4 +1,4 @@
-import { mobiusSurfacePoint } from '@pi/geometry';
+import { MOBIUS_HALF_WIDTH, MOBIUS_SCALE } from '@pi/geometry';
 import { FILM_GLSL } from '../../backgrounds/rich/post.ts';
 import { PALETTE_GLSL } from '../../backgrounds/rich/palette.ts';
 import { FINISH_PERIOD } from './finish-fx.ts';
@@ -10,18 +10,19 @@ const LIVES_SPREAD = 18;
 /** Radians a second of `cycles` whole turns per loop. */
 const rate = (cycles: number): string => ((cycles * Math.PI * 2) / FINISH_PERIOD).toFixed(8);
 
-/** The same scale as `packages/geometry/src/mobius.ts`, which fits the strip into a unit circle. */
-const probe = new Float64Array(3);
-mobiusSurfacePoint(0, 0, 0, probe, new Float64Array(3));
-const STRIP_SCALE = probe[0] ?? 0.69;
-const STRIP_HALF_WIDTH = 0.45;
-
 /**
  * One particle. `position` is in the sample's own space and `uPose` puts it in the object's units,
  * so the dust follows the turn, swivel and bob. For the strip `position` is (u, v) along and across.
  */
 export const DUST_VERTEX = /* glsl */ `
 #define TAU 6.28318530718
+#ifdef STRIP
+// The strip hides what is behind it. Its particles are drawn this much nearer (object units, depth
+// only), so a sprite on the surface it lies on is never cut by it, even at a grazing angle.
+#define LIFT 0.04
+#else
+#define LIFT 0.0
+#endif
 attribute vec4 aInfo; // tone, kind, two random bytes
 #ifndef STRIP
 attribute vec3 aFlow;
@@ -59,7 +60,7 @@ vec3 strip(float u, float v, out vec3 n) {
   vec3 du = vec3(-r * su - v * 0.5 * s * cu, r * cu - v * 0.5 * s * su, v * 0.5 * c);
   vec3 dv = vec3(c * cu, c * su, s);
   n = normalize(cross(du, dv));
-  return vec3(r * cu, r * su, v * s) * ${STRIP_SCALE.toFixed(6)};
+  return vec3(r * cu, r * su, v * s) * ${MOBIUS_SCALE.toFixed(6)};
 }
 #endif
 
@@ -81,7 +82,7 @@ void main() {
   // Along the strip for ever: each runs a whole number of double turns a loop.
   float laps = tone > 0.5 ? 3.0 + step(0.5, r1) : 2.0 + step(0.6, r2);
   float u = mod(position.x + uTime * laps * ${((4 * Math.PI) / FINISH_PERIOD).toFixed(8)}, 2.0 * TAU);
-  float v = position.y * ${STRIP_HALF_WIDTH.toFixed(2)};
+  float v = position.y * ${MOBIUS_HALF_WIDTH.toFixed(2)};
   vec3 n;
   vec3 q = strip(u, v, n);
   q += n * (r1 - 0.5) * 0.012;
@@ -157,7 +158,7 @@ void main() {
       vec3 away = vec3(cos(angle) * radius, sin(angle) * radius, p.z * (1.0 - swirl * 0.8));
       away += curl(away * 2.6 + r1 * 0.2) * swirl * 0.07;
       p = mix(p, away, smoothstep(0.0, 0.12, swirl));
-      // In front of the cube's own hidden-surface shell while it flies.
+      // In front of the object's own hidden-surface shell while it flies.
       p.z = mix(p.z, 1.6, step(0.03, swirl));
       colour = mix(colour, mix(uMain, uHot, r2 * r2), swirl * 0.6) * (1.0 - swirl * 0.2);
       alpha = mix(alpha, max(alpha, 0.8), swirl);
@@ -168,7 +169,7 @@ void main() {
   float grey = dot(colour, vec3(0.2126, 0.7152, 0.0722));
   colour = mix(colour, vec3(0.82, 0.9, 1.0) * (0.3 + grey * 1.3), uStar * 0.9);
 
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p.xy, p.z + LIFT, 1.0);
   float px = uSize * size;
   gl_PointSize = max(px, 1.0);
   // Under a pixel: the same light over the one pixel drawn.

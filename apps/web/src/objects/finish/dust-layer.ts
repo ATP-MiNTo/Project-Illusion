@@ -4,6 +4,8 @@ import {
   BufferAttribute,
   BufferGeometry,
   CustomBlending,
+  DoubleSide,
+  FrontSide,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -32,7 +34,7 @@ export interface DustSource {
   readonly kind: 'flat' | 'solid' | 'strip';
   /** Scatters `count` particles; any first part is a thinner sample. */
   sample(count: number): DustParticles;
-  /** The solid that hides particles behind it (the cube), with its up direction. */
+  /** The surface that hides particles behind it (the cube, the strip), and the cube's up. */
   readonly occluder?: BufferGeometry;
   readonly up?: Vector3;
 }
@@ -114,7 +116,9 @@ export class DustLayer {
     points.frustumCulled = false;
     this.scene.add(points);
     if (source.occluder) {
-      this.occluder = new Mesh(source.occluder, new MeshBasicMaterial({ colorWrite: false }));
+      // The strip is one sheet, seen from either side.
+      const side = source.kind === 'strip' ? DoubleSide : FrontSide;
+      this.occluder = new Mesh(source.occluder, new MeshBasicMaterial({ colorWrite: false, side }));
       this.occluder.frustumCulled = false;
       this.occluder.matrixAutoUpdate = false;
       this.scene.add(this.occluder);

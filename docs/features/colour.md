@@ -63,9 +63,8 @@ both layers and are not written again.
    1/8 s, so nothing jumps. The loop does not idle while the colour moves or eases.
 5. The shaders get the shared uniforms and shift each role colour in HSL, keeping its lightness.
    Object shaders read `strengthObject`, `hueObject`, `rainbowObject` and `soundHueObject`, background
-   shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. The Mobius ball repaints when its hue has
-   moved by 0.002 of a turn. Thumbnails use a `ColourFx` that never steps, so they keep the base
-   colour.
+   shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. Thumbnails use a `ColourFx` that never steps, so
+   they keep the base colour.
 6. Reduced motion sets both colour holds and resets the colour to the base colour. Moving a
    layer's Colour speed slider releases only that layer's hold.
 
@@ -79,8 +78,8 @@ both layers and are not written again.
    `clamp(regain(treble, g) - regain(bass, g), -1, 1) x 60 degrees`, so bass pulls warmer and treble cooler; it never
    moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
    ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
-   layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the
-   object's sound hue too. `animating` counts a layer whose sound switch is on only while its
+   layer keeps its own hue and Sound pulse still drives its strength. `animating` counts a layer whose
+   sound switch is on only while its
    `listening` flag is true, plus the easing back; when the sound stops the values ease to the base,
    `animating` falls to false and the loop sleeps. The `fxApply` early-out also checks the sound hue.
 

@@ -56,11 +56,6 @@ export class FinishFx {
     this.phase.value = into > 0 && into < 1 ? into : 0;
   }
 
-  /** How much of the dust is away from the shape, 0 to 1. */
-  get away(): number {
-    return Math.sin(Math.PI * this.phase.value);
-  }
-
   /** Before a draw: the colours and the tunnel. `scene` is Deep tunnel's time, or null. */
   sync(halfHeight: number, scene: number | null): void {
     this.palette.sync();

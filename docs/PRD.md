@@ -142,7 +142,7 @@ Six objects in picker order. All have thickness, shading and shadow, never flat.
 |---|---|
 | Endless (Penrose) triangle (default) | Spins like a wheel in the screen plane |
 | Cube | Open box of six ring plates; light travels the edges; turns left to right when Swivel is on |
-| Mobius strip | Turns freely in 3D, a ball travels the surface |
+| Mobius strip | Turns freely in 3D |
 | Impossible (Penrose) square, diamond orientation | Spins like a wheel |
 | Impossible (Penrose) pentagon | Spins like a wheel |
 | Impossible rhombus, shallow isometric frame | Fixed view |

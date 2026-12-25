@@ -92,8 +92,9 @@ apart in real time, their brightness clamped, so nothing flashes more than three
    layer with at least 4 samples (8 at Ultra) and its glow, from High up.
 7. Stardust hides the surface and its shadow and draws particles sampled from the shape (faces in
    paint order, the cube's frame with its hidden parts, the Mobius strip as a flow along it) into its
-   own HDR target over a square round the object, with its own glow. Every 40 s it leaves for 10 s as
-   a spiral and returns as the same shape. The Mobius ball shrinks away meanwhile.
+   own HDR target over a square round the object, with its own glow. The cube's frame and the strip's
+   own surface hide the particles behind them (drawn into the depth buffer only). Every 40 s it leaves
+   for 10 s as a spiral and returns as the same shape.
 8. With White dwarf on, Liquid turns pale and the particles turn white. The halo stays.
 9. The Dust slider (Effects, under the tiles, only while Stardust is on) changes only how many
    particles are drawn and two uniforms. The buffers for 500,000 are made once, while Ultra is the

@@ -69,8 +69,6 @@ export interface ObjectInstance {
   setDust(on: boolean): DustSource | null;
   /** Writes where the dust's sample space sits under `root` now: turn and bob. Allocation free. */
   dustPose(out: Matrix4): void;
-  /** Objects with a part of their own beside the dust shrink it while the dust is away. */
-  setAway?(away: number): void;
   dispose(): void;
 }
 

@@ -39,7 +39,7 @@ travelling light's position in 3D.
   at the rest pose of the owner's reference (tilt 24.2 degrees, turned 36 degrees, vertical squash 0.835), turntable spin about
   the vertical axis, bob, travelling light, shadow, halo and Gravity fields.
 - [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 216 by 14 at Max, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
-  theme tones, with a contrasting ball and its depth-free ghost.
+  theme tones.
 - [star-fx.ts](../../apps/web/src/objects/star-fx.ts) and [star-pieces.ts](../../apps/web/src/objects/star-pieces.ts):
   White dwarf and Gravity, see [star-look.md](star-look.md). Every object also gives Gravity its
   silhouette texture (`gravityTexture`) and its angle and bob (`pose`): a baked blurred silhouette
@@ -122,10 +122,7 @@ How the impossible joins are built:
   tones and thickness ratio (0.11 of the side) as the triangle. Each beam lies over the one before
   it, and the first beam is painted again at its start, over the last one.
 - Mobius: ordinary indexed geometry that turns freely, shaded in a shader from the theme tones
-  (top, left, right, dark by how much a surface faces the light). A ball about 8 percent of the
-  radius, in the opposite hue of the strip, sits on the centre line and travels twice round to
-  return to its start, so it visits both sides; a faint copy that ignores depth keeps it visible
-  when the strip is in front of it.
+  (top, left, right, dark by how much a surface faces the light).
 
 ## Outside calls
 

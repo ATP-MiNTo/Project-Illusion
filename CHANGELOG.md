@@ -22,6 +22,7 @@ compatible) the major number.
 
 ### Changed
 
+- The Mobius strip no longer has a ball.
 - Enchant and the finishes run at 30 fps. High draws a lighter version; Medium and Low show the plain
   background and shape, and your choice is kept.
 - Frames of a covered wallpaper no longer count against Auto quality.
