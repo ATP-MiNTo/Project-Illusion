@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   CircleGeometry,
   DoubleSide,
+  Euler,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -12,6 +13,7 @@ import {
 import type { Matrix4, Texture, WebGLRenderTarget } from 'three';
 import { buildMobius, mobiusEdgeDistances, sampleMobiusDust } from '@pi/geometry';
 import type { DustSource } from './finish/dust-layer.ts';
+import { FINISH_PERIOD } from './finish/finish-fx.ts';
 import type { FinishFx } from './finish/finish-fx.ts';
 import { createLiquidMaterial } from './finish/liquid.ts';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
@@ -98,6 +100,7 @@ export class MobiusObject implements ObjectInstance {
   private readonly strip: Mesh;
   private readonly shadow: Mesh;
   private turn = 0;
+  private readonly sway = new Euler();
   private star: StarPieces | null = null;
   private discTarget: WebGLRenderTarget | null = null;
   private disc: Mesh | null = null;
@@ -164,9 +167,19 @@ export class MobiusObject implements ObjectInstance {
     return { kind: 'strip', sample: (count) => sampleMobiusDust(count), occluder: this.geometry };
   }
 
-  dustPose(out: Matrix4): void {
-    this.spinner.updateMatrix();
-    out.copy(this.spinner.matrix);
+  /**
+   * The dust does not take the strip's spin, which would hide its flow: it holds a pose that shows
+   * the half twist and sways slowly round it, a whole number of times per loop of the finish clock.
+   */
+  dustPose(out: Matrix4, time: number): void {
+    const turns = (time * TAU) / FINISH_PERIOD;
+    this.sway.set(
+      -0.92 + Math.sin(turns * 5) * 0.14,
+      Math.sin(turns * 4) * 0.38,
+      -1.95 + Math.sin(turns * 3) * 0.3,
+      'YXZ',
+    );
+    out.makeRotationFromEuler(this.sway).scale(this.spinner.scale);
   }
 
   syncEffects(star: StarFx): void {

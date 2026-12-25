@@ -467,7 +467,7 @@ export class Stage {
       this.enchanted && this.backgroundId === 'tunnel' ? (this.background?.clock ?? null) : null;
     fx.sync(v.height / 2, tunnel);
     if (!this.dust) return;
-    this.object.dustPose(this.dustPose);
+    this.object.dustPose(this.dustPose, fx.time.value);
     this.dust.place(
       placement.x,
       placement.y,

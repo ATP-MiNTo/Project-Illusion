@@ -2,10 +2,10 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  Color,
   DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
-  Matrix4,
   Mesh,
   PerspectiveCamera,
   Points,
@@ -53,14 +53,17 @@ vec2 bend(float ahead) {
 }
 `;
 
-const FOG = /* glsl */ `
-uniform vec3 uCore;
-vec3 fogColour(vec3 ray) {
-  float c = max(dot(ray, uCore), 0.0);
-  return uDeep * 0.22 + uMain * pow(c, 24.0) * 0.8 + uBright * pow(c, 160.0) * 1.3
-    + uHot * pow(c, 1400.0) * 1.3;
-}
-`;
+/** How much of the theme's darkest colour the walls fog into at middle distances. */
+const FOG_SHADE = 0.22;
+/** The soft light at the far end, as parts of the theme's main and bright colours. */
+const FAR_MAIN = 0.3;
+const FAR_BRIGHT = 0.3;
+/**
+ * The distances over which the shade turns into the far light. The far opening shows walls up to
+ * about 30 units, so the light is nearly full there and no sliver of it stands out.
+ */
+const FAR_FROM = 8;
+const FAR_TO = 32;
 
 const WALL_VERTEX = /* glsl */ `
 attribute vec3 aProfile; // radius, distance within the ring, profile parameter
@@ -93,7 +96,6 @@ const WALL_FRAGMENT = /* glsl */ `
 precision highp float;
 #define TAU 6.28318530718
 ${PALETTE_GLSL}
-${FOG}
 uniform float uTime;
 uniform float uScroll;
 uniform vec2 uRes;
@@ -131,7 +133,7 @@ void main() {
   vec3 albedo = mix(uDeep * 0.04, mix(uMid * 0.05, uMain * 0.17, sector), ridge);
   albedo = mix(albedo, uMid * (0.14 + 0.2 * sector), front);
 
-  // Light from the core ahead and a soft key that circles slowly.
+  // Light from far ahead and a soft key that circles slowly.
   vec3 core = vec3(0.0, 0.0, -34.0);
   vec3 toCore = safeNormalize(core - vPos);
   float a = uTime * ${rate(6)};
@@ -172,8 +174,13 @@ void main() {
   }
   col += (uBright * (0.25 + rim * 2.0 + ridge * 0.35)) * min(travel, 1.0);
 
+  // The walls fog into a dark shade, and only far off does a soft light take over (the clear
+  // colour is that same light). Both go by distance alone, so the light sits in the far opening
+  // wherever the tunnel bends.
   float fog = 1.0 - exp(-pow(max(dist * 0.056, 0.0), 1.7));
-  col = mix(col, fogColour(-v), fog);
+  col = mix(col, uDeep * ${FOG_SHADE.toFixed(2)}, fog);
+  vec3 light = uMain * ${FAR_MAIN.toFixed(2)} + uBright * ${FAR_BRIGHT.toFixed(2)};
+  col = mix(col, light, smoothstep(${FAR_FROM.toFixed(1)}, ${FAR_TO.toFixed(1)}, dist));
   // The wall just past the camera stays dim, so the edges of the screen are calm.
   col *= 0.2 + 0.8 * smoothstep(0.8, 7.0, dist);
   // Dimmed behind the object, so the shape stands clear of the rings.
@@ -181,28 +188,6 @@ void main() {
     * (0.3 / max(uObject.z, 0.05));
   col *= 1.0 - 0.6 * uObject.w * exp(-dot(centre, centre) * 7.0);
   gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-const CAP_VERTEX = /* glsl */ `
-varying vec2 vNdc;
-void main() {
-  vNdc = position.xy;
-  gl_Position = vec4(position.xy, 0.99999, 1.0);
-}
-`;
-
-const CAP_FRAGMENT = /* glsl */ `
-precision highp float;
-${PALETTE_GLSL}
-${FOG}
-uniform mat4 uUnproject;
-uniform mat4 uCameraWorld;
-varying vec2 vNdc;
-void main() {
-  vec4 p = uUnproject * vec4(vNdc, 0.0, 1.0);
-  vec3 ray = normalize((uCameraWorld * vec4(p.xyz / p.w, 0.0)).xyz);
-  gl_FragColor = vec4(fogColour(ray), 1.0);
 }
 `;
 
@@ -320,21 +305,23 @@ class TunnelScene implements RichScene {
   private readonly shared = {
     uScroll: { value: 0 },
     uTime: { value: 0 },
-    uCore: { value: new Vector3() },
     uHeight: { value: 1 },
     uRes: { value: new Vector2(1, 1) },
     uObject: { value: new Vector4(0.5, 0.5, 0.3, 1) },
     uPulses: { value: Array.from({ length: MAX_INSTANCES }, () => new Vector2()) },
     uPulseCount: { value: 0 },
-    uUnproject: { value: new Matrix4() },
-    uCameraWorld: { value: this.camera.matrixWorld },
   };
   private readonly wallGeometry = ringGeometry();
-  private readonly capGeometry = new BufferGeometry();
   private readonly dust = dustGeometry();
   private readonly materials: readonly ShaderMaterial[];
+  private readonly far = new Color();
+  private readonly main: Vector3;
+  private readonly bright: Vector3;
 
   constructor(palette: Readonly<Record<string, IUniform<Vector3>>>) {
+    this.main = palette.uMain?.value ?? new Vector3();
+    this.bright = palette.uBright?.value ?? new Vector3();
+    this.scene.background = this.far;
     const material = (vertexShader: string, fragmentShader: string): ShaderMaterial =>
       new ShaderMaterial({
         vertexShader,
@@ -343,23 +330,15 @@ class TunnelScene implements RichScene {
         side: DoubleSide,
       });
     const wall = material(WALL_VERTEX, WALL_FRAGMENT);
-    const cap = material(CAP_VERTEX, CAP_FRAGMENT);
-    cap.depthWrite = false;
     const dust = material(DUST_VERTEX, DUST_FRAGMENT);
     dust.transparent = true;
     dust.blending = AdditiveBlending;
     dust.depthWrite = false;
-    this.materials = [wall, cap, dust];
-    this.capGeometry.setAttribute(
-      'position',
-      new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3),
-    );
-    const capMesh = new Mesh(this.capGeometry, cap);
-    capMesh.renderOrder = -1;
+    this.materials = [wall, dust];
     const wallMesh = new Mesh(this.wallGeometry, wall);
     const points = new Points(this.dust, dust);
-    for (const o of [capMesh, wallMesh, points]) o.frustumCulled = false;
-    this.scene.add(capMesh, wallMesh, points);
+    for (const o of [wallMesh, points]) o.frustumCulled = false;
+    this.scene.add(wallMesh, points);
   }
 
   setDetail(): void {
@@ -369,13 +348,19 @@ class TunnelScene implements RichScene {
   resize(width: number, height: number): void {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.shared.uUnproject.value.copy(this.camera.projectionMatrixInverse);
     this.shared.uHeight.value = height;
     this.shared.uRes.value.set(width, height);
   }
 
   update(f: Readonly<SceneFrame>): void {
     const s = this.shared;
+    // The palette is in step by now (it is synced before this call).
+    const { main, bright } = this;
+    this.far.setRGB(
+      main.x * FAR_MAIN + bright.x * FAR_BRIGHT,
+      main.y * FAR_MAIN + bright.y * FAR_BRIGHT,
+      main.z * FAR_MAIN + bright.z * FAR_BRIGHT,
+    );
     s.uTime.value = f.time;
     s.uScroll.value = (f.time * TUNNEL_SPEED) % TUNNEL_LOOP;
     s.uObject.value.set(f.u, f.v, f.size, f.strength);
@@ -388,18 +373,14 @@ class TunnelScene implements RichScene {
     const oy = f.py * f.presence;
     const camera = this.camera;
     camera.position.set(ox * 0.22, oy * 0.18, 0);
-    // Look a little along the bend, so the glowing core sits just off centre behind the shape.
+    // Look a little along the bend, so the far end sits just off centre behind the shape.
     const a = (s.uScroll.value * Math.PI * 2) / TUNNEL_LOOP;
     camera.lookAt(Math.cos(a) * 0.9 - ox * 0.5, -Math.sin(a) * 0.45 - oy * 0.4, -14);
     camera.updateMatrixWorld();
-    s.uCore.value
-      .set(Math.cos(a) * 1.5, -Math.sin(a) * 0.7, -22)
-      .sub(camera.position)
-      .normalize();
   }
 
   dispose(): void {
-    for (const g of [this.wallGeometry, this.capGeometry, this.dust]) g.dispose();
+    for (const g of [this.wallGeometry, this.dust]) g.dispose();
     for (const m of this.materials) m.dispose();
   }
 }

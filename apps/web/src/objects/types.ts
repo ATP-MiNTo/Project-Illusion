@@ -67,8 +67,11 @@ export interface ObjectInstance {
    * The white dwarf's halo stays.
    */
   setDust(on: boolean): DustSource | null;
-  /** Writes where the dust's sample space sits under `root` now: turn and bob. Allocation free. */
-  dustPose(out: Matrix4): void;
+  /**
+   * Writes where the dust's sample space sits under `root` now: turn and bob, or for the strip
+   * its own sway at `time` (the finish clock). Allocation free.
+   */
+  dustPose(out: Matrix4, time: number): void;
   dispose(): void;
 }
 

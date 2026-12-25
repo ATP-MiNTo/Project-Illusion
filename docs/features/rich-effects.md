@@ -45,6 +45,12 @@ Size and light per particle change with the count, so the shape keeps its bright
 | Gravity sheet | 240 s | 0.7, 1 | dents the sheet | a ring runs out from the well | heaves more | none |
 | Stardust sea | 240 s | 0.8, 1 | pushes the sea aside | a ripple runs out | rolls faster | Roll forward, Roll back |
 
+Deep tunnel has one light, soft and light, in the far opening (the theme's main colour at 0.3 plus
+its bright colour at 0.3, no hot colour and no white core). It goes by distance alone: the walls
+fog into the theme's darkest colour at 0.22, and between 8 and 32 units that turns into the light,
+which is also the clear colour. So it stays in the opening wherever the tunnel bends, with no disc
+drawn and no spot on the walls. Behind the object the walls are dimmed, the light included.
+
 Key effects use the same `ReactionStack` as the plain backgrounds: up to 8 at once, starts at least 0.34 s
 apart in real time, their brightness clamped, so nothing flashes more than three times a second.
 
@@ -94,7 +100,11 @@ apart in real time, their brightness clamped, so nothing flashes more than three
    paint order, the cube's frame with its hidden parts, the Mobius strip as a flow along it) into its
    own HDR target over a square round the object, with its own glow. The cube's frame and the strip's
    own surface hide the particles behind them (drawn into the depth buffer only). Every 40 s it leaves
-   for 10 s as a spiral and returns as the same shape.
+   for 10 s as a spiral and returns as the same shape. The Mobius strip does not take its spin here:
+   it holds a pose that shows the half twist and sways slowly (5, 4 and 3 cycles of the 240 s loop
+   about x, y and z), so the particles are seen streaming along it, mostly 2 double turns a loop on
+   the surface and 3 in the bright lanes. Reduced motion rests the pose with the clock. The plain
+   strip and Liquid keep the spin.
 8. With White dwarf on, Liquid turns pale and the particles turn white. The halo stays.
 9. The Dust slider (Effects, under the tiles, only while Stardust is on) changes only how many
    particles are drawn and two uniforms. The buffers for 500,000 are made once, while Ultra is the

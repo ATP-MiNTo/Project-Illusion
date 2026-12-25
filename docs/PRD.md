@@ -174,7 +174,8 @@ object's frozen clock. Every change is slow and smooth, under 1 Hz. The Mobius s
 outline, so its white dwarf halo also uses a soft disc. Thumbnails never show either effect.
 
 Finishes (default none): "Liquid" gives the shape watery, polished reflections; "Stardust" makes it
-of flowing particles that now and then dissolve into a spiral and come back as the same shape. At
+of flowing particles that now and then dissolve into a spiral and come back as the same shape (the
+Mobius strip then holds a gently swaying pose instead of turning, so the flow shows). At
 most one is on, on every object. Both need High or above, below which the plain shape shows. At Ultra
 a "Dust" slider goes from fewer, larger to more, finer particles. Details:
 [Enchant, Liquid and Stardust](features/rich-effects.md).

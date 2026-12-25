@@ -3,9 +3,11 @@ import { FILM_GLSL } from '../../backgrounds/rich/post.ts';
 import { PALETTE_GLSL } from '../../backgrounds/rich/palette.ts';
 import { FINISH_PERIOD } from './finish-fx.ts';
 
-/** Whole cycles a loop: particle lives run about 5 to 8 seconds. */
+/** Whole cycles a loop: particle lives run about 5 to 8 seconds, on the strip 8 to 14. */
 const LIVES_FEWEST = 30;
 const LIVES_SPREAD = 18;
+const STRIP_LIVES_FEWEST = 17;
+const STRIP_LIVES_SPREAD = 12;
 
 /** Radians a second of `cycles` whole turns per loop. */
 const rate = (cycles: number): string => ((cycles * Math.PI * 2) / FINISH_PERIOD).toFixed(8);
@@ -20,8 +22,12 @@ export const DUST_VERTEX = /* glsl */ `
 // The strip hides what is behind it. Its particles are drawn this much nearer (object units, depth
 // only), so a sprite on the surface it lies on is never cut by it, even at a grazing angle.
 #define LIFT 0.04
+#define LIVES_FEWEST ${STRIP_LIVES_FEWEST.toFixed(1)}
+#define LIVES_SPREAD ${STRIP_LIVES_SPREAD.toFixed(1)}
 #else
 #define LIFT 0.0
+#define LIVES_FEWEST ${LIVES_FEWEST.toFixed(1)}
+#define LIVES_SPREAD ${LIVES_SPREAD.toFixed(1)}
 #endif
 attribute vec4 aInfo; // tone, kind, two random bytes
 #ifndef STRIP
@@ -71,7 +77,7 @@ void main() {
   float r2 = aInfo.w / 256.0;
   bool wisp = kind > 1.5 && kind < 2.5;
   bool rim = kind > 0.5 && kind < 1.5;
-  float cycles = floor(${LIVES_FEWEST.toFixed(1)} + r2 * ${LIVES_SPREAD.toFixed(1)});
+  float cycles = floor(LIVES_FEWEST + r2 * LIVES_SPREAD);
   float life = fract(uTime * cycles / ${FINISH_PERIOD.toFixed(1)} + r1);
   float alpha = 1.0;
   float size = 0.75 + r2 * 0.55;
@@ -79,27 +85,28 @@ void main() {
   vec3 p;
 
 #ifdef STRIP
-  // Along the strip for ever: each runs a whole number of double turns a loop.
-  float laps = tone > 0.5 ? 3.0 + step(0.5, r1) : 2.0 + step(0.6, r2);
+  // Along the strip for ever: each runs a whole number of double turns a loop. Mostly 2 on the
+  // surface (0.10 rad a second) and 3 in the bright lanes (0.16), with a few one faster.
+  float laps = tone > 0.5 ? 3.0 + step(0.9, r1) : 2.0 + step(0.83, r2);
   float u = mod(position.x + uTime * laps * ${((4 * Math.PI) / FINISH_PERIOD).toFixed(8)}, 2.0 * TAU);
   float v = position.y * ${MOBIUS_HALF_WIDTH.toFixed(2)};
   vec3 n;
   vec3 q = strip(u, v, n);
   q += n * (r1 - 0.5) * 0.012;
-  if (wisp) q += (curl(q * 1.6 + r1 * 2.0) * 0.26 + n * (r2 - 0.5) * 0.22) * life * life;
+  if (wisp) q += (curl(q * 1.6 + r1 * 0.4) * 0.3 + n * (r2 - 0.5) * 0.25) * life * life;
   p = (uPose * vec4(q, 1.0)).xyz;
   n = normalize(mat3(uPose) * n);
   if (n.z < 0.0) n = -n;
   vec3 key = normalize(vec3(-0.5, 0.75, 0.55));
   float diffuse = max(dot(n, key), 0.0);
   float spec = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 18.0);
-  float front = smoothstep(-0.6, 0.6, p.z);
+  float front = smoothstep(-0.75, 0.75, p.z);
   float band = 0.5 + 0.5 * cos(position.y * 9.42478);
   colour = mix(uMid * 0.7, uMain, diffuse) + uBright * diffuse * diffuse * 0.65 + uHot * spec * 0.8;
   colour *= 0.5 + 0.5 * band;
   if (rim) colour = mix(uBright, uHot, 0.3 + diffuse * 0.5) * 1.35;
   else if (tone > 0.5) colour = mix(uMain, uBright, diffuse) * (0.55 + 0.45 * diffuse);
-  colour *= 0.35 + 0.65 * front;
+  colour *= 0.25 + 0.75 * front;
 #else
   vec3 q = position;
   if (!wisp) {
