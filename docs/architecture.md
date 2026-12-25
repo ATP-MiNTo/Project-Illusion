@@ -92,6 +92,12 @@ of allocation, reused), so memory scales with the object and not the screen (abo
 screen and the browser allow it. See [features/star-look.md](features/star-look.md) and
 [features/quality.md](features/quality.md).
 
+With Enchant on, at High and above, the enchanted version of the background replaces the background
+pass: it draws into its own HDR target, makes its own glow and composites onto the canvas. The Liquid
+finish draws through the object target with its glow (from High up), and the Stardust finish draws
+particles into its own HDR target over the object's square and lays them on the canvas. See
+[features/rich-effects.md](features/rich-effects.md).
+
 ## Reading flow
 
 ```mermaid
@@ -222,6 +228,7 @@ checks runs in the CI `e2e` job (see [features/testing.md](features/testing.md))
 | App shell and menu | [features/app-shell.md](features/app-shell.md) | Built |
 | Objects | [features/objects.md](features/objects.md) | Built |
 | Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Built |
+| Enchant, Liquid and Stardust | [features/rich-effects.md](features/rich-effects.md) | Built |
 | Pickers | [features/pickers.md](features/pickers.md) | Built |
 | Colour | [features/colour.md](features/colour.md) | Built |
 | White dwarf and Gravity | [features/star-look.md](features/star-look.md) | Built |

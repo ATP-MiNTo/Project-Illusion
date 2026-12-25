@@ -10,3 +10,4 @@ export {
   fxIsIdentity,
   fxRgbToHsl,
 } from './fx.ts';
+export { SCENE_PALETTE_LENGTH, scenePalette } from './scene.ts';

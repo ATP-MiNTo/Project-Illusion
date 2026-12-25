@@ -1,6 +1,10 @@
 import { Group, Mesh } from 'three';
-import type { BufferGeometry, ShaderMaterial, Texture, WebGLRenderTarget } from 'three';
+import type { BufferGeometry, Matrix4, ShaderMaterial, Texture, WebGLRenderTarget } from 'three';
+import { flatDustShape, sampleDust } from '@pi/geometry';
 import type { Shape } from '@pi/geometry';
+import type { DustSource } from './finish/dust-layer.ts';
+import type { FinishFx } from './finish/finish-fx.ts';
+import { createLiquidMaterial } from './finish/liquid.ts';
 import { createShadowQuad } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
 import { StarPieces } from './star-pieces.ts';
@@ -82,6 +86,27 @@ export class ShapeObject implements ObjectInstance {
     return this.wideTarget;
   }
 
+  setLiquid(fx: FinishFx | null): void {
+    const current = this.mesh.material as ShaderMaterial;
+    if (current !== this.shapeMaterial.material) current.dispose();
+    this.mesh.material = fx
+      ? createLiquidMaterial(fx, 'flat', { shape: this.shape })
+      : this.shapeMaterial.material;
+  }
+
+  setDust(on: boolean): DustSource | null {
+    this.mesh.visible = !on;
+    this.shadowQuad.visible = !on;
+    if (!on) return null;
+    const source = flatDustShape(this.shape);
+    return { kind: 'flat', sample: (count) => sampleDust(source, count) };
+  }
+
+  dustPose(out: Matrix4): void {
+    this.body.updateMatrix();
+    out.copy(this.body.matrix);
+  }
+
   syncEffects(star: StarFx): void {
     if (!this.star) {
       if (!star.whiteDwarf) return;
@@ -136,7 +161,8 @@ export class ShapeObject implements ObjectInstance {
 
   dispose(): void {
     this.geometry.dispose();
-    (this.mesh.material as ShaderMaterial).dispose();
+    this.setLiquid(null);
+    this.shapeMaterial.material.dispose();
     (this.silhouette.material as ShaderMaterial).dispose();
     this.shadowQuad.geometry.dispose();
     (this.shadowQuad.material as ShaderMaterial).dispose();

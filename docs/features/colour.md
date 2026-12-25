@@ -90,35 +90,10 @@ None.
 
 ## Rules and invariants
 
-Brightness is fixed per colour role, only hue and saturation follow the sliders, so contrast holds
-at every setting (object tones are lightness 0.84, 0.68, 0.50 and 0.34 against a background of at
-most 0.62 before dimming). Graphite starts at strength 0. The Fraser spiral middle tone is its own
-background role (lightness 0.6), `#999` at strength 0; its black and white dashes do not follow the
-theme. Rainbow lifts a grey theme to a saturation of 0.5, so the rainbow shows at strength 0.
-Background rainbow offsets are continuous coordinates, so the hue flows smoothly through the lines, rows
-or rings of each background and never steps from block to block ([backgrounds.md](backgrounds.md)).
-Object rainbow offsets: along `vPath` (0.8 of a turn) where the shape has a route,
-around the centre (one turn) otherwise, along the position in the box for the cube (0.35 of a turn per unit), and along the strip (one turn) for the Mobius strip.
-Background offsets are 0.08 of a turn per element index plus the clock. Each Colour speed slider
-(Motion section, in its layer's half) shows only while that layer's Breathe or Rainbow switch is on.
-
-The panel never follows the colours. Its accent, text, panel background and face tones are fixed CSS
-values in `styles.css` (the Graphite preset at strength 0), and nothing at run time writes a CSS
-variable for colour: not Breathe, not Rainbow, not the Hue or Strength settings. The Hue slider
-keeps its rainbow track and the Strength slider a fixed grey track. Only the scenes and the
-thumbnails show the real colours. Nothing is allocated per frame and nothing is written to storage
-in the frame loop.
-
-Each layer's Sound sensitivity slider (Effects section, under its tiles) shows only while
-that layer's Sound pulse or Sound hue is on and affects only those two, not the beats, Sound level
-or Sound frequency; the layer's colour reads the shared `ColourSettings` copy the loop refills each
-frame (`sensitivityObject`, `sensitivityBackground`), so nothing is allocated. `softCurve` lives in
-[sound-levels.ts](../../apps/web/src/sound/sound-levels.ts), see [sound.md](sound.md).
-
-Sound pulse and Sound hue only change hue (at most 60 degrees either way) and saturation, slowly,
-and keep each role's lightness, so nothing flashes and contrast holds. The Colour speed slider
-still shows only while that layer's Breathe or Rainbow is on, not for the sound switches. See
-[sound.md](sound.md).
+The enchanted backgrounds and the finishes take five colours (near black to near white) from one
+theme hue and strength, the background's for Enchant and the object's for finishes, with the colour
+animation on top (`scenePalette` in [scene.ts](../../packages/colour/src/scene.ts), see
+[rich-effects.md](rich-effects.md)).
 
 ## Tests
 

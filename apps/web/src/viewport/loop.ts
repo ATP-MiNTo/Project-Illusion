@@ -180,6 +180,7 @@ export class FrameLoop {
       backgroundSpeed > 0 ||
       fx.animating(c) ||
       this.stage.starSettling ||
+      this.stage.sceneSettling ||
       this.stage.backgroundSettling(reversed) ||
       this.viewport.bloomSettling;
 
@@ -195,7 +196,7 @@ export class FrameLoop {
     // A slanted background turns to its direction even while its pattern is stopped.
     this.stage.stepBackgroundDirection(dt, reversed);
     fx.step(dt, c);
-    this.stage.stepEffects(dt, s.hidden);
+    this.stage.stepEffects(dt, s.hidden, s.reducedMotion);
     // Ultra glow: the mid band only while sound is fresh and motion is allowed; else the base.
     this.viewport.stepBloom(dt, heard.fresh && !s.reducedMotion ? heard.mid : 0);
     if (objectSpeed > 0 && !s.hidden) {
@@ -233,7 +234,9 @@ export class FrameLoop {
     this.input.clearKeys();
     this.stage.place(this.placement);
     this.viewport.render(!s.hidden, this.stage.box);
-    if (animating && !previewing && elapsed <= MAX_SAMPLE_MS)
+    // Frames held back by the slow cap (a covered wallpaper) say nothing about the load.
+    const slowed = this.slowInterval > this.baseInterval;
+    if (animating && !previewing && !slowed && elapsed <= MAX_SAMPLE_MS)
       this.hooks.onFrameSample(elapsed, now);
   };
 }

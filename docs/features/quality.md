@@ -1,6 +1,6 @@
 # Quality
 
-Status: Built. PRD: [5.6](../PRD.md#56-quality). Spec: [6](../TECH_SPEC.md#6-quality-logic). Related: [system-helper.md](system-helper.md).
+Status: Built. PRD: [5.6](../PRD.md#56-quality). Spec: [6](../TECH_SPEC.md#6-quality-logic). Related: [system-helper.md](system-helper.md), [rich-effects.md](rich-effects.md).
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Manual levels (from 0.11.0 including Ultra; from 0.18.0 Max is a real step betwe
 
 ## Data model
 
-`quality`, `interval`. The level in use, power, CPU and memory are runtime state. The panel shows the
+`quality`, `interval`, `richFps` (30 or 60, default 30). The level in use, power, CPU and memory are runtime state. The panel shows the
 current quality beside the "Quality" label and the current interval beside the "Update interval"
 label.
 
@@ -24,8 +24,12 @@ label.
 ## Key flows
 
 1. Frame samples and readings feed the governor.
-2. A level change adjusts frame cap, pixel ratio and render scale, and background detail (in
-   `controller.ts`, only when the level changes).
+2. A level change adjusts pixel ratio and render scale, background detail and the version of the
+   background and the finish (in `controller.ts`, only when the level changes). The frame cap is
+   applied whenever it differs: while Enchant or a finish is in use it is 30 at High, 30 or 60
+   (`richFps`) at Max and Ultra, and the level's own cap at Medium and Low (`frameCapFor`). The
+   governor takes its overload budget from the same function, so an enchanted background held at 30
+   does not make Auto step down, and sustained misses at 30 still do.
 3. Power state greys or restores Ultra and Max. Manual Ultra and Max are allowed only on mains. On
    battery or unknown power they run High and show why ("Ultra needs mains power. Running High on
    battery.", or "... needs confirmed mains power. Running High until it is known."), and return
@@ -72,7 +76,8 @@ animation (breathe, rainbow, sound colour), the star look or a background slant 
 the glow easing. A redraw with nothing animating, a frame during a live thumbnail preview or a
 thumbnail draw, and a frame that took longer than `MAX_SAMPLE_MS` (1000 ms in `loop.ts`) are not
 sent: such a frame is a stall (a shader compile, a long idle gap, a paused window), not load, and
-one of them would add its whole length to the overload time and drop Auto a step. The governor
+one of them would add its whole length to the overload time and drop Auto a step. Frames held back by the slow cap (a covered wallpaper)
+are not sent either, so Auto does not drop for them. The governor
 also ignores samples while hidden and for 2 s after a resize, tab return or level change. The
 interval slider shows only in Auto, but the page polls at the saved `interval` in every mode, manual
 included. A frame sample is the time between rendered frames; overload is a frame over 1.5 times the
@@ -92,6 +97,9 @@ Planned: Playwright with a fake helper, and a test that samples are not sent whe
 
 ## Known gaps and decisions
 
+- Enchant and the finishes: `rich` in the level table is `full` (Ultra, Max), `light` (High) or
+  `classic` (plain: Medium, Low). "Enchant, Liquid and Stardust at 60 fps" sits under the quality
+  slider and is greyed below Max. See [rich-effects.md](rich-effects.md).
 - CPU and memory limits are proposed values. The frame-timing recovery times are also proposed.
 - Level parameters: Max has no cap, native pixel ratio, detail 3, and (0.18.0) background samples 4,
   object samples 4 (clamped to the card's `maxSamples`), field size 512, dither and Mobius segments

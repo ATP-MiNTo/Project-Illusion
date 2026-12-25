@@ -98,7 +98,7 @@ there.
    and cursor-free behaviour of the wallpaper, but starts no app stream (only `main` opens
    `/api/app/stream`), no update check, notice stream, sound capture, system poller or welcome,
    and never saves. "Same" follows the saved settings live (the `storage` event). A preset window
-   builds its store from the saved settings with the preset's 33 look fields on top, in memory
+   builds its store from the saved settings with the preset's look fields on top, in memory
    only, and applies the same on every settings and presets change; if the preset no longer exists
    it shows the same look as the main screen. Its frame loop stops while the document is hidden.
 6. Pause: the pause state is computed in `AppService` (the tray's Pause, the locked session and a

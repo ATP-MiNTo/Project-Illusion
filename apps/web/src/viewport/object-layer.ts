@@ -37,6 +37,9 @@ export const BLOOM_MID_GAIN = 0.5;
 export const BLOOM_EASE_S = 0.6;
 /** Luma where the glow starts, and the width of the soft knee below it. */
 const THRESHOLD = 0.6;
+/** A finish shades in display values: only its creases and highlights glow. */
+const FINISH_THRESHOLD = 0.78;
+const FINISH_BASE = 0.75;
 const KNEE = 0.25;
 const LEVELS = 3;
 
@@ -164,6 +167,8 @@ export class ObjectLayer {
   private readonly blurStep: IUniform<Vector2> = { value: new Vector2() };
   private readonly bloomUniform: IUniform<number> = { value: BLOOM_BASE };
   private readonly ditherUniform: IUniform<number> = { value: 0 };
+  private readonly threshold: IUniform<number> = { value: THRESHOLD };
+  private base = BLOOM_BASE;
   private readonly brightMaterial: ShaderMaterial;
   private readonly blurMaterial: ShaderMaterial;
   private readonly compositeMaterial: ShaderMaterial;
@@ -213,7 +218,7 @@ export class ObjectLayer {
       fragmentShader: BRIGHT_FRAGMENT,
       uniforms: {
         uTex: this.brightTex,
-        uThreshold: { value: THRESHOLD },
+        uThreshold: this.threshold,
         uKnee: { value: KNEE },
       },
       depthTest: false,
@@ -258,6 +263,15 @@ export class ObjectLayer {
   resize(width: number, height: number): void {
     this.fullW = Math.max(1, Math.floor(width));
     this.fullH = Math.max(1, Math.floor(height));
+  }
+
+  /** The glow tuned for a finish's shader (true) or for the plain shape. */
+  setFinishGlow(on: boolean): void {
+    this.threshold.value = on ? FINISH_THRESHOLD : THRESHOLD;
+    this.base = on ? FINISH_BASE : BLOOM_BASE;
+    this.strength = this.base;
+    this.target = this.base;
+    this.bloomUniform.value = this.bloom ? this.base : 0;
   }
 
   /** Glow on or off (a level without it skips the bright and blur passes). */
@@ -305,7 +319,7 @@ export class ObjectLayer {
 
   /** The strength the glow eases towards: the base plus the mid band (0 to 1, 0 when none). */
   setMid(mid: number): void {
-    this.target = BLOOM_BASE + BLOOM_MID_GAIN * (mid < 0 ? 0 : mid > 1 ? 1 : mid);
+    this.target = this.base + BLOOM_MID_GAIN * (mid < 0 ? 0 : mid > 1 ? 1 : mid);
   }
 
   /** Eases the strength by `dt` real seconds, time based, so rising and falling both take about 0.6 s. */

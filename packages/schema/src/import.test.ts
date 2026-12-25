@@ -183,3 +183,19 @@ describe('parseSettingsImport', () => {
     expect(serialiseSettings(stored)).toContain('"cube"');
   });
 });
+
+describe('the finish in an imported file', () => {
+  const file = (settings: Record<string, unknown>): string =>
+    JSON.stringify({ app: 'illusion', version: 1, settings });
+
+  it('takes the default when the file has none, and rejects a bad value', () => {
+    const old = parseSettingsImport(file({ object: 'cube' }));
+    expect(old.ok && old.settings.finish).toBe('none');
+    const set = parseSettingsImport(file({ finish: 'stardust' }));
+    expect(set.ok && set.settings.finish).toBe('stardust');
+    expect(parseSettingsImport(file({ finish: true }))).toEqual({
+      ok: false,
+      reason: 'invalid-values',
+    });
+  });
+});

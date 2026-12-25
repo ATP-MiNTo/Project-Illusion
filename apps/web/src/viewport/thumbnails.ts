@@ -3,7 +3,7 @@ import { deriveTheme } from '@pi/colour';
 import type { Theme } from '@pi/colour';
 import { lookKey } from '@pi/schema';
 import type { BackgroundId, Look, ObjectId } from '@pi/schema';
-import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
+import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
 import { findObject, OBJECTS } from '../objects/registry.ts';
@@ -290,8 +290,10 @@ export class Thumbnails {
     const slot = this.slotFor(kind, entry.id);
     this.restPose(slot);
     this.attach(slot);
-    this.draw();
+    this.draw(slot.background);
     this.detach(slot);
+    // A still is done with its drawing targets: only a live preview keeps them.
+    slot.background?.release?.();
     // The pixels are bottom row first, and the page flips the canvas with CSS.
     entry.context?.putImageData(this.image, 0, 0);
     entry.drawn = true;
@@ -340,14 +342,15 @@ export class Thumbnails {
       ),
     );
     const object = this.slotFor('object', look.object);
-    const background = this.slotFor('background', look.background);
+    const background = this.slotFor('background', look.background, look.enchant);
     this.restPose(object);
     this.restPose(background);
     this.attach(background);
     this.attach(object);
     object.object?.root.scale.setScalar(LOOK_OBJECT_SCALE);
     this.setRainbow(look.rainbowObject, look.rainbowBackground, STILL_HUE, STILL_HUE);
-    this.draw();
+    this.draw(background.background);
+    background.background?.release?.();
     this.setRainbow(false, false, 0, 0);
     this.detach(object);
     this.detach(background);
@@ -357,27 +360,34 @@ export class Thumbnails {
     return true;
   }
 
-  /** The instance of one tile, made on first use. */
-  private slotFor(kind: ShapeKind, id: string): Slot {
-    const key = `${kind}:${id}`;
+  /**
+   * The instance of one tile, made on first use. `enchant` is for look tiles: on a background that
+   * has the effect it gives a second instance, the enchanted one. Picker tiles are always plain.
+   */
+  private slotFor(kind: ShapeKind, id: string, enchant = false): Slot {
+    const enchanted = drawsEnchanted(id as BackgroundId, enchant);
+    const key = enchanted ? `${kind}:${id}:enchanted` : `${kind}:${id}`;
     const hit = this.slots.get(key);
     if (hit) return hit;
     const object =
       kind === 'object' ? findObject(id as ObjectId).create(this.stage.plainEnv) : null;
-    const background =
-      kind === 'background'
-        ? findBackground(id as BackgroundId).create({
-            theme: this.theme,
-            fx: this.stage.plainFx,
-            gravity: this.stage.plainGravity,
-          })
-        : null;
+    let background: BackgroundInstance | null = null;
+    if (kind === 'background') {
+      const entry = findBackground(id as BackgroundId);
+      const env = {
+        theme: this.theme,
+        fx: this.stage.plainFx,
+        gravity: this.stage.plainGravity,
+        object: this.stage.plainFeed,
+      };
+      background = enchanted && entry.enchanted ? entry.enchanted(env) : entry.create(env);
+    }
     // A piece of the screen, scaled down to the tile (see REF_WIDTH).
     background?.setSize(REF_WIDTH, REF_HEIGHT, THUMB_WIDTH / REF_WIDTH);
     background?.setThumbnail();
     background?.setDetail(2);
     // Drawn first when a look tile puts an object in front of it (it writes no depth).
-    if (background) background.mesh.renderOrder = -1;
+    if (background?.mesh) background.mesh.renderOrder = -1;
     const slot: Slot = { object, background };
     this.slots.set(key, slot);
     return slot;
@@ -417,7 +427,7 @@ export class Thumbnails {
   }
 
   private attach(slot: Slot): void {
-    if (slot.background) this.scene.add(slot.background.mesh);
+    if (slot.background?.mesh) this.scene.add(slot.background.mesh);
     if (slot.object) {
       slot.object.root.scale.setScalar(1);
       slot.object.root.position.set(0, 0, 0);
@@ -427,15 +437,22 @@ export class Thumbnails {
 
   private detach(slot: Slot): void {
     if (slot.object) this.scene.remove(slot.object.root);
-    if (slot.background) this.scene.remove(slot.background.mesh);
+    if (slot.background?.mesh) this.scene.remove(slot.background.mesh);
   }
 
-  /** Draws the attached content into the render target and reads it back. Allocation free. */
-  private draw(): void {
+  /**
+   * Draws the attached content into the render target and reads it back. A background that draws
+   * itself goes first. Allocation free once its targets exist.
+   */
+  private draw(background: BackgroundInstance | null): void {
     const r = this.viewport.renderer;
     r.setRenderTarget(this.target);
     r.setClearColor(this.theme.bgDark, 1);
     r.clear();
+    if (background?.draw) {
+      background.draw(r, this.target);
+      r.clearDepth();
+    }
     r.render(this.scene, this.camera);
     r.readRenderTargetPixels(this.target, 0, 0, THUMB_WIDTH, THUMB_HEIGHT, this.bytes);
     r.setRenderTarget(null);
@@ -487,7 +504,7 @@ export class Thumbnails {
     canvas.width = THUMB_WIDTH;
     canvas.height = THUMB_HEIGHT;
     const object = this.slotFor('object', look.object);
-    const background = this.slotFor('background', look.background);
+    const background = this.slotFor('background', look.background, look.enchant);
     this.restPose(object);
     this.restPose(background);
     this.attach(background);
@@ -529,6 +546,7 @@ export class Thumbnails {
     if (!p) return;
     this.preview = null;
     this.detach(p);
+    p.background?.release?.();
   }
 
   /**
@@ -569,7 +587,7 @@ export class Thumbnails {
       p.hueBackground = advanceHue(p.hueBackground, elapsed, p.colourSpeedBackground);
       this.setRainbow(p.rainbowObject, p.rainbowBackground, p.hueObject, p.hueBackground);
     }
-    this.draw();
+    this.draw(p.background);
     if (rainbow) this.setRainbow(false, false, 0, 0);
     if (p.theme && previous) this.theme.set(previous);
     p.context.putImageData(this.image, 0, 0);
@@ -641,6 +659,7 @@ export class Thumbnails {
     // The programs are requested during this call, so the tile can leave the scene at once.
     this.attach(slot);
     r.setRenderTarget(this.target);
+    slot.background?.compile?.(r);
     const done = r.compileAsync(this.scene, this.camera);
     r.setRenderTarget(null);
     this.detach(slot);

@@ -139,6 +139,10 @@ without a shell, with fixed arguments. No network.
 
 ## Rules and invariants
 
+The enchanted versions follow the same settings and beats: Deep tunnel and Stardust sea speed up
+with Sound level, Gravity sheet heaves more, and a bass beat starts their key effect (see
+[rich-effects.md](rich-effects.md)).
+
 - Zero trust: the audio paths get exactly the checks of a media state `GET` (path allow-list,
   single Host, `GET` only, `OPTIONS` 405, no query, `X-Illusion-Client: 1`, `Origin` when present
   must be this page, `Sec-Fetch-Site` `same-origin` or `none`, no body), no `Access-Control-*`

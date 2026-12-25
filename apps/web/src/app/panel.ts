@@ -2,6 +2,7 @@ import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
 import {
+  DUST_DETAIL_STEP,
   INTERVALS,
   LOOKS_MAX,
   LOOK_NAME_MAX,
@@ -16,9 +17,10 @@ import {
   lookKey,
   lookOf,
 } from '@pi/schema';
-import type { BubblePosition, Look, LookEntry } from '@pi/schema';
+import type { BubblePosition, FinishId, Look, LookEntry } from '@pi/schema';
 import type { Settings } from '@pi/schema';
-import { BACKGROUNDS, findBackground } from '../backgrounds/registry.ts';
+import { richMode } from '@pi/quality';
+import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import { wantsSound } from '../sound/sound-controller.ts';
@@ -291,6 +293,9 @@ type PictureName =
   | 'rainbow'
   | 'white-dwarf'
   | 'gravity'
+  | 'enchant'
+  | 'liquid'
+  | 'stardust'
   | 'sound-pulse'
   | 'sound-hue'
   | 'cursor'
@@ -323,6 +328,54 @@ const PICTURES: Readonly<
     ['circle', { cx: '24', cy: '16', r: '4', fill: 'currentColor' }],
     ['path', { d: 'M4 8c14 0 12 8 20 8s6-8 20-8', opacity: '0.7' }],
     ['path', { d: 'M4 24c14 0 12-8 20-8s6 8 20 8', opacity: '0.7' }],
+  ],
+  // A magic wand with its tip banded off, and three four-point sparkles round it.
+  enchant: [
+    ['path', { d: 'M9 29l13-13M25 13l4-4', 'stroke-width': '3' }],
+    [
+      'path',
+      {
+        d: 'M37 3c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7z',
+        fill: 'currentColor',
+        stroke: 'none',
+      },
+    ],
+    [
+      'path',
+      {
+        d: 'M16 3c.5 2.9 1.9 4.3 4.8 4.8-2.9.5-4.3 1.9-4.8 4.8-.5-2.9-1.9-4.3-4.8-4.8 2.9-.5 4.3-1.9 4.8-4.8z',
+        fill: 'currentColor',
+        stroke: 'none',
+      },
+    ],
+    [
+      'path',
+      {
+        d: 'M34 20c.5 2.6 1.7 3.8 4.3 4.3-2.6.5-3.8 1.7-4.3 4.3-.5-2.6-1.7-3.8-4.3-4.3 2.6-.5 3.8-1.7 4.3-4.3z',
+        fill: 'currentColor',
+        stroke: 'none',
+      },
+    ],
+  ],
+  // A water drop over two flowing lines.
+  liquid: [
+    ['path', { d: 'M24 2c4 5 6.5 8 6.5 11a6.5 6.5 0 0 1-13 0c0-3 2.5-6 6.5-11z' }],
+    ['path', { d: 'M21 14a3 3 0 0 0 2.5 2.5', opacity: '0.7' }],
+    ['path', { d: 'M5 23.5c3-3 6-3 9.5 0s6.5 3 9.5 0 6-3 9.5 0 6.5 3 9.5 0' }],
+    ['path', { d: 'M12 29c3-2 5-2 8 0s5 2 8 0 5-2 8 0', opacity: '0.55' }],
+  ],
+  // Half a triangle's outline, the rest of it broken into dots of different sizes.
+  stardust: [
+    ['path', { d: 'M20 6L7 27h19' }],
+    ['path', { d: 'M20 6l4.5 7' }],
+    ['circle', { cx: '28', cy: '18', r: '2.2', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '32', cy: '26.5', r: '2.4', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '33', cy: '12', r: '1.5', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '36.5', cy: '21', r: '1.3', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '41', cy: '15.5', r: '1.8', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '40', cy: '7', r: '1', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '43.5', cy: '26', r: '0.9', fill: 'currentColor', stroke: 'none' }],
+    ['circle', { cx: '29', cy: '6', r: '0.9', fill: 'currentColor', stroke: 'none' }],
   ],
   'sound-pulse': [['path', { d: 'M8 20v-8M16 25V7M24 28V4M32 25V7M40 20v-8' }]],
   'sound-hue': [
@@ -429,6 +482,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'wheelSpin'
     | 'floating'
     | 'whiteDwarf'
+    | 'enchant'
     | 'gravity'
     | 'breatheObject'
     | 'breatheBackground'
@@ -475,16 +529,24 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   interface EffectTile {
     readonly root: HTMLLabelElement;
     readonly input: HTMLInputElement;
-    readonly key: SwitchKey;
+    readonly key: SwitchKey | 'finish';
     readonly name: string;
+    /** What a try puts on the scene, and what it must still hold to be put back. */
+    tried(saved: boolean | FinishId): Partial<Settings>;
+    restored(saved: boolean | FinishId): Partial<Settings>;
     /** Puts the checkbox and the look of the tile on the saved value. */
     sync(): void;
   }
-  let trying: { readonly tile: EffectTile; readonly saved: boolean } | null = null;
+  let trying: { readonly tile: EffectTile; readonly saved: boolean | FinishId } | null = null;
   const tryNote = el('p', {
     class: 'note try-note',
     attrs: { role: 'status', 'aria-live': 'polite' },
   });
+
+  const finishTiles: EffectTile[] = [];
+  const syncFinishTiles = (): void => {
+    for (const tile of finishTiles) tile.sync();
+  };
 
   /** Ends the open try. `restore` puts the saved value back on the scene; a click keeps the new one. */
   function endTry(restore: boolean): void {
@@ -494,10 +556,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     open.tile.root.classList.remove('is-trying');
     tryNote.textContent = '';
     // Only if the scene still holds the tried value: another window or the tray may have moved on.
-    if (restore && store.get()[open.tile.key] === !open.saved) {
-      ctx.preview({ [open.tile.key]: open.saved });
+    const held = open.tile.tried(open.saved);
+    if (restore && store.get()[open.tile.key] === held[open.tile.key]) {
+      ctx.preview(open.tile.restored(open.saved));
     }
     open.tile.sync();
+    // The finish tiles share one setting, and keeping a try changes nothing they could hear of.
+    syncFinishTiles();
   }
 
   function startTry(tile: EffectTile): void {
@@ -507,17 +572,24 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     const saved = store.get()[tile.key];
     trying = { tile, saved };
     tile.root.classList.add('is-trying');
-    ctx.preview({ [tile.key]: !saved });
+    ctx.preview(tile.tried(saved));
     tryNote.textContent = `Trying ${tile.name}. Click to keep it.`;
   }
 
+  /** An effect tile: a switch, or one of the finishes (of which at most one is on). */
   function createTile(
     id: string,
     label: string,
-    key: SwitchKey,
+    key: SwitchKey | { readonly finish: 'liquid' | 'stardust' },
     picture: PictureName,
     accessibleName?: string,
   ): EffectTile {
+    const finish = typeof key === 'string' ? null : key.finish;
+    const stored = typeof key === 'string' ? key : 'finish';
+    const isOn = (value: boolean | FinishId): boolean =>
+      finish === null ? value === true : value === finish;
+    const patch = (on: boolean): Partial<Settings> =>
+      finish === null ? { [stored]: on } : { finish: on ? finish : 'none' };
     const input = el('input', {
       class: 'tile-input',
       attrs: { type: 'checkbox', role: 'switch', id },
@@ -531,21 +603,32 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       el('span', { class: 'effect-name', text: label }),
     );
     const sync = (): void => {
-      const on = store.get()[key];
+      // While the other finish is being tried, this tile still shows the saved one.
+      const on = isOn(trying?.tile.key === stored ? trying.saved : store.get()[stored]);
       input.checked = on;
       root.classList.toggle('is-on', on);
     };
-    const tile: EffectTile = { root, input, key, name: label, sync };
+    const tile: EffectTile = {
+      root,
+      input,
+      key: stored,
+      name: label,
+      sync,
+      tried: (saved) => patch(!isOn(saved)),
+      restored: (saved) => ({ [stored]: saved }),
+    };
     sync();
     input.addEventListener('change', () => {
       const next = input.checked;
       if (trying?.tile === tile) endTry(false);
-      ctx.commit({ [key]: next });
+      ctx.commit(patch(next));
       sync();
+      if (finish !== null) syncFinishTiles();
     });
+    if (finish !== null) finishTiles.push(tile);
     // While this tile is being tried the store holds the tried value; the tile keeps the saved one.
     store.subscribe(
-      (s) => s[key],
+      (s) => s[stored],
       () => {
         if (trying?.tile !== tile) sync();
       },
@@ -905,6 +988,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'Rainbow background colour',
   );
 
+  // The background's own effect. It greys out on the backgrounds without an enchanted version.
+  const enchantRow = createTile('enchant', 'Enchant', 'enchant', 'enchant');
+  const enchantable = BACKGROUNDS.filter((b) => b.enchanted).map((b) => b.label);
+  const enchantOnlyText = `Enchant works with ${enchantable.slice(0, -1).join(', ')} and ${enchantable.at(-1) ?? ''}.`;
+  const enchantNote = el('p', { class: 'note' });
+  enchantNote.hidden = true;
+
   // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
   const soundPulseObjectRow = createTile(
     'sound-pulse-object',
@@ -1014,6 +1104,24 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   quality.stopLabels[QUALITY_IDS.indexOf('ultra')]?.replaceChildren(glitchText('Ultra'));
   const qualityNote = el('p', { class: 'note', attrs: { role: 'status' } });
   qualityNote.hidden = true;
+  const richFpsInput = el('input', {
+    class: 'switch-input',
+    attrs: { type: 'checkbox', role: 'switch', id: 'rich-fps' },
+  });
+  const richFps = {
+    input: richFpsInput,
+    root: el(
+      'label',
+      { class: 'switch-row', attrs: { for: 'rich-fps' } },
+      el('span', { class: 'row-label', text: 'Enchant, Liquid and Stardust at 60 fps' }),
+      richFpsInput,
+      el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+    ),
+  };
+  richFpsInput.addEventListener('change', () => {
+    ctx.commit({ richFps: richFpsInput.checked ? 60 : 30 });
+  });
+  const richFpsNote = el('p', { class: 'note', text: 'Needs Max or Ultra.' });
   const interval = createSlider({
     label: 'Update interval',
     className: 'slider-stops',
@@ -1119,6 +1227,33 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const cubeSpinRow = createTile('cube-spin', 'Swivel', 'cubeSpin', 'swivel');
   const wheelSpinRow = createTile('wheel-spin', 'Wheel', 'wheelSpin', 'wheel');
   const whiteDwarfRow = createTile('white-dwarf', 'White dwarf', 'whiteDwarf', 'white-dwarf');
+  const liquidRow = createTile('liquid', 'Liquid', { finish: 'liquid' }, 'liquid');
+  const stardustRow = createTile('stardust', 'Stardust', { finish: 'stardust' }, 'stardust');
+  const finishNote = el('p', {
+    class: 'note',
+    text: 'Liquid and Stardust show the plain shape at this quality. They need High or above.',
+  });
+  finishNote.hidden = true;
+  // The dust slider shows with Stardust and works at Ultra.
+  const dustText = (v: number): string =>
+    v < 50 ? 'Fewer, larger' : v > 50 ? 'More, finer' : 'Default';
+  const dust = createSlider({
+    label: 'Dust',
+    className: 'slider-stops',
+    min: 0,
+    max: 100,
+    step: DUST_DETAIL_STEP,
+    value: state.dustDetail,
+    stops: ['Larger', 'Finer'],
+    format: dustText,
+    onInput: (v) => {
+      ctx.preview({ dustDetail: v });
+    },
+    onChange: (v) => {
+      ctx.commit({ dustDetail: v });
+    },
+  });
+  const dustNote = el('p', { class: 'note', text: 'Ultra only' });
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   const floatingRow = createTile('floating', 'Floating', 'floating', 'floating');
   // Music: the bubble's switches, its corner and what the helper reports.
@@ -1353,6 +1488,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       breatheObjectRow,
       rainbowObjectRow,
       whiteDwarfRow,
+      liquidRow,
+      stardustRow,
       gravityRow,
       floatingRow,
       cubeSpinRow,
@@ -1360,6 +1497,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       soundPulseObjectRow,
       soundHueObjectRow,
     ),
+    finishNote,
+    dust.root,
+    dustNote,
     soundSensitivityObject.root,
   );
   const effectsBackgroundHalf = half(
@@ -1367,11 +1507,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     effectGrid(
       'Background effects',
       3,
+      enchantRow,
       breatheBackgroundRow,
       rainbowBackgroundRow,
       soundPulseBackgroundRow,
       soundHueBackgroundRow,
     ),
+    enchantNote,
     soundSensitivityBackground.root,
   );
   const effectsGroup = group(
@@ -1403,6 +1545,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'performance-heading',
     quality.root,
     qualityNote,
+    richFps.root,
+    richFpsNote,
     interval.root,
     figures,
   );
@@ -2368,6 +2512,73 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           ? `${asked} needs mains power. Running High on battery.`
           : `${asked} needs confirmed mains power. Running High until it is known.`
         : '';
+    },
+    { immediate: true },
+  );
+  // Below High, Enchant and the finishes show plain. The settings window has no scene and so no
+  // level in use, so a saved Medium or Low counts too.
+  const belowRich = (s: Readonly<AppState>): boolean =>
+    richMode(s.level) === 'classic' || s.quality === 'medium' || s.quality === 'low';
+  store.subscribe(
+    (s) => s.finish !== 'none' && belowRich(s),
+    (plain) => {
+      finishNote.hidden = !plain;
+    },
+    { immediate: true },
+  );
+  // The dust slider: shown with Stardust, working where Ultra is the level in use (the settings
+  // window has no level in use, so there a saved Ultra counts).
+  store.subscribe(
+    (s) => `${s.finish}|${s.quality}|${s.level}|${String(s.dustDetail)}`,
+    () => {
+      const s = store.get();
+      const shown = s.finish === 'stardust';
+      const ultra = ctx.settingsWindow ? s.quality === 'ultra' : s.level === 'ultra';
+      dust.setHidden(!shown);
+      dustNote.hidden = !shown || ultra;
+      dust.setDisabled(!ultra);
+      dust.setValue(s.dustDetail);
+      dust.setValueText(dustText(s.dustDetail));
+      dust.input.setAttribute(
+        'aria-valuetext',
+        `${String(s.dustDetail)} of 100, ${dustText(s.dustDetail)}`,
+      );
+    },
+    { immediate: true },
+  );
+  // 60 frames for Enchant and the finishes: only Max and Ultra draw the full version.
+  store.subscribe(
+    (s) => `${String(s.richFps)}|${s.quality}|${s.level}`,
+    () => {
+      const s = store.get();
+      const can = ctx.settingsWindow
+        ? s.quality === 'auto' || s.quality === 'max' || s.quality === 'ultra'
+        : richMode(s.level) === 'full';
+      richFps.input.checked = s.richFps === 60;
+      richFps.input.disabled = !can;
+      richFps.root.classList.toggle('is-disabled', !can);
+      richFpsNote.hidden = can;
+    },
+    { immediate: true },
+  );
+  // Enchant: greyed, with the reason, on a background without it (the saved value stays). Where
+  // it applies, a note says when the level shows the plain background. Never both.
+  store.subscribe(
+    (s) =>
+      !findBackground(s.background).enchanted
+        ? enchantOnlyText
+        : drawsEnchanted(s.background, s.enchant) && belowRich(s)
+          ? 'Enchant shows the plain background at this quality. It needs High or above.'
+          : '',
+    (text) => {
+      enchantNote.textContent = text;
+      enchantNote.hidden = text === '';
+      const off = text === enchantOnlyText;
+      enchantRow.input.disabled = off;
+      enchantRow.root.classList.toggle('is-disabled', off);
+      enchantRow.root.title = off ? enchantOnlyText : '';
+      // A try left open on a tile that just greyed out (the tray changed the background).
+      if (off && trying?.tile === enchantRow) endTry(true);
     },
     { immediate: true },
   );

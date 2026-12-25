@@ -134,6 +134,7 @@ export function startApp(
           late.loop?.markDirty();
         },
         onContextLost: () => {
+          stage.releaseTargets();
           thumbs?.stopPreview();
         },
         onContextRestored: () => {
@@ -310,10 +311,12 @@ export function startApp(
     },
     { immediate: true },
   );
+  // One subscription for both: a preset that changes the two builds the background once.
   store.subscribe(
-    (s) => s.background,
-    (id) => {
-      stage.setBackground(id);
+    (s) => `${s.background}|${String(s.enchant)}`,
+    () => {
+      const s = store.get();
+      stage.setBackground(s.background, s.enchant);
       late.loop?.markDirty();
     },
     { immediate: true },
@@ -343,6 +346,22 @@ export function startApp(
     (s) => s.whiteDwarf,
     (on) => {
       stage.setWhiteDwarf(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.finish,
+    (finish) => {
+      stage.setFinish(finish);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.dustDetail,
+    (detail) => {
+      stage.setDustDetail(detail);
       late.loop?.markDirty();
     },
     { immediate: true },

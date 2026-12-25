@@ -5,8 +5,8 @@ export interface MobiusMesh {
 }
 
 /** Radius of the strip centre line and half width, before scaling to a unit circle. */
-const HALF_WIDTH = 0.45;
-const SCALE = 1 / (1 + HALF_WIDTH);
+export const HALF_WIDTH = 0.45;
+export const SCALE = 1 / (1 + HALF_WIDTH);
 
 /** One full lap of the ball on the same side of the surface takes two turns of `u`. */
 export const MOBIUS_LAP = 4 * Math.PI;

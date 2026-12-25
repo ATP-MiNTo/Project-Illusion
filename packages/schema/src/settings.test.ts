@@ -3,6 +3,7 @@ import { PRESETS } from '@pi/colour';
 import {
   BACKGROUND_IDS,
   DEFAULT_SETTINGS,
+  FINISH_IDS,
   INTERVALS,
   OBJECT_IDS,
   QUALITY_IDS,
@@ -163,5 +164,41 @@ describe('parseSettings', () => {
       expect(own.backgroundColourSpeed).toBe(2);
       expect(parseSettings({ colourSpeed: 3 }).objectColourSpeed).toBe(1);
     });
+  });
+});
+
+describe('the finish and Enchant', () => {
+  it('keeps every finish, defaults to none and rejects others', () => {
+    for (const finish of FINISH_IDS) expect(parseSettings({ finish }).finish).toBe(finish);
+    expect(parseSettings({}).finish).toBe('none');
+    expect(parseSettings({ finish: 'gold' }).finish).toBe('none');
+  });
+
+  it('keeps Enchant as a switch that is off by default', () => {
+    expect(parseSettings({}).enchant).toBe(false);
+    expect(parseSettings({ enchant: true }).enchant).toBe(true);
+    expect(parseSettings({ enchant: 'yes' }).enchant).toBe(false);
+  });
+
+  it('has the eight backgrounds and no other', () => {
+    expect(BACKGROUND_IDS).toHaveLength(8);
+    expect(parseSettings({ background: 'deep-tunnel' }).background).toBe(
+      DEFAULT_SETTINGS.background,
+    );
+  });
+});
+
+describe('the dust slider and the rich frame rate', () => {
+  it('keeps steps of the dust detail and defaults to the middle', () => {
+    expect(parseSettings({}).dustDetail).toBe(50);
+    expect(parseSettings({ dustDetail: 85 }).dustDetail).toBe(85);
+    expect(parseSettings({ dustDetail: 33 }).dustDetail).toBe(50);
+    expect(parseSettings({ dustDetail: 105 }).dustDetail).toBe(50);
+  });
+
+  it('knows 30 and 60 frames only, 30 by default', () => {
+    expect(parseSettings({}).richFps).toBe(30);
+    expect(parseSettings({ richFps: 60 }).richFps).toBe(60);
+    expect(parseSettings({ richFps: 45 }).richFps).toBe(30);
   });
 });

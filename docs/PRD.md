@@ -62,7 +62,7 @@ opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it o
 settings as they are now and applies nothing.
 
 - Shape: the object picker (one scrolling row), Size, the "Floating" switch (section 5.2) and the hide or show button
-- Scene: the background picker (8, in two lines) only
+- Scene: the background picker (8, in a grid of four)
 - Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
 - Motion: an "Object | Background" switch; the motion slider of that layer and its "Colour speed"
@@ -70,8 +70,8 @@ settings as they are now and applies nothing.
   object direction button ("Swivel" for the cube, "Wheel" for the shapes: clockwise or counter-clockwise on each click) and the Background half the
   Direction button (section 5.3), each between the motion slider and Colour speed
 - Effects: an "Object | Background" switch, then picture tiles that switch on and off: Breathe,
-  Rainbow, White dwarf, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
-  Rainbow, Sound pulse and Sound hue for the background, and that layer's "Sound sensitivity" slider
+  Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
+  Rainbow, Sound pulse and Sound hue for the background (after its "Enchant" tile, greyed with a note on a background without it, section 5.3), and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
   note "Trying <name>. Click to keep it."; a click keeps it and leaving puts it back. A touch tap
@@ -173,13 +173,19 @@ Both effects fade in and out over about a second and a half and respect reduced 
 object's frozen clock. Every change is slow and smooth, under 1 Hz. The Mobius strip has no fixed
 outline, so its white dwarf halo also uses a soft disc. Thumbnails never show either effect.
 
+Finishes (default none): "Liquid" gives the shape watery, polished reflections; "Stardust" makes it
+of flowing particles that now and then dissolve into a spiral and come back as the same shape. At
+most one is on, on every object. Both need High or above, below which the plain shape shows. At Ultra
+a "Dust" slider goes from fewer, larger to more, finer particles. Details:
+[Enchant, Liquid and Stardust](features/rich-effects.md).
+
 The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
 attaches it to the build session. It is not stored in the repo because it carries a stock image
 watermark.
 
 ### 5.3 Backgrounds
 
-Eight illusions, drawn in code and dimmed so the object stands out (the Fraser spiral is the one
+Eight backgrounds, all illusions. The illusions are drawn in code and dimmed so the object stands out (the Fraser spiral is the one
 exception). Each loops seamlessly, moves with no input and reacts to the cursor, unless its motion
 slider is at 0.
 
@@ -244,6 +250,12 @@ The Fraser spiral is truly concentric circles of separate tilted arc dashes, alt
 white, on a flat middle tone, that read as a spiral. It has no checker underlay and no carrier
 ring. The dashes stay pure black and white; only the middle tone follows the colour theme, so this
 background is not dimmed. Exact shape and motion: [backgrounds](features/backgrounds.md).
+
+Enchant (an effect of the background, default off): Hypnotic tunnel, Warped grid and Op-art waves are
+drawn in depth with their own glow, as Deep tunnel, Gravity sheet and Stardust sea. They react to the
+cursor, keys, sound and Direction like the plain ones. It is greyed on the other backgrounds, and
+below High the plain background shows; the choice is kept. It runs at 30 fps, with an "Enchant,
+Liquid and Stardust at 60 fps" switch at Max and Ultra.
 
 ### 5.4 Pickers
 
@@ -377,7 +389,7 @@ panel is hidden until the app can connect. See [notifications.md](features/notif
 
 ### 6.1 Performance
 
-- 60 fps at 1080p and 1440p on an integrated GPU at High.
+- 60 fps at 1080p and 1440p on an integrated GPU at High. Enchant and the finishes are held at 30 fps.
 - Memory stays flat over 8 hours.
 
 ### 6.2 Security and privacy
@@ -419,7 +431,7 @@ panel is hidden until the app can connect. See [notifications.md](features/notif
 | Risk | Response |
 |---|---|
 | Realistic shadows or depth expose an impossible join | Build the triangle first and get the owner's approval |
-| Eight animated backgrounds cost too much | Measure each; quality levels reduce detail |
+| Animated backgrounds cost too much | Measure each; quality levels reduce detail |
 | Memory and power readings differ between macOS and Windows | Test the helper on both |
 | The browser or power saver releases the wake lock | Show its status and request again |
 
@@ -451,7 +463,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Triangle motion | Wheel spin in the screen plane |
 | Other view-dependent shapes | Float; the cube turns only when its Swivel switch is on (0.5.0, named Spin before 1.1.0). The trident was removed in 0.5.0 |
 | Penrose stairs | Removed |
-| Backgrounds | All eight animated |
+| Backgrounds | All animated: eight illusions, three of them with an Enchant effect (1.2.0) |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
 | Direction (object) | One button, clockwise or counter-clockwise, for the shapes that turn (three with Wheel on, and the cube with Swivel on) |
 | Panel order | Home: Presets, Quick changes, Customise. Customise: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced (Menu, Performance, Notifications) |

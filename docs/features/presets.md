@@ -12,9 +12,9 @@ as `objectPreset`).
 
 ## Data model
 
-- The look fields (`LOOK_KEYS`, 33 of the 49 settings): `object`, `background`, `objectPreset`,
+- The look fields (`LOOK_KEYS`, 36 of the settings): `object`, `background`, `objectPreset`,
   `objectHue`, `objectStrength`, `backgroundPreset`, `backgroundHue`, `backgroundStrength`,
-  `objectSpeed`, `backgroundSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`,
+  `objectSpeed`, `backgroundSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `enchant`, `finish`, `dustDetail`, `gravity`,
   `breatheObject`, `breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`,
   `backgroundColourSpeed`, `backgroundDirection`, `cursorReactions`, `keyboardReactions`,
   `soundLevel`, `soundFrequency`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`,
@@ -59,7 +59,7 @@ as `objectPreset`).
    as" below it (a name field and Save on one row, disabled while the name is empty or 24 are saved, with "n of 24
    presets"). A card is a tile, the name and a "…" button. The active card has a
    check and `aria-current`; it follows the settings live (a slider, a tray command, another window).
-2. Click a card, or "Apply" in its menu: the 32 fields are committed in one `commit` (one save, one
+2. Click a card, or "Apply" in its menu: the look fields are committed in one `commit` (one save, one
    `storage` event). The global settings are untouched.
 3. Save: the name is cleaned and cut to 40 characters; a name another preset has (case ignored) gets
    " (2)", " (3)" and so on. The id is the name as lowercase letters, digits and hyphens, made unique.
@@ -104,6 +104,7 @@ the app code are deferred.
 
 - The window-mode menu's Home shows the presets, applies and deletes them, and Customise saves the current one; renaming, updating and duplicating are on this page (Customise > Advanced has an "All settings" button).
 - A preset has no thumbnail until the settings window shows the Presets page.
+- A tile of a look with a finish shows the plain shape.
 - Applying a preset does not change quality or any other global setting, by design.
 - Decision (owner): no tray Presets submenu. It would need the page to send the names to the app,
   a new page-to-app message with a body, which the security rules do not allow.

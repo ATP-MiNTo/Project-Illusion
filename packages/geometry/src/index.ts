@@ -6,3 +6,18 @@ export { buildPentagon, buildRhombus, buildSquare } from './ring.ts';
 export { buildTriangle } from './triangle.ts';
 export { signedArea } from './normalize.ts';
 export type { Face, Point, Shade, Shape, ShapeId } from './types.ts';
+export {
+  DUST_RIM,
+  DUST_SPARK,
+  DUST_SURFACE,
+  DUST_WISP,
+  boxCreases,
+  boxDustShape,
+  boxEdgeDistances,
+  flatDustShape,
+  mobiusEdgeDistances,
+  sampleDust,
+  sampleMobiusDust,
+  shapeCreases,
+} from './finish.ts';
+export type { DustEdge, DustParticles, DustQuad, DustShape, Segment } from './finish.ts';

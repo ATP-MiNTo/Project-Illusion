@@ -13,8 +13,17 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from 'three';
-import type { Texture, WebGLRenderTarget } from 'three';
-import { MOBIUS_LAP, buildMobius, mobiusSurfacePoint } from '@pi/geometry';
+import type { Matrix4, Texture, WebGLRenderTarget } from 'three';
+import {
+  MOBIUS_LAP,
+  buildMobius,
+  mobiusEdgeDistances,
+  mobiusSurfacePoint,
+  sampleMobiusDust,
+} from '@pi/geometry';
+import type { DustSource } from './finish/dust-layer.ts';
+import type { FinishFx } from './finish/finish-fx.ts';
+import { createLiquidMaterial } from './finish/liquid.ts';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
 import type { StarFx } from './star-fx.ts';
 import { StarPieces } from './star-pieces.ts';
@@ -212,6 +221,36 @@ export class MobiusObject implements ObjectInstance {
     this.ghost.position.copy(this.ball.position);
   }
 
+  setLiquid(fx: FinishFx | null): void {
+    const current = this.strip.material as ShaderMaterial;
+    if (current !== this.material) current.dispose();
+    if (fx && !this.geometry.hasAttribute('aEdge')) {
+      const [along, across] = this.env.mobiusSegments;
+      this.geometry.setAttribute(
+        'aEdge',
+        new BufferAttribute(mobiusEdgeDistances(along, across), 4),
+      );
+    }
+    this.strip.material = fx ? createLiquidMaterial(fx, 'strip') : this.material;
+  }
+
+  setDust(on: boolean): DustSource | null {
+    this.strip.visible = !on;
+    this.shadow.visible = !on;
+    this.setAway(0);
+    return on ? { kind: 'strip', sample: (count) => sampleMobiusDust(count) } : null;
+  }
+
+  dustPose(out: Matrix4): void {
+    this.spinner.updateMatrix();
+    out.copy(this.spinner.matrix);
+  }
+
+  setAway(away: number): void {
+    this.ball.scale.setScalar(1 - away);
+    this.ghost.scale.setScalar(1 - away);
+  }
+
   syncEffects(star: StarFx): void {
     if (this.lastTheme !== this.env.theme.version) this.applyTheme();
     else this.colourBall();
@@ -263,6 +302,7 @@ export class MobiusObject implements ObjectInstance {
 
   dispose(): void {
     this.geometry.dispose();
+    this.setLiquid(null);
     this.material.dispose();
     this.ballGeometry.dispose();
     this.ballMaterial.dispose();

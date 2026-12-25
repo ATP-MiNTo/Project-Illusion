@@ -104,6 +104,10 @@ previews live without a storage write.
 | `wheelSpin` | boolean (shown as Wheel) | true |
 | `floating` | boolean | true |
 | `whiteDwarf`, `gravity` | boolean | false |
+| `enchant` | boolean | false |
+| `finish` | `none`, `liquid`, `stardust` | `none` |
+| `dustDetail` | 0 to 100, step 5 (followed at Ultra only) | 50 |
+| `richFps` | 30, 60 (Enchant and the finishes at Max and Ultra) | 30 |
 | `breatheObject`, `breatheBackground` | boolean | false |
 | `rainbowObject`, `rainbowBackground` | boolean | false |
 | `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
@@ -140,6 +144,10 @@ Pure, in `packages/quality`.
 | High | 60 | Full detail, pixel ratio up to 2 |
 | Medium | 30 | Reduced |
 | Low | 20 | Lowest |
+
+While Enchant or a finish is in use the cap is 30 at High and 30 or 60 (`richFps`) at Max and
+Ultra, and the frame timing budget follows it. Medium and Low draw the plain background and the plain
+shape at their own cap ([features/rich-effects.md](features/rich-effects.md)).
 
 Auto from system CPU:
 
@@ -198,7 +206,12 @@ them while Low holds, and show a note when the saved speed is above 2.
   window and its scale shrinks if needed to fit there. Only the object moves; the background and the
   canvas size do not change.
 - The Mobius strip is ordinary geometry and may turn freely.
-- Backgrounds are full-screen shaders drawn by the same renderer.
+- Backgrounds are full-screen shaders drawn by the same renderer. The three enchanted versions instead draw
+  a 3D scene into their own HDR target, with their own glow, and composite it onto the canvas
+  through the optional `BackgroundInstance.draw`. The object is still the app's own, drawn after.
+- Shape finishes: Liquid is a material on the object's own surface; Stardust replaces the surface
+  with particles sampled from it. Both need High or above
+  ([features/rich-effects.md](features/rich-effects.md)).
 - Colour. Settings carry one colour per layer (preset, hue and strength). `deriveTheme(object,
   background)` is pure: the object roles (faces, highlight) come from the object colour and the
   background roles (`bgDark`, `bgMid`, `bgLine`, `bgAccent`, `fraserMid`) from the background colour;
@@ -560,7 +573,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   pending ones are cleared. Backgrounds are unchanged.
 - Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
   is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
-  Zollner, Fraser) advances the pattern clock by `dt x (1 + 1.125 x sound)`, still wrapped at the
+  Zollner, Fraser; the enchanted Deep tunnel and Stardust sea, and Gravity sheet moves more instead) advances the pattern clock by `dt x (1 + 1.125 x sound)`, still wrapped at the
   period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
   `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
   `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the

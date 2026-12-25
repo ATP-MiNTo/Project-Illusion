@@ -1,6 +1,11 @@
 import type { BackgroundId } from '@pi/schema';
 import { ShaderBackground } from './base.ts';
 import type { ShaderBackgroundOptions } from './base.ts';
+import { RichBackground } from './rich/rich-background.ts';
+import type { RichOptions } from './rich/scene.ts';
+import { SEA_SCENE } from './rich/sea.ts';
+import { SHEET_SCENE } from './rich/sheet.ts';
+import { TUNNEL_SCENE } from './rich/tunnel.ts';
 import {
   CAFE,
   CAFE_TILE,
@@ -45,6 +50,11 @@ function entry(
     : { id, label, beat, create };
 }
 
+/** `plain` with its Enchant effect: the same scene drawn in depth, for High quality and above. */
+function enchantable(plain: BackgroundEntry, options: RichOptions): BackgroundEntry {
+  return { ...plain, enchanted: (env) => new RichBackground(env, options) };
+}
+
 const randomInt = (min: number, max: number): number =>
   min + Math.floor(Math.random() * (max - min + 1));
 
@@ -54,30 +64,36 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // 2x reaction cap). Left unchanged in 0.10.1 like the Fraser spin kick, as it already sits at the
   // flash budget. Known issue: with the idle motion at 2x and full loudness the total can exceed
   // 3 rings a second, so it needs the manual flash check.
-  entry(
-    'tunnel',
-    'Hypnotic tunnel',
-    {
-      fragment: TUNNEL,
-      sound: 'time',
-      period: DEFAULT_PERIOD,
-      reaction: { life: 2.4, phase: { wrap: 1, rate: 1, limit: 1.2 } },
-    },
-    { forward: 'Inward', reverse: 'Outward' },
+  enchantable(
+    entry(
+      'tunnel',
+      'Hypnotic tunnel',
+      {
+        fragment: TUNNEL,
+        sound: 'time',
+        period: DEFAULT_PERIOD,
+        reaction: { life: 2.4, phase: { wrap: 1, rate: 1, limit: 1.2 } },
+      },
+      { forward: 'Inward', reverse: 'Outward' },
+    ),
+    TUNNEL_SCENE,
   ),
   // Ripple at the key's place on the keyboard.
-  entry('grid', 'Warped grid', {
-    fragment: GRID,
-    sound: 'shader',
-    period: DEFAULT_PERIOD,
-    reaction: {
-      life: 3,
-      place: (slot, ctx) => {
-        slot.x = ctx.keyX;
-        slot.y = ctx.keyY;
+  enchantable(
+    entry('grid', 'Warped grid', {
+      fragment: GRID,
+      sound: 'shader',
+      period: DEFAULT_PERIOD,
+      reaction: {
+        life: 3,
+        place: (slot, ctx) => {
+          slot.x = ctx.keyX;
+          slot.y = ctx.keyY;
+        },
       },
-    },
-  }),
+    }),
+    SHEET_SCENE,
+  ),
   // One ring of the second set shrinks inward and expands back. w is the ring number.
   entry(
     'moire',
@@ -97,21 +113,24 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   ),
   // One stronger crest rolls across the screen. w is the direction. It lives as long as the
   // crossing takes, which depends on the window width.
-  entry(
-    'waves',
-    'Op-art waves',
-    {
-      fragment: WAVES,
-      sound: 'shader',
-      period: DEFAULT_PERIOD,
-      reaction: {
-        life: (width) => (width + 2 * WAVES_CREST_MARGIN) / WAVES_CREST_SPEED,
-        place: (slot) => {
-          slot.w = Math.random() < 0.5 ? 1 : -1;
+  enchantable(
+    entry(
+      'waves',
+      'Op-art waves',
+      {
+        fragment: WAVES,
+        sound: 'shader',
+        period: DEFAULT_PERIOD,
+        reaction: {
+          life: (width) => (width + 2 * WAVES_CREST_MARGIN) / WAVES_CREST_SPEED,
+          place: (slot) => {
+            slot.w = Math.random() < 0.5 ? 1 : -1;
+          },
         },
       },
-    },
-    { forward: 'Roll forward', reverse: 'Roll back' },
+      { forward: 'Roll forward', reverse: 'Roll back' },
+    ),
+    SEA_SCENE,
   ),
   // One row slides half a tile and eases back. w is the row number, counted from the bottom.
   entry(
@@ -193,4 +212,9 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
 
 export function findBackground(id: BackgroundId): BackgroundEntry {
   return BACKGROUNDS.find((b) => b.id === id) ?? (BACKGROUNDS[0] as BackgroundEntry);
+}
+
+/** Whether `id` with the Enchant setting `enchant` has an enchanted version to draw. */
+export function drawsEnchanted(id: BackgroundId, enchant: boolean): boolean {
+  return enchant && findBackground(id).enchanted !== undefined;
 }
