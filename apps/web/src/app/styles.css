@@ -1739,7 +1739,7 @@ body:has(.bubble[data-position='topRight']:not([hidden])) .notice {
   display: none;
 }
 
-.update-countdown:hover,
+.update-countdown:hover:not(:disabled),
 .update-countdown:focus-visible {
   border-color: transparent;
   background: #ff6b6b;
