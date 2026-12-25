@@ -8,6 +8,12 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.2.1] - 2026-12-25
+
+### Fixed
+
+- The "Cancel update" countdown button in the update dialog turns red on hover again.
+
 ## [1.2.0] - 2026-12-25
 
 ### Added

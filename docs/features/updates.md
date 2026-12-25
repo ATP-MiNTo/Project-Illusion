@@ -445,8 +445,12 @@ page. Install mode makes no network call at all.
   `update_progress_is_in_the_body_while_downloading`, `update_routes_use_the_page_guards`,
   `without_an_updater_config_the_routes_say_unsupported`.
 
-The page, the Node stub and `release-manifest.mjs` have no automated tests yet (TypeScript tests
-are deferred); `release-manifest.mjs` exports its functions so they can be tested.
+Playwright ([update-dialog.spec.ts](../../e2e/update-dialog.spec.ts), with a mocked updater): the
+countdown button is red and reads "Cancel update" on hover, and a click cancels without an install
+request.
+
+The rest of the page, the Node stub and `release-manifest.mjs` have no automated tests yet
+(TypeScript tests are deferred); `release-manifest.mjs` exports its functions so they can be tested.
 
 ## Known gaps and decisions
 
