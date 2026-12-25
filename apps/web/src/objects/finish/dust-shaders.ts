@@ -150,9 +150,10 @@ void main() {
     size = 2.1;
   }
 
-  // Dissolve into a spiral and settle back into the same shape, sweeping round it.
+  // Dissolve into a spiral and settle back into the same shape. The sweep starts at the bottom and
+  // runs up both sides to the top, so neighbours always leave together and no edge shows.
   if (uPhase > 0.0) {
-    float turn = fract(atan(p.y, p.x + 1e-5) / TAU + 0.25);
+    float turn = 1.0 - abs(2.0 * fract(atan(p.y, p.x + 1e-5) / TAU + 0.25) - 1.0);
     float m = clamp(uPhase * 1.9 - turn * 0.5 - r1 * 0.4, 0.0, 1.0);
     m = m * m * (3.0 - 2.0 * m);
     float swirl = sin(3.14159265 * m);
