@@ -11,7 +11,6 @@ describe('package entry', () => {
       'buildSquare',
       'buildTriangle',
       'frameBoxRoutePoint',
-      'mobiusSurfacePoint',
       'signedArea',
     ] as const) {
       expect(typeof geometry[name]).toBe('function');

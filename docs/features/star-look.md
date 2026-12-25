@@ -137,6 +137,8 @@ at High and that Gravity does nothing at Low; manual look check by eye. Tests ar
 
 ## Known gaps and decisions
 
+- With a finish on, White dwarf also turns the Liquid surface pale and the dust white, and the halo
+  stays. An enchanted background bends by moving where its composite reads. See [rich-effects.md](rich-effects.md).
 - Owner decision: the Sun look (corona, prominences, lens flare, light rays) was dropped in favour of
   two independent switches (feedback on 0.5.0). The old circular bend was replaced by one that
   follows the object's shape.

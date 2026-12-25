@@ -1,6 +1,7 @@
-import { LEVELS, QualityGovernor } from '@pi/quality';
+import { LEVELS, QualityGovernor, frameCapFor, richActive } from '@pi/quality';
 import type { Level, PressureState } from '@pi/quality';
 import type { Power } from '@pi/quality';
+import { drawsEnchanted } from '../backgrounds/registry.ts';
 import type { AppStore } from '../store/state.ts';
 import type { FrameLoop } from '../viewport/loop.ts';
 import type { Stage } from '../viewport/stage.ts';
@@ -27,6 +28,8 @@ export class QualityController {
   readonly governor = new QualityGovernor();
   private loop: FrameLoop | null = null;
   private applied = false;
+  private rich = false;
+  private frameCap = -1;
 
   constructor(
     private readonly store: AppStore,
@@ -42,6 +45,14 @@ export class QualityController {
       (s) => s.quality,
       (mode) => {
         this.governor.setMode(mode);
+        this.apply();
+      },
+    );
+    // Enchant and the finishes have their own frame cap, and the governor's budget follows it.
+    this.store.subscribe(
+      (s) =>
+        `${s.background}|${String(s.enchant)}|${s.finish}|${String(s.hidden)}|${String(s.richFps)}`,
+      () => {
         this.apply();
       },
     );
@@ -72,17 +83,30 @@ export class QualityController {
   private apply(nowMs: number = performance.now()): void {
     const g = this.governor;
     const s = this.store.get();
+    const rich = richActive(drawsEnchanted(s.background, s.enchant), s.finish !== 'none', s.hidden);
+    const richChanged = rich !== this.rich;
+    this.rich = rich;
+    g.setRichActive(rich);
+    g.setRichFps(s.richFps);
     const levelChanged = s.level !== g.level;
     this.store.set({ level: g.level, maxAllowed: g.maxAllowed, maxDegraded: g.maxDegraded });
-    if (!levelChanged && this.applied) return;
-    this.applied = true;
-    const params = LEVELS[g.level];
-    this.viewport.setLevel(params);
-    this.stage.syncBackgroundSize();
-    this.stage.setQuality(params);
-    this.loop?.setFrameCap(params.frameCap);
-    this.loop?.markDirty();
-    g.disturb(nowMs);
+    if (levelChanged || !this.applied) {
+      this.applied = true;
+      const params = LEVELS[g.level];
+      this.viewport.setLevel(params);
+      this.stage.syncBackgroundSize();
+      this.stage.setQuality(params);
+      this.loop?.markDirty();
+      g.disturb(nowMs);
+    } else if (richChanged) {
+      // A new scene compiles and settles: its first frames are no sample.
+      g.disturb(nowMs);
+    }
+    const cap = frameCapFor(g.level, rich, s.richFps);
+    if (cap !== this.frameCap) {
+      this.frameCap = cap;
+      this.loop?.setFrameCap(cap);
+    }
   }
 
   private watchPressure(): void {

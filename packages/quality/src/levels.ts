@@ -1,11 +1,14 @@
 export type Level = 'ultra' | 'max' | 'high' | 'medium' | 'low';
 export type QualityMode = 'auto' | Level;
 export type Power = 'mains' | 'battery' | 'unknown';
+export type RichMode = 'classic' | 'light' | 'full';
 
 /** The ladder Auto walks, best first. Ultra is manual only and is never on it. */
 export const AUTO_ORDER: readonly Level[] = ['max', 'high', 'medium', 'low'];
 
 export interface LevelParams {
+  /** How Enchant and the finishes are drawn: plain (classic), the light or the full one. */
+  readonly rich: RichMode;
   /** Frame cap in frames per second, 0 for none (display rate). */
   readonly frameCap: number;
   /** Highest device pixel ratio, 0 for native. */
@@ -45,6 +48,7 @@ const BASE = {
 
 export const LEVELS: Readonly<Record<Level, LevelParams>> = {
   ultra: {
+    rich: 'full',
     frameCap: 0,
     pixelRatioCap: 0,
     renderScale: 1,
@@ -62,6 +66,7 @@ export const LEVELS: Readonly<Record<Level, LevelParams>> = {
   // supersampled backgrounds, a 4 sample object, 512 texel fields, dither and a finer Mobius strip.
   // The motion blur, glow and wide colour stay with Ultra.
   max: {
+    rich: 'full',
     frameCap: 0,
     pixelRatioCap: 0,
     renderScale: 1,
@@ -73,9 +78,16 @@ export const LEVELS: Readonly<Record<Level, LevelParams>> = {
     dither: true,
     mobiusSegments: [216, 14],
   },
-  high: { frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2, ...BASE },
-  medium: { frameCap: 30, pixelRatioCap: 1.5, renderScale: 0.85, detail: 1, ...BASE },
-  low: { frameCap: 20, pixelRatioCap: 1, renderScale: 0.7, detail: 0, ...BASE },
+  high: { rich: 'light', frameCap: 60, pixelRatioCap: 2, renderScale: 1, detail: 2, ...BASE },
+  medium: {
+    rich: 'classic',
+    frameCap: 30,
+    pixelRatioCap: 1.5,
+    renderScale: 0.85,
+    detail: 1,
+    ...BASE,
+  },
+  low: { rich: 'classic', frameCap: 20, pixelRatioCap: 1, renderScale: 0.7, detail: 0, ...BASE },
 };
 
 export type PressureState = 'nominal' | 'fair' | 'serious' | 'critical';

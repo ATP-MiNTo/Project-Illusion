@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOOKS_MAX,
+  LOOKS_STORAGE_VERSION,
   LOOK_KEYS,
   STARTER_LOOKS,
   activeLookId,
@@ -25,9 +26,9 @@ const entry = (id: string, name = id, over: Partial<ReturnType<typeof defaultLoo
 });
 
 describe('the look fields', () => {
-  it('are the 33 settings a person sees, all of them real settings', () => {
-    expect(LOOK_KEYS).toHaveLength(33);
-    expect(new Set(LOOK_KEYS).size).toBe(33);
+  it('are the 36 settings a person sees, all of them real settings', () => {
+    expect(LOOK_KEYS).toHaveLength(36);
+    expect(new Set(LOOK_KEYS).size).toBe(36);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
     for (const global of ['quality', 'interval', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);
@@ -172,5 +173,37 @@ describe('parseLooksStrict', () => {
     ]) {
       expect(parseLooksStrict(bad)).toBeNull();
     }
+  });
+});
+
+describe('the finish setting', () => {
+  it('is a look field that defaults to none and loads from old saves', () => {
+    expect(defaultLook().finish).toBe('none');
+    expect(lookOf({ ...DEFAULT_SETTINGS, finish: 'liquid' }).finish).toBe('liquid');
+    const old = JSON.stringify({
+      version: LOOKS_STORAGE_VERSION,
+      looks: [{ id: 'old', name: 'Old', look: { object: 'cube' } }],
+    });
+    expect(parseLooksStored(old)[0]?.look.finish).toBe('none');
+    expect(parseLooksStrict([{ id: 'old', name: 'Old', look: {} }])?.[0]?.look.finish).toBe('none');
+    expect(parseLooksStrict([{ id: 'x', name: 'X', look: { finish: 'gold' } }])).toBeNull();
+  });
+});
+
+describe('Enchant in a look', () => {
+  it('is a look field that defaults to off and loads from old saves', () => {
+    expect(defaultLook().enchant).toBe(false);
+    expect(lookOf({ ...DEFAULT_SETTINGS, enchant: true }).enchant).toBe(true);
+    const old = [{ id: 'old', name: 'Old', look: { object: 'cube', background: 'waves' } }];
+    const stored = JSON.stringify({ version: LOOKS_STORAGE_VERSION, looks: old });
+    expect(parseLooksStored(stored)[0]?.look.enchant).toBe(false);
+    expect(parseLooksStrict(old)?.[0]?.look.enchant).toBe(false);
+  });
+});
+
+describe('dust detail and the frame rate in a look', () => {
+  it('saves the dust detail and leaves the frame rate global', () => {
+    expect(lookOf({ ...DEFAULT_SETTINGS, dustDetail: 80 }).dustDetail).toBe(80);
+    expect('richFps' in lookOf(DEFAULT_SETTINGS)).toBe(false);
   });
 });

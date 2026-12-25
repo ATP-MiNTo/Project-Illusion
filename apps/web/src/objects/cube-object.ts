@@ -8,8 +8,20 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { Texture, WebGLRenderTarget } from 'three';
-import { FRAME_BOX_HALF, FRAME_BOX_SQUASH, buildFrameBox, frameBoxRoutePoint } from '@pi/geometry';
+import type { Matrix4, Texture, WebGLRenderTarget } from 'three';
+import {
+  FRAME_BOX_HALF,
+  FRAME_BOX_SQUASH,
+  boxDustShape,
+  boxEdgeDistances,
+  buildFrameBox,
+  frameBoxRoutePoint,
+  sampleDust,
+} from '@pi/geometry';
+import type { FrameBoxMesh } from '@pi/geometry';
+import type { DustSource } from './finish/dust-layer.ts';
+import type { FinishFx } from './finish/finish-fx.ts';
+import { createLiquidMaterial } from './finish/liquid.ts';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
 import { createShadowQuad } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
@@ -115,6 +127,8 @@ export class CubeObject implements ObjectInstance {
   private readonly geometry = new BufferGeometry();
   private readonly material: ShaderMaterial;
   private readonly mesh: Mesh;
+  private readonly box: FrameBoxMesh;
+  private readonly up = new Vector3(0, Math.cos(ELEVATION), Math.sin(ELEVATION));
   /** The same box drawn white, for the baked silhouette, with the same tilt and turn. */
   private readonly silTilt = new Group();
   private readonly silSpinner = new Group();
@@ -141,6 +155,7 @@ export class CubeObject implements ObjectInstance {
 
   constructor(private readonly env: ObjectEnv) {
     const box = buildFrameBox();
+    this.box = box;
     this.geometry.setAttribute('position', new BufferAttribute(box.positions, 3));
     this.geometry.setAttribute('normal', new BufferAttribute(box.normals, 3));
     this.geometry.setIndex(new BufferAttribute(box.indices, 1));
@@ -151,7 +166,7 @@ export class CubeObject implements ObjectInstance {
         uShade: { value: env.theme.shades },
         uHighlight: { value: env.theme.highlight },
         uHead: { value: this.head },
-        uUp: { value: new Vector3(0, Math.cos(ELEVATION), Math.sin(ELEVATION)) },
+        uUp: { value: this.up },
         uFxStrength: env.fx.strengthObject,
         uFxHue: env.fx.hueObject,
         uFxRainbow: env.fx.rainbowObject,
@@ -272,6 +287,37 @@ export class CubeObject implements ObjectInstance {
     this.head.set(this.scratch[0] ?? 0, this.scratch[1] ?? 0, this.scratch[2] ?? 0);
   }
 
+  setLiquid(fx: FinishFx | null): void {
+    const current = this.mesh.material as ShaderMaterial;
+    if (current !== this.material) current.dispose();
+    if (fx && !this.geometry.hasAttribute('aEdge')) {
+      this.geometry.setAttribute('aEdge', new BufferAttribute(boxEdgeDistances(this.box), 4));
+    }
+    this.mesh.material = fx
+      ? createLiquidMaterial(fx, 'cube', { up: this.up, head: this.head })
+      : this.material;
+  }
+
+  setDust(on: boolean): DustSource | null {
+    this.mesh.visible = !on;
+    this.shadowQuad.visible = !on;
+    if (!on) return null;
+    const source = boxDustShape(this.box);
+    return {
+      kind: 'solid',
+      sample: (count) => sampleDust(source, count),
+      occluder: this.geometry,
+      up: this.up,
+    };
+  }
+
+  dustPose(out: Matrix4): void {
+    this.body.updateMatrix();
+    this.tilt.updateMatrix();
+    this.spinner.updateMatrix();
+    out.copy(this.body.matrix).multiply(this.tilt.matrix).multiply(this.spinner.matrix);
+  }
+
   syncEffects(star: StarFx): void {
     if (!this.star) {
       if (!star.whiteDwarf) return;
@@ -330,6 +376,7 @@ export class CubeObject implements ObjectInstance {
 
   dispose(): void {
     this.geometry.dispose();
+    this.setLiquid(null);
     this.material.dispose();
     this.silMaterial.dispose();
     this.shadowQuad.geometry.dispose();

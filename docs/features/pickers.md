@@ -1,10 +1,10 @@
 # Pickers
 
-Status: Built. PRD: [5.4](../PRD.md#54-pickers). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [objects.md](objects.md), [backgrounds.md](backgrounds.md).
+Status: Built. PRD: [5.4](../PRD.md#54-pickers). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [objects.md](objects.md), [backgrounds.md](backgrounds.md), [rich-effects.md](rich-effects.md).
 
 ## Purpose
 
-Choose an object from a one-line scrolling row and a background from a two-line grid, with 3D
+Choose an object from a one-line scrolling row and a background from a grid of four columns, with 3D
 thumbnails.
 
 ## Data model
@@ -68,6 +68,11 @@ not the layer's speed. Tile instances are disposed with the app, and when the gr
 restored (the instances are made again when next needed, and every requested tile is queued to be drawn again). The trade is
 a little memory held for the 14 instances (6 objects, 8 backgrounds) against a shader rebuild on every draw and hover.
 
+Picker tiles show the plain background and never a finish. A preset card whose look has Enchant, on a
+background that supports it, has one more instance per such background (made only when needed, never
+in the warm-up): it draws through the `draw` hook at tile size, with the light version, far fewer
+particles and small targets, which are freed after each still.
+
 **Redraw rules (1.0.3).** Tile canvases use a CPU-backed 2D context (`willReadFrequently`), because an accelerated 2D canvas can lose its pixels (a hidden or occluded window, a device reset) and a tile is written once and read rarely. A tile is drawn again, one per frame, when: a colour change ends (`invalidate`); the canvas fires `contextrestored` (a lost 2D context; the entry is marked undrawn and queued if requested, and a look tile keeps its look); the WebGL context is restored (`Thumbnails.contextRestored` calls `redrawAll`, which marks every requested tile undrawn and queues it once, look tiles included); or, in the settings window, the Look or Presets page is shown or the window regains focus or visibility while on one (`LazyThumbs.redrawAll`). The old image stays until the new one is ready. `LazyThumbs` clears its `failed` flag when the renderer is released and on `redrawAll`, so a renderer that failed to start is tried again on the next request. Playwright (`e2e/settings-window.spec.ts`): the Look tiles are drawn again after their pixels are cleared and the window gets focus.
 
 ## Tests
@@ -79,4 +84,4 @@ written yet (deferred by the owner).
 ## Known gaps and decisions
 
 Only the object row scrolls for now. Thumbnails are redrawn only after a colour change ends, not
-during a drag, and one per frame, so tiles lag behind the colour for a moment (up to 14 frames).
+during a drag, and one per frame, so tiles lag behind the colour for a moment (up to 17 frames).

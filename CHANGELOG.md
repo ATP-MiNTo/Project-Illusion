@@ -8,6 +8,27 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.2.0] - 2026-12-25
+
+### Added
+
+- "Enchant", a background effect in Effects: Hypnotic tunnel, Warped grid and Op-art waves are drawn
+  in depth with their own glow (Deep tunnel, Gravity sheet and Stardust sea). They answer to the
+  cursor, keys, sound and Direction, and the object sits over them.
+- Two finishes for every shape, in Effects: Liquid (watery reflections) and Stardust (the shape made
+  of flowing particles that now and then dissolves and re-forms). One at a time.
+- A "Dust" slider for Stardust at Ultra: fewer, larger particles to more, finer ones.
+- "Enchant, Liquid and Stardust at 60 fps" in Performance, for Max and Ultra. Off by default.
+
+### Changed
+
+- The Mobius strip no longer has a ball.
+- Enchant and the finishes run at 30 fps. High draws a lighter version; Medium and Low show the plain
+  background and shape, and your choice is kept.
+- Frames of a covered wallpaper no longer count against Auto quality.
+- The saved settings and presets gain `enchant`, `finish` and `dustDetail`; settings also gain
+  `richFps`. Older saves and files load unchanged.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

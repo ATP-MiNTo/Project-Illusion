@@ -5,13 +5,14 @@ import {
   IGNORE_AFTER_CHANGE_MS,
   IGNORE_AFTER_DISTURB_MS,
   AUTO_ORDER,
-  LEVELS,
   MAX_CALM_MS,
   MEMORY_LIMIT,
   OVERLOAD_MS,
   RAISE_MARGIN,
   RAISE_READINGS,
 } from './levels.ts';
+import { RICH_CAP, frameCapFor } from './rich.ts';
+import type { RichFps } from './rich.ts';
 import type { Level, Power, PressureState, QualityMode } from './levels.ts';
 
 /** Places on the Auto ladder (`AUTO_ORDER`), 0 the best. Ultra is not on it. */
@@ -52,6 +53,10 @@ export class QualityGovernor {
   private degraded = false;
   /** The place on the Auto ladder Auto may not go above, or -1 for no cap. */
   private capIndex = -1;
+  /** Enchant or a finish is in use: its frame cap applies at High and above. */
+  private rich = false;
+  /** The rate asked for Enchant and the finishes at Max and Ultra. */
+  private fps: RichFps = RICH_CAP;
 
   constructor() {
     this.recompute();
@@ -84,6 +89,25 @@ export class QualityGovernor {
   setCap(level: Level | null): boolean {
     this.capIndex = level === null ? -1 : AUTO_ORDER.indexOf(level);
     return this.recompute();
+  }
+
+  /**
+   * Whether Enchant or a finish is in use. It changes the frame cap of High and above, so the
+   * overload budget follows the real cap. The overload and calm times start again.
+   */
+  setRichActive(on: boolean): void {
+    if (on === this.rich) return;
+    this.rich = on;
+    this.overloadMs = 0;
+    this.calmMs = 0;
+  }
+
+  /** The rich frame rate asked for. A change starts the overload and calm times again. */
+  setRichFps(fps: RichFps): void {
+    if (fps === this.fps) return;
+    this.fps = fps;
+    this.overloadMs = 0;
+    this.calmMs = 0;
   }
 
   /** Returns true when the level in use or the degraded flag changed. */
@@ -140,7 +164,7 @@ export class QualityGovernor {
       this.overloadMs = 0;
       return false;
     }
-    const cap = LEVELS[this.current].frameCap;
+    const cap = frameCapFor(this.current, this.rich, this.fps);
     const budget = cap > 0 ? 1000 / cap : 1000 / 55;
     if (dtMs > budget * 1.5) {
       this.calmMs = 0;

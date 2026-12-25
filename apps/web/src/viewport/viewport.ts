@@ -8,6 +8,7 @@ import {
 } from 'three';
 import { LEVELS } from '@pi/quality';
 import type { LevelParams } from '@pi/quality';
+import type { BackgroundInstance } from '../backgrounds/types.ts';
 import { ObjectLayer } from './object-layer.ts';
 import type { PixelBox } from './object-layer.ts';
 
@@ -34,6 +35,13 @@ export class Viewport {
   /** Device pixel ratio used for drawing, including the render scale. */
   pixelRatio = 1;
   contextLost = false;
+  /** A background that draws itself, in place of the background scene. The stage sets it. */
+  drawer: Pick<BackgroundInstance, 'draw'> | null = null;
+
+  /** Drawn over the object, on its own: the dust finish. The stage sets it. */
+  overlay: { draw(renderer: WebGLRenderer): void } | null = null;
+  /** A finish that shades the object is on: it wants the object layer, with its glow. */
+  private finish = false;
 
   /** Size of the drawing buffer in pixels (the canvas size times the pixel ratio). */
   drawWidth = 1;
@@ -91,13 +99,29 @@ export class Viewport {
   setLevel(params: LevelParams): void {
     this.levelParams = params;
     this.applyGamut();
-    if (params.objectSamples > 0) {
+    this.applyLayer();
+    this.applySize();
+  }
+
+  /** The object's finish shader is on or off. */
+  setFinishLayer(on: boolean): void {
+    if (on === this.finish) return;
+    this.finish = on;
+    this.applyLayer();
+    this.layer?.resize(this.drawWidth, this.drawHeight);
+  }
+
+  /**
+   * Makes, keeps or frees the object layer for the level and the finish. A finish draws through it
+   * at High too, with at least 4 samples and the glow.
+   */
+  private applyLayer(): void {
+    const params = this.levelParams;
+    const samples = this.finish ? Math.max(params.objectSamples, 4) : params.objectSamples;
+    if (samples > 0) {
       // The sample count is fixed in a layer, so Max (4) and Ultra (8) swap it for a new one. A
       // card that offers fewer samples gives both the same count, and then it is kept.
-      if (
-        this.layer &&
-        this.layer.samples !== ObjectLayer.samplesFor(this.renderer, params.objectSamples)
-      ) {
+      if (this.layer && this.layer.samples !== ObjectLayer.samplesFor(this.renderer, samples)) {
         this.layer.dispose();
         this.layer = null;
       }
@@ -105,19 +129,19 @@ export class Viewport {
         this.renderer.getDrawingBufferSize(this.bufferSize);
         this.layer = new ObjectLayer(
           this.renderer,
-          params.objectSamples,
+          samples,
           this.bufferSize.x,
           this.bufferSize.y,
           params.bloom,
         );
       }
-      this.layer.setDither(params.dither);
-      this.layer.setBloom(params.bloom);
+      this.layer.setDither(params.dither || this.finish);
+      this.layer.setBloom(params.bloom || this.finish);
+      this.layer.setFinishGlow(this.finish);
     } else if (this.layer) {
       this.layer.dispose();
       this.layer = null;
     }
-    this.applySize();
   }
 
   /**
@@ -189,7 +213,8 @@ export class Viewport {
     const r = this.renderer;
     r.setRenderTarget(null);
     r.clear();
-    r.render(this.backgroundScene, this.backgroundCamera);
+    if (this.drawer?.draw) this.drawer.draw(r, null);
+    else r.render(this.backgroundScene, this.backgroundCamera);
     if (drawObject) {
       if (this.layer) {
         this.layer.render(this.objectScene, this.objectCamera, box);
@@ -197,6 +222,7 @@ export class Viewport {
         r.clearDepth();
         r.render(this.objectScene, this.objectCamera);
       }
+      this.overlay?.draw(r);
     }
   }
 

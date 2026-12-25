@@ -1,12 +1,20 @@
-import type { BackgroundId, ObjectId } from '@pi/schema';
-import { findBackground } from '../backgrounds/registry.ts';
-import type { BackgroundFrame, BackgroundInstance, SoundBeat } from '../backgrounds/types.ts';
+import { Matrix4 } from 'three';
+import type { BackgroundId, FinishId, ObjectId } from '@pi/schema';
+import { drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
+import type {
+  BackgroundEntry,
+  BackgroundFrame,
+  BackgroundInstance,
+  SoundBeat,
+} from '../backgrounds/types.ts';
 import type { InputSource } from '../input/input-source.ts';
+import { DustLayer } from '../objects/finish/dust-layer.ts';
+import { FinishFx } from '../objects/finish/finish-fx.ts';
 import { findObject } from '../objects/registry.ts';
 import { SHADOW_EXTENT, ShadowBaker } from '../objects/shadow.ts';
 import { StarFx } from '../objects/star-fx.ts';
 import { canSpin } from '../objects/types.ts';
-import { LEVELS } from '@pi/quality';
+import { LEVELS, dustAmount } from '@pi/quality';
 import type { LevelParams } from '@pi/quality';
 import type {
   ObjectEntry,
@@ -16,6 +24,7 @@ import type {
   ObjectPose,
 } from '../objects/types.ts';
 import { ColourFx } from './colour-fx.ts';
+import { ObjectFeed } from './object-feed.ts';
 import { PixelBox } from './object-layer.ts';
 import type { Placement } from './placement.ts';
 import { GravityField } from './gravity.ts';
@@ -29,6 +38,11 @@ import type { Viewport } from './viewport.ts';
 const OBJECT_REACH = SHADOW_EXTENT + 0.2;
 /** Room for the glow round the object, in drawing pixels. */
 const GLOW_PAD = 48;
+
+/** How fast the scenes feel the object appear and go, per second. */
+const PRESENCE_EASE = 4;
+/** The thumbnails' object radius, for a tile's 720 by 540 piece of screen. */
+const TILE_RADIUS = 165;
 
 /** The live object and background, and how they are placed in the scenes. */
 export class Stage {
@@ -45,6 +59,12 @@ export class Stage {
   readonly gravity = new GravityField();
   /** Gravity uniforms that stay off, for thumbnails. */
   readonly plainGravity = new GravityField();
+  /** Where the live object is, for the enchanted backgrounds. */
+  private readonly feed = new ObjectFeed();
+  /** The object a thumbnail scene answers to: centred and all there. */
+  readonly plainFeed = Object.assign(new ObjectFeed(), { radius: TILE_RADIUS });
+  private presenceTarget = 1;
+  private presenceKnown = false;
   private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
   private readonly backgroundFrame: BackgroundFrame = {
@@ -60,6 +80,10 @@ export class Stage {
   object: ObjectInstance | null = null;
   private entry: ObjectEntry | null = null;
   background: BackgroundInstance | null = null;
+  private backgroundEntry: BackgroundEntry | null = null;
+  /** The Enchant setting (saved), and whether the live background is the enchanted version. */
+  private enchant = false;
+  private enchanted = false;
   objectId: ObjectId | null = null;
   backgroundId: BackgroundId | null = null;
   private hasBackgroundDirection = false;
@@ -68,6 +92,13 @@ export class Stage {
   beat: SoundBeat = 'bass';
   private detail = 2;
   private params: LevelParams = LEVELS.high;
+  /** The chosen finish (saved), and the one built on the live object. */
+  private finish: FinishId = 'none';
+  private shown: FinishId = 'none';
+  private dustDetail = 50;
+  private finishFx: FinishFx | null = null;
+  private dust: DustLayer | null = null;
+  private readonly dustPose = new Matrix4();
 
   constructor(
     private readonly viewport: Viewport,
@@ -101,9 +132,13 @@ export class Stage {
   }
 
   /**
-   * Applies what a level asks of the content: background samples, blur and dither, and the
-   * size of the baked fields and the Mobius strip. Only a change of the field size or the strip
-   * segments rebuilds the live object: High to Max, Max to Ultra and back, but not Medium to High.
+   * Applies what a level asks of the content: the background's version, the finish, background
+   * samples, blur and dither, and the size of the baked fields and the Mobius strip. Only a change
+   * of the field size or the strip segments rebuilds the live object: High to Max, Max to Ultra and
+   * back, but not Medium to High. The finish is built at most once: before a rebuild it is only
+   * cleared and `setObject` puts it on the new object, otherwise it is applied in place. An
+   * enchanted background makes its content on the first compile or draw, so it too is built once,
+   * and a change between plain and enchanted makes one new instance.
    * The 512 texel baker is shared by Max and Ultra and kept when both ask for it; it is made on
    * the way up from 256 and disposed on the way down, after the object that used it. The new
    * object starts at rest: its turn and bob are not carried over, which is rare and only on a
@@ -112,15 +147,16 @@ export class Stage {
   setQuality(params: LevelParams): void {
     const previous = this.params;
     this.params = params;
+    const rebuild =
+      previous.fieldSize !== params.fieldSize ||
+      previous.mobiusSegments[0] !== params.mobiusSegments[0] ||
+      previous.mobiusSegments[1] !== params.mobiusSegments[1];
+    if (rebuild) this.clearFinish();
+    this.syncBackground();
+    if (!rebuild) this.applyFinish();
     this.background?.setQuality(params.samples, params.motionBlur, params.dither);
     this.setDetail(params.detail);
-    if (
-      previous.fieldSize === params.fieldSize &&
-      previous.mobiusSegments[0] === params.mobiusSegments[0] &&
-      previous.mobiusSegments[1] === params.mobiusSegments[1]
-    ) {
-      return;
-    }
+    if (!rebuild) return;
     const oldShadow = this.shadow;
     this.shadow =
       params.fieldSize === this.shadow.size
@@ -145,6 +181,7 @@ export class Stage {
   setObject(id: ObjectId): void {
     if (id === this.objectId && this.object) return;
     if (this.object) {
+      this.clearFinish();
       this.viewport.objectScene.remove(this.object.root);
       this.object.dispose();
     }
@@ -153,29 +190,141 @@ export class Stage {
     this.objectId = id;
     this.viewport.objectScene.add(this.object.root);
     this.syncGravityTexture();
+    this.applyFinish();
   }
 
-  /** Disposes the old background and creates the new one. */
-  setBackground(id: BackgroundId): void {
-    if (id === this.backgroundId && this.background) return;
-    if (this.background) {
-      this.viewport.backgroundScene.remove(this.background.mesh);
-      this.background.dispose();
+  /** The chosen finish. It is built only at High and above. */
+  setFinish(finish: FinishId): void {
+    this.finish = finish;
+    this.applyFinish();
+  }
+
+  /** The dust slider. Only Ultra follows it, and only the amount drawn moves. */
+  setDustDetail(detail: number): void {
+    this.dustDetail = detail;
+    this.dust?.setAmount(this.amount());
+  }
+
+  private amount(): ReturnType<typeof dustAmount> {
+    const level =
+      this.params === LEVELS.ultra ? 'ultra' : this.params.rich === 'full' ? 'max' : 'high';
+    return dustAmount(level, this.dustDetail);
+  }
+
+  /** Builds what the finish and the level ask for on the live object, and frees what they do not. */
+  private applyFinish(): void {
+    const object = this.object;
+    if (!object) return;
+    const want = this.params.rich === 'classic' ? 'none' : this.finish;
+    if (want === this.shown) {
+      if (!this.dust) return;
+      const amount = this.amount();
+      // The buffers already hold enough: only the drawn amount moves.
+      if (this.dust.capacity === amount.capacity) {
+        this.dust.setAmount(amount);
+        return;
+      }
+    }
+    this.clearFinish();
+    if (want === 'none') return;
+    const fx = (this.finishFx ??= new FinishFx(this.theme, this.fx, this.star.face));
+    this.shown = want;
+    const renderer = this.viewport.renderer;
+    if (want === 'liquid') {
+      object.setLiquid(fx);
+      this.viewport.setFinishLayer(true);
+      renderer.compile(this.viewport.objectScene, this.viewport.objectCamera);
+    } else {
+      const source = object.setDust(true);
+      if (!source) return;
+      this.dust = new DustLayer(source, fx, this.amount());
+      this.viewport.overlay = this.dust;
+      this.dust.compile(renderer);
+    }
+  }
+
+  private clearFinish(): void {
+    if (this.shown === 'none') return;
+    if (this.shown === 'liquid') {
+      this.object?.setLiquid(null);
+      this.viewport.setFinishLayer(false);
+    } else {
+      this.viewport.overlay = null;
+      this.dust?.dispose();
+      this.dust = null;
+      this.object?.setDust(false);
+    }
+    this.shown = 'none';
+  }
+
+  /**
+   * Disposes the old background and creates the new one. The Enchant setting comes in the same
+   * call, so a change of both (a preset) builds once.
+   */
+  setBackground(id: BackgroundId, enchant: boolean): void {
+    this.enchant = enchant;
+    if (id === this.backgroundId && this.background) {
+      this.syncBackground();
+      return;
     }
     const entry = findBackground(id);
     this.hasBackgroundDirection = entry.direction !== undefined;
     this.slantsBackground = entry.directionMode === 'slant';
-    this.background = entry.create({
-      theme: this.theme,
-      fx: this.fx,
-      gravity: this.gravity,
-    });
+    this.backgroundEntry = entry;
     this.beat = entry.beat;
     this.backgroundId = id;
-    this.background.setDetail(this.detail);
-    this.background.setQuality(this.params.samples, this.params.motionBlur, this.params.dither);
+    this.buildBackground(entry);
+  }
+
+  /** Whether the chosen background shows enchanted at the current level. */
+  private wantsEnchanted(id: BackgroundId): boolean {
+    return this.params.rich !== 'classic' && drawsEnchanted(id, this.enchant);
+  }
+
+  /**
+   * Makes the instance for the chosen background: the enchanted version, or the plain one (also
+   * below High, where the saved choice stays). The plain and the enchanted loops have different
+   * periods and pictures, so the new one starts its own clock; the Direction is not its state and
+   * carries over.
+   */
+  private buildBackground(entry: BackgroundEntry): void {
+    this.removeBackground();
+    this.enchanted = this.wantsEnchanted(entry.id);
+    const env = { theme: this.theme, fx: this.fx, gravity: this.gravity, object: this.feed };
+    const background = this.enchanted && entry.enchanted ? entry.enchanted(env) : entry.create(env);
+    this.background = background;
+    background.setFull?.(this.params.rich === 'full');
+    background.setDetail(this.detail);
+    background.setQuality(this.params.samples, this.params.motionBlur, this.params.dither);
     this.syncBackgroundSize();
-    this.viewport.backgroundScene.add(this.background.mesh);
+    if (background.mesh) this.viewport.backgroundScene.add(background.mesh);
+    this.viewport.drawer = background.draw ? background : null;
+  }
+
+  private removeBackground(): void {
+    const background = this.background;
+    if (!background) return;
+    if (background.mesh) this.viewport.backgroundScene.remove(background.mesh);
+    this.viewport.drawer = null;
+    background.dispose();
+    this.background = null;
+  }
+
+  /**
+   * After a change of the level or of Enchant: a new instance only when the version changes,
+   * otherwise the enchanted one is told the light or the full version.
+   */
+  private syncBackground(): void {
+    const entry = this.backgroundEntry;
+    if (!entry) return;
+    if (this.wantsEnchanted(entry.id) !== this.enchanted) this.buildBackground(entry);
+    else this.background?.setFull?.(this.params.rich === 'full');
+  }
+
+  /** The graphics context is lost: drawing targets are dropped, and made again when drawn. */
+  releaseTargets(): void {
+    this.background?.release?.();
+    this.dust?.release();
   }
 
   /** Whether the active background has direction labels. Set with the background, so it is free to read per frame. */
@@ -230,9 +379,21 @@ export class Stage {
     return this.star.settling;
   }
 
-  /** Fades the object effects by `dt` real seconds. */
-  stepEffects(dt: number, hidden: boolean): void {
+  /** Fades the object effects, and the object as the scenes feel it, by `dt` real seconds. */
+  stepEffects(dt: number, hidden: boolean, reducedMotion: boolean): void {
     this.star.step(dt, hidden);
+    if (reducedMotion) this.finishFx?.rest();
+    this.presenceTarget = hidden ? 0 : 1;
+    const feed = this.feed;
+    const gap = this.presenceTarget - feed.strength;
+    if (!this.presenceKnown || Math.abs(gap) < 0.005) feed.strength = this.presenceTarget;
+    else feed.strength += gap * (1 - Math.exp(-dt * PRESENCE_EASE));
+    this.presenceKnown = true;
+  }
+
+  /** True while an enchanted background is still easing to a shown or hidden object. */
+  get sceneSettling(): boolean {
+    return this.viewport.drawer !== null && this.feed.strength !== this.presenceTarget;
   }
 
   syncBackgroundSize(): void {
@@ -250,6 +411,7 @@ export class Stage {
     f.canSpin = this.entry !== null && canSpin(this.entry, turns);
     f.floating = floating;
     this.object?.update(dt, f);
+    this.finishFx?.step(dt);
   }
 
   /**
@@ -282,6 +444,9 @@ export class Stage {
   }
 
   place(placement: Placement): void {
+    this.feed.x = placement.x;
+    this.feed.y = placement.y;
+    this.feed.radius = placement.radius;
     const root = this.object?.root;
     if (!root) return;
     root.position.set(placement.x, placement.y, 0);
@@ -289,6 +454,30 @@ export class Stage {
     this.object?.syncEffects(this.star);
     this.placeGravity(placement);
     this.placeBox(placement);
+    this.placeFinish(placement);
+  }
+
+  /** The finish's colours, clock and, for the dust, its box. Allocation free. */
+  private placeFinish(placement: Placement): void {
+    const fx = this.finishFx;
+    if (!fx || this.shown === 'none' || !this.object) return;
+    const v = this.viewport;
+    // Liquid mirrors the rings of the enchanted tunnel.
+    const tunnel =
+      this.enchanted && this.backgroundId === 'tunnel' ? (this.background?.clock ?? null) : null;
+    fx.sync(v.height / 2, tunnel);
+    if (!this.dust) return;
+    this.object.dustPose(this.dustPose, fx.time.value);
+    this.dust.place(
+      placement.x,
+      placement.y,
+      placement.radius,
+      v.width,
+      v.height,
+      v.pixelRatio,
+      this.dustPose,
+      this.frame.spin,
+    );
   }
 
   /** The screen box of the object in drawing pixels, clamped to the drawing buffer. */
@@ -338,8 +527,9 @@ export class Stage {
   }
 
   dispose(): void {
+    this.clearFinish();
     this.object?.dispose();
-    this.background?.dispose();
+    this.removeBackground();
     if (this.shadow !== this.plainShadow) this.shadow.dispose();
     this.plainShadow.dispose();
   }

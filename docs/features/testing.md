@@ -71,7 +71,7 @@ script and fails on any console or page error. The specs: `app-shell` (canvas, b
 toggle), `pickers` (object tile, saved across a reload, Swivel only for the cube, Wheel only for the triangle, square and pentagon), `effects` (White
 dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settings), `settings-window`
 (nav, `aria-current`, desktop-only pages hidden), `helper-guard` (the guard's status codes, with
-the request fixture and no page) and `fake-helper` (`page.route` on `/api/media` for the music
+the request fixture and no page) `rich-scenes` (Enchant and the finishes, see [rich-effects.md](rich-effects.md)) and `fake-helper` (`page.route` on `/api/media` for the music
 bubble, and on `/api/system` for the greyed Max on battery).
 
 Run them with `pnpm exec playwright install chromium` once, then `pnpm e2e`. To use a Chromium

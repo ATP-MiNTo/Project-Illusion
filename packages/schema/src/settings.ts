@@ -17,6 +17,10 @@ export const BACKGROUND_IDS = [
 ] as const;
 export type BackgroundId = (typeof BACKGROUND_IDS)[number];
 
+/** A finish of the object's surface. It only shows at High quality and above. */
+export const FINISH_IDS = ['none', 'liquid', 'stardust'] as const;
+export type FinishId = (typeof FINISH_IDS)[number];
+
 export const QUALITY_IDS = ['auto', 'ultra', 'max', 'high', 'medium', 'low'] as const;
 export type QualityId = (typeof QUALITY_IDS)[number];
 
@@ -58,6 +62,11 @@ export interface Settings {
   wheelSpin: boolean;
   floating: boolean;
   whiteDwarf: boolean;
+  /** The background's Enchant effect. It shows at High and above, on the backgrounds that have it. */
+  enchant: boolean;
+  finish: FinishId;
+  /** The dust finish at Ultra: 0 fewer, larger particles, 100 more, finer ones. */
+  dustDetail: number;
   gravity: boolean;
   breatheObject: boolean;
   breatheBackground: boolean;
@@ -99,7 +108,11 @@ export interface Settings {
   bgPauseBattery: boolean;
   /** Background mode: slow down while a window covers the desktop. */
   bgSlowCovered: boolean;
+  /** The frame rate of Enchant and the finishes at Max and Ultra. */
+  richFps: 30 | 60;
 }
+
+export const DUST_DETAIL_STEP = 5;
 
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 1.5;
@@ -125,6 +138,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   wheelSpin: true,
   floating: true,
   whiteDwarf: false,
+  enchant: false,
+  finish: 'none',
+  dustDetail: 50,
   gravity: false,
   breatheObject: false,
   breatheBackground: false,
@@ -159,6 +175,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   bgPauseFullscreen: true,
   bgPauseBattery: true,
   bgSlowCovered: true,
+  richFps: 30,
 };
 
 const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
@@ -180,6 +197,9 @@ export const fieldSchemas = {
   wheelSpin: z.boolean(),
   floating: z.boolean(),
   whiteDwarf: z.boolean(),
+  enchant: z.boolean(),
+  finish: z.enum(FINISH_IDS),
+  dustDetail: z.number().min(0).max(100).multipleOf(DUST_DETAIL_STEP),
   gravity: z.boolean(),
   breatheObject: z.boolean(),
   breatheBackground: z.boolean(),
@@ -214,6 +234,7 @@ export const fieldSchemas = {
   bgPauseFullscreen: z.boolean(),
   bgPauseBattery: z.boolean(),
   bgSlowCovered: z.boolean(),
+  richFps: z.union([z.literal(30), z.literal(60)]),
 } as const;
 
 function field<K extends keyof Settings>(
@@ -282,6 +303,9 @@ export function parseSettings(raw: unknown): Settings {
     wheelSpin: field(source, 'wheelSpin', d.wheelSpin),
     floating: field(source, 'floating', d.floating),
     whiteDwarf: field(source, 'whiteDwarf', d.whiteDwarf),
+    enchant: field(source, 'enchant', d.enchant),
+    finish: field(source, 'finish', d.finish),
+    dustDetail: field(source, 'dustDetail', d.dustDetail),
     gravity: field(source, 'gravity', d.gravity),
     breatheObject: field(source, 'breatheObject', d.breatheObject),
     breatheBackground: field(source, 'breatheBackground', d.breatheBackground),
@@ -320,5 +344,6 @@ export function parseSettings(raw: unknown): Settings {
     bgPauseFullscreen: field(source, 'bgPauseFullscreen', d.bgPauseFullscreen),
     bgPauseBattery: field(source, 'bgPauseBattery', d.bgPauseBattery),
     bgSlowCovered: field(source, 'bgSlowCovered', d.bgSlowCovered),
+    richFps: field(source, 'richFps', d.richFps),
   };
 }

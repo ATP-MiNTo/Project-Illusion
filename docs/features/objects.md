@@ -1,6 +1,6 @@
 # Objects
 
-Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [colour.md](colour.md), [star-look.md](star-look.md), [pickers.md](pickers.md).
+Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [rich-effects.md](rich-effects.md), [colour.md](colour.md), [star-look.md](star-look.md), [pickers.md](pickers.md).
 
 ## Purpose
 
@@ -10,7 +10,7 @@ The six illusion objects in the centre of the view.
 
 Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhombus`. The cube's
 label is "Cube". A saved `trident` (removed in 0.5.0) falls back to `triangle`.
-Settings `objectSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`, `size`, `hidden`. `triangle`, `square` and
+Settings `objectSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`, `finish`, `dustDetail`, `size`, `hidden`. `triangle`, `square` and
 `pentagon` have `turn: 'wheel'` (they turn in the picture plane while `wheelSpin` is on); the cube has `turn: 'swivel'` (it turns about its vertical axis while `cubeSpin` is on); the rhombus and the Mobius strip have `turn: null` (they never turn). Every shape object is marked
 `floats` and the Mobius strip is not. Each entry has `spinName`, the name of the object direction button ("Swivel" for the cube, "Wheel" for every other object, 1.1.0), and `spinLabels`, its value text for the
 saved `cw` and `ccw`: "Clockwise" and "Counter-clockwise", except the cube: "Left to right" and
@@ -39,11 +39,14 @@ travelling light's position in 3D.
   at the rest pose of the owner's reference (tilt 24.2 degrees, turned 36 degrees, vertical squash 0.835), turntable spin about
   the vertical axis, bob, travelling light, shadow, halo and Gravity fields.
 - [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 216 by 14 at Max, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
-  theme tones, with a contrasting ball and its depth-free ghost.
+  theme tones.
 - [star-fx.ts](../../apps/web/src/objects/star-fx.ts) and [star-pieces.ts](../../apps/web/src/objects/star-pieces.ts):
   White dwarf and Gravity, see [star-look.md](star-look.md). Every object also gives Gravity its
   silhouette texture (`gravityTexture`) and its angle and bob (`pose`): a baked blurred silhouette
   for the shapes, a baked disc for the Mobius strip, which tumbles in 3D.
+- [finish](../../apps/web/src/objects/finish): the Liquid and Stardust finishes. Each object can take
+  the Liquid material (`setLiquid`) or hand over its shape to the dust (`setDust`, `dustPose`); see
+  [rich-effects.md](rich-effects.md).
 - [stage.ts](../../apps/web/src/viewport/stage.ts), [viewport.ts](../../apps/web/src/viewport/viewport.ts),
   [loop.ts](../../apps/web/src/viewport/loop.ts).
 
@@ -119,10 +122,7 @@ How the impossible joins are built:
   tones and thickness ratio (0.11 of the side) as the triangle. Each beam lies over the one before
   it, and the first beam is painted again at its start, over the last one.
 - Mobius: ordinary indexed geometry that turns freely, shaded in a shader from the theme tones
-  (top, left, right, dark by how much a surface faces the light). A ball about 8 percent of the
-  radius, in the opposite hue of the strip, sits on the centre line and travels twice round to
-  return to its start, so it visits both sides; a faint copy that ignores depth keeps it visible
-  when the strip is in front of it.
+  (top, left, right, dark by how much a surface faces the light).
 
 ## Outside calls
 

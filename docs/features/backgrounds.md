@@ -1,14 +1,18 @@
 # Backgrounds
 
-Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [input.md](input.md), [quality.md](quality.md), [colour.md](colour.md), [star-look.md](star-look.md).
+Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7-objects-and-rendering). Related: [rich-effects.md](rich-effects.md), [input.md](input.md), [quality.md](quality.md), [colour.md](colour.md), [star-look.md](star-look.md).
 
 ## Purpose
 
-Eight moving illusion backgrounds that react to the cursor and to the keyboard.
+Eight moving backgrounds, classic illusions, that react to the cursor and to the keyboard. Three of
+them (Hypnotic tunnel, Warped grid, Op-art waves) also have an Enchant effect, drawn in depth (Deep
+tunnel, Gravity sheet, Stardust sea), described in [rich-effects.md](rich-effects.md).
 
 ## Data model
 
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
+The entries of `tunnel`, `grid` and `waves` also have an `enchanted` version, drawn while the
+`enchant` setting is on at High and above.
 Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
 (`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
 Direction button (Customise > Motion, Background half, 1.0.4) shows; an entry without it (the warped grid and the Fraser spiral) has no direction: its button is
@@ -54,7 +58,7 @@ loudness, 0 while Sound level is off; the background eases it again (about 0.5 s
 
 - [registry.ts](../../apps/web/src/backgrounds/registry.ts): the list, periods and each background's
   key reaction: life, flash gap, where a new instance is placed and any phase offset.
-- [base.ts](../../apps/web/src/backgrounds/base.ts): one class for all eight: preallocated
+- [base.ts](../../apps/web/src/backgrounds/base.ts): one class for the eight plain ones: preallocated
   uniforms, time wrap, pointer smoothing.
 - [reactions.ts](../../apps/web/src/backgrounds/reactions.ts): the stack of up to 8 key effect
   instances: ageing, starting, the cap, the flash gap and the CPU phase offset. Pure logic, with no
@@ -63,7 +67,10 @@ loudness, 0 while Sound level is off; the background eases it again (about 0.5 s
   animation of the five role colours: HSL and final colours worked out on the CPU when the theme or
   the colour animation changes, so the shader only reads them while no rainbow runs.
 - [shaders.ts](../../apps/web/src/backgrounds/shaders.ts): the eight fragment shaders.
-- [types.ts](../../apps/web/src/backgrounds/types.ts).
+- [types.ts](../../apps/web/src/backgrounds/types.ts): a plain background is one mesh; an enchanted
+  one has a `draw` hook and draws itself.
+- [rich](../../apps/web/src/backgrounds/rich): the enchanted versions. [gravity-glsl.ts](../../apps/web/src/backgrounds/gravity-glsl.ts):
+  the Gravity bend both kinds use.
 
 ## Key flows
 

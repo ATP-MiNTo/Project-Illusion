@@ -63,9 +63,8 @@ both layers and are not written again.
    1/8 s, so nothing jumps. The loop does not idle while the colour moves or eases.
 5. The shaders get the shared uniforms and shift each role colour in HSL, keeping its lightness.
    Object shaders read `strengthObject`, `hueObject`, `rainbowObject` and `soundHueObject`, background
-   shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. The Mobius ball repaints when its hue has
-   moved by 0.002 of a turn. Thumbnails use a `ColourFx` that never steps, so they keep the base
-   colour.
+   shaders `strengthBackground`, `hueBackground`, `rainbowBackground` and `soundHueBackground`. `theme.set` is not called. Thumbnails use a `ColourFx` that never steps, so
+   they keep the base colour.
 6. Reduced motion sets both colour holds and resets the colour to the base colour. Moving a
    layer's Colour speed slider releases only that layer's hold.
 
@@ -79,8 +78,8 @@ both layers and are not written again.
    `clamp(regain(treble, g) - regain(bass, g), -1, 1) x 60 degrees`, so bass pulls warmer and treble cooler; it never
    moves faster than 60 degrees a second. Otherwise each eases back to the base. Sound colour
    ignores the Colour speed. `fxApply` adds `soundHue x (1 - rainbow)` to the hue, so a Rainbow
-   layer keeps its own hue and Sound pulse still drives its strength. The Mobius ball follows the
-   object's sound hue too. `animating` counts a layer whose sound switch is on only while its
+   layer keeps its own hue and Sound pulse still drives its strength. `animating` counts a layer whose
+   sound switch is on only while its
    `listening` flag is true, plus the easing back; when the sound stops the values ease to the base,
    `animating` falls to false and the loop sleeps. The `fxApply` early-out also checks the sound hue.
 
@@ -90,35 +89,10 @@ None.
 
 ## Rules and invariants
 
-Brightness is fixed per colour role, only hue and saturation follow the sliders, so contrast holds
-at every setting (object tones are lightness 0.84, 0.68, 0.50 and 0.34 against a background of at
-most 0.62 before dimming). Graphite starts at strength 0. The Fraser spiral middle tone is its own
-background role (lightness 0.6), `#999` at strength 0; its black and white dashes do not follow the
-theme. Rainbow lifts a grey theme to a saturation of 0.5, so the rainbow shows at strength 0.
-Background rainbow offsets are continuous coordinates, so the hue flows smoothly through the lines, rows
-or rings of each background and never steps from block to block ([backgrounds.md](backgrounds.md)).
-Object rainbow offsets: along `vPath` (0.8 of a turn) where the shape has a route,
-around the centre (one turn) otherwise, along the position in the box for the cube (0.35 of a turn per unit), and along the strip (one turn) for the Mobius strip.
-Background offsets are 0.08 of a turn per element index plus the clock. Each Colour speed slider
-(Motion section, in its layer's half) shows only while that layer's Breathe or Rainbow switch is on.
-
-The panel never follows the colours. Its accent, text, panel background and face tones are fixed CSS
-values in `styles.css` (the Graphite preset at strength 0), and nothing at run time writes a CSS
-variable for colour: not Breathe, not Rainbow, not the Hue or Strength settings. The Hue slider
-keeps its rainbow track and the Strength slider a fixed grey track. Only the scenes and the
-thumbnails show the real colours. Nothing is allocated per frame and nothing is written to storage
-in the frame loop.
-
-Each layer's Sound sensitivity slider (Effects section, under its tiles) shows only while
-that layer's Sound pulse or Sound hue is on and affects only those two, not the beats, Sound level
-or Sound frequency; the layer's colour reads the shared `ColourSettings` copy the loop refills each
-frame (`sensitivityObject`, `sensitivityBackground`), so nothing is allocated. `softCurve` lives in
-[sound-levels.ts](../../apps/web/src/sound/sound-levels.ts), see [sound.md](sound.md).
-
-Sound pulse and Sound hue only change hue (at most 60 degrees either way) and saturation, slowly,
-and keep each role's lightness, so nothing flashes and contrast holds. The Colour speed slider
-still shows only while that layer's Breathe or Rainbow is on, not for the sound switches. See
-[sound.md](sound.md).
+The enchanted backgrounds and the finishes take five colours (near black to near white) from one
+theme hue and strength, the background's for Enchant and the object's for finishes, with the colour
+animation on top (`scenePalette` in [scene.ts](../../packages/colour/src/scene.ts), see
+[rich-effects.md](rich-effects.md)).
 
 ## Tests
 

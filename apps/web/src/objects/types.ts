@@ -1,7 +1,9 @@
-import type { Group, Texture, WebGLRenderer } from 'three';
+import type { Group, Matrix4, Texture, WebGLRenderer } from 'three';
 import type { ObjectId } from '@pi/schema';
 import type { ColourFx } from '../viewport/colour-fx.ts';
 import type { RenderTheme } from '../viewport/theme.ts';
+import type { DustSource } from './finish/dust-layer.ts';
+import type { FinishFx } from './finish/finish-fx.ts';
 import type { ShadowBaker } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
 
@@ -58,6 +60,18 @@ export interface ObjectInstance {
   restPose(): void;
   /** Redraws anything that lives in render targets, after a lost graphics context. */
   rebake(): void;
+  /** Shades the surface with the Liquid finish, or with its own materials again (null). */
+  setLiquid(fx: FinishFx | null): void;
+  /**
+   * The Stardust finish takes the place of the surface and its shadow (true), or gives them back.
+   * The white dwarf's halo stays.
+   */
+  setDust(on: boolean): DustSource | null;
+  /**
+   * Writes where the dust's sample space sits under `root` now: turn and bob, or for the strip
+   * its own sway at `time` (the finish clock). Allocation free.
+   */
+  dustPose(out: Matrix4, time: number): void;
   dispose(): void;
 }
 

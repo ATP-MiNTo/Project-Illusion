@@ -1,8 +1,10 @@
 export {
   BACKGROUND_IDS,
+  FINISH_IDS,
   BUBBLE_POSITION_IDS,
   DEFAULT_SETTINGS,
   DIRECTION_IDS,
+  DUST_DETAIL_STEP,
   INTERVALS,
   OBJECT_IDS,
   QUALITY_IDS,
@@ -18,6 +20,7 @@ export {
   parseSettings,
 } from './settings.ts';
 export type {
+  FinishId,
   BackgroundDirection,
   BackgroundId,
   BubblePosition,

@@ -1,8 +1,9 @@
-import type { Mesh } from 'three';
+import type { Mesh, WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { BackgroundId } from '@pi/schema';
 import type { InputSource } from '../input/input-source.ts';
 import type { ColourFx } from '../viewport/colour-fx.ts';
 import type { GravityField } from '../viewport/gravity.ts';
+import type { ObjectFeed } from '../viewport/object-feed.ts';
 import type { RenderTheme } from '../viewport/theme.ts';
 
 export interface BackgroundEnv {
@@ -11,6 +12,8 @@ export interface BackgroundEnv {
   readonly fx: ColourFx;
   /** The Gravity uniforms of the object. Thumbnails pass a field that stays off. */
   readonly gravity: GravityField;
+  /** Where the object is, for the scenes that answer to it. Thumbnails pass one that stays put. */
+  readonly object: ObjectFeed;
 }
 
 /**
@@ -34,7 +37,21 @@ export interface BackgroundFrame {
 
 /** A full-screen illusion. Reads `InputSource`, never DOM events. */
 export interface BackgroundInstance {
-  readonly mesh: Mesh;
+  /** The one quad of a plain background, in the background scene. Null when it draws itself. */
+  readonly mesh: Mesh | null;
+  /**
+   * A background that draws itself: called in place of the background scene, it draws the whole
+   * picture into `target` (null is the canvas) and leaves that target bound.
+   */
+  draw?(renderer: WebGLRenderer, target: WebGLRenderTarget | null): void;
+  /** Self drawn backgrounds only: seconds inside the loop. */
+  readonly clock?: number;
+  /** Self drawn backgrounds only: the full version (true) or the light one. */
+  setFull?(full: boolean): void;
+  /** Self drawn backgrounds only: frees the drawing targets; the next draw makes them again. */
+  release?(): void;
+  /** Self drawn backgrounds only: compiles the shader programs before the first draw. */
+  compile?(renderer: WebGLRenderer): void;
   /** Advances the pattern by `frame.dt` and the key effects by `frame.dtReact`. */
   update(frame: Readonly<BackgroundFrame>, input: InputSource): void;
   /** Sets the time inside the loop, for thumbnails. */
@@ -77,4 +94,6 @@ export interface BackgroundEntry {
    */
   readonly directionMode?: 'time' | 'slant';
   create(env: BackgroundEnv): BackgroundInstance;
+  /** Makes the Enchant version, which draws itself. Absent: Enchant does nothing here. */
+  readonly enchanted?: (env: BackgroundEnv) => BackgroundInstance;
 }

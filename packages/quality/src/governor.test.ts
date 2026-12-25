@@ -417,3 +417,79 @@ describe('frame samples', () => {
     expect(g.level).toBe('low');
   });
 });
+
+describe('the rich frame cap in Auto', () => {
+  const level = (g: QualityGovernor): string => g.level;
+
+  /** Feeds `count` frames of `dt` ms and reports whether the level ever changed. */
+  function feed(g: QualityGovernor, start: number, dt: number, count: number): boolean {
+    let now = start;
+    let changed = false;
+    for (let i = 0; i < count; i += 1) {
+      now += dt;
+      changed = g.frameSample(dt, now) || changed;
+    }
+    return changed;
+  }
+
+  it('holds High while Enchant keeps its 30 frame cap', () => {
+    const g = new QualityGovernor();
+    g.setRichActive(true);
+    expect(feed(g, IGNORE_AFTER_DISTURB_MS, 34, 600)).toBe(false);
+    expect(g.level).toBe('high');
+  });
+
+  it('counts 34 ms frames as slow at High without one', () => {
+    const g = new QualityGovernor();
+    expect(feed(g, IGNORE_AFTER_DISTURB_MS, 34, 600)).toBe(true);
+    expect(g.level).toBe('medium');
+  });
+
+  it('steps to Medium, the plain version, when 30 is missed for long', () => {
+    const g = new QualityGovernor();
+    g.setRichActive(true);
+    overload(g, IGNORE_AFTER_DISTURB_MS, 60);
+    expect(g.level).toBe('medium');
+  });
+
+  it('waits twice as long after a lift back to the enchanted version fails', () => {
+    const g = new QualityGovernor();
+    g.setRichActive(true);
+    let now = overload(g, IGNORE_AFTER_DISTURB_MS, 60) + IGNORE_AFTER_CHANGE_MS;
+    while (level(g) === 'medium') {
+      now += 33;
+      g.frameSample(33, now);
+    }
+    expect(level(g)).toBe('high');
+    now = overload(g, now + IGNORE_AFTER_CHANGE_MS, 60) + IGNORE_AFTER_CHANGE_MS;
+    let calm = 0;
+    while (level(g) === 'medium') {
+      now += 33;
+      calm += 33;
+      g.frameSample(33, now);
+    }
+    expect(calm).toBeGreaterThanOrEqual(2 * CALM_MS);
+  });
+
+  it('starts the overload time again when the rich state changes', () => {
+    const g = new QualityGovernor();
+    feed(g, IGNORE_AFTER_DISTURB_MS, 100, OVERLOAD_MS / 100 - 1);
+    g.setRichActive(true);
+    g.setRichActive(true);
+    expect(feed(g, IGNORE_AFTER_DISTURB_MS + OVERLOAD_MS, 60, 10)).toBe(false);
+  });
+
+  it('holds Max at the 30 cap by default and counts the same frames as slow at 60', () => {
+    const steady = new QualityGovernor();
+    steady.setReading(10, 20, 'mains');
+    steady.setReading(10, 20, 'mains');
+    steady.setMode('auto');
+    steady.setRichActive(true);
+    const top = steady.level;
+    expect(top).toBe('max');
+    expect(feed(steady, IGNORE_AFTER_DISTURB_MS, 34, 600)).toBe(false);
+    steady.setRichFps(60);
+    expect(feed(steady, IGNORE_AFTER_DISTURB_MS + 30_000, 34, 600)).toBe(true);
+    expect(steady.level).not.toBe(top);
+  });
+});
