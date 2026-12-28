@@ -218,36 +218,49 @@ vec4 shapeReflection(float x, float depth, float yw, vec2 ripple) {
 `;
 
 /**
- * "Light pulled away": a veil of the shape's light drawn off its outline inside the hole. From each
- * pixel it looks back along a logarithmic spiral for the silhouette, so all the light curls the same
- * way. \`uSwirl\` is signed: light further out left earlier, so it lags behind the object's turn
- * (positive for a clockwise one). The filaments lie on the same spiral and turn with the outline, so
- * that their drift outwards reads as trailing. A thumbnail has none.
+ * "Light pulled away": a veil of the shape's light off its outline, inside the hole. From each pixel
+ * it looks back for the silhouette, and the youngest place it finds sets the brightness.
+ * `uTrail` (-1 to 1, positive for a clockwise turn) says where it looks: at earlier angles of the
+ * turn, so tails lie behind the arms (for the cube, `uSideways`, at earlier places to the side),
+ * and at 0 straight back along the radius, so the light evaporates all round. A thumbnail has none.
  */
 export const VEIL_GLSL = /* glsl */ `
 #ifndef TILE
-#define VEIL_TAPS 14
-// How far back it looks, and how fast the light dies on the way.
-#define VEIL_REACH 0.135
-#define VEIL_FALL 0.036
+#define VEIL_TAPS 18
+// The longest tail, in radians of the turn, and for the cube in object radii.
+#define VEIL_ARC 1.13
+#define VEIL_SLIDE 0.7
+// How far the light has drifted outward when it dies, standing and turning.
+#define VEIL_DRIFT 0.65
+#define VEIL_DRIFT_TURN 0.24
 // Each of the two flow phases lives this long; a whole number of them fits the loop.
 #define VEIL_PHASE 12.0
 
 uniform float uPresence;
 uniform float uLoose;
-uniform float uSwirl;
+uniform float uTrail;
+uniform float uSideways;
 
-// Fine filaments that lie along the spiral (u is constant on it) and flow outward, broken up
-// along their length so that they drift like smoke and never close into grooves.
-float filaments(vec2 q, float u, float r, float clock) {
-  // A slow large warp, so that neighbours part and meet.
-  u += (noise(q * 11.0 + vec2(clock * 0.07, -clock * 0.05)) - 0.5) * 0.36;
-  vec2 round1 = vec2(cos(u), sin(u));
-  float v = r * 9.0 - clock * 0.22;
-  float a = noise(round1 * 9.0 + vec2(v * 0.55, v * 0.3));
-  float b = noise(round1 * 24.0 + vec2(v * 0.4, -v * 0.7) + 17.0);
-  float patches = noise(round1 * 3.5 + vec2(-v * 0.9, v * 1.3) + 5.0);
-  return clamp((a * 0.6 + b * 0.4 - 0.3) * 2.3, 0.0, 1.0) * (0.25 + 1.5 * sq(patches));
+// Soft smoke of the vapour: puffs, a little drawn out along the radius, that flow outward. The
+// offset keeps the flowing coordinate from reaching the centre.
+float vapour(vec2 q, float angle, float r, float clock) {
+  float u = angle + (noise(q * 11.0 + vec2(clock * 0.09, -clock * 0.07)) - 0.5) * 0.45;
+  vec2 p = vec2(cos(u), sin(u)) * (r + 0.2 - clock * 0.016);
+  float a = noise(p * 22.0);
+  float b = noise(p * 40.0 + 17.0);
+  return a * 0.6 + b * 0.4;
+}
+
+// Smoke of a tail: long soft streaks along the arc (the cube: sideways), left behind by the turn.
+float streaks(vec2 q, float angle, float r, float clock) {
+  float side = sign(uTrail);
+  float warp = (noise(q * 9.0 + vec2(clock * 0.06, clock * 0.04)) - 0.5) * 0.04;
+  float u = angle - side * clock * 0.07;
+  vec2 along = mix(vec2(cos(u), sin(u)) * 1.9, vec2(q.x * 5.0 + side * clock * 0.2, 0.0), uSideways);
+  float v = mix(r - clock * 0.006, q.y, uSideways) + warp;
+  float a = noise(along + v * vec2(26.0, 21.0));
+  float b = noise(along * 1.9 + v * vec2(-41.0, 46.0) + 17.0);
+  return a * 0.6 + b * 0.4;
 }
 
 vec3 veil(vec2 q) {
@@ -257,39 +270,59 @@ vec3 veil(vec2 q) {
   if (uLoose > 0.5 || uPresence <= 0.0 || rr >= 1.02 || q.y <= yw) return vec3(0.0);
   vec2 d = q - uShape.xy - vec2(0.0, uSilBob * uShape.z);
   float r = max(length(d), 1e-4);
+  // How much of a trail it is, against vapour.
+  float turn = smoothstep(0.0, 0.45, abs(uTrail));
+  float drift = mix(VEIL_DRIFT, VEIL_DRIFT_TURN, turn);
+  float arc = uTrail * VEIL_ARC * (1.0 - uSideways);
+  float slide = uTrail * VEIL_SLIDE * uSideways * uShape.z;
+  // No silhouette reaches further than this.
+  if (r > 1.3 * uShape.z * (1.0 + drift) + abs(slide)) return vec3(0.0);
   float angle = atan(d.y, d.x);
+  // The turning trail hugs the outline itself, so that little is left ahead of a moving edge.
+  vec2 edge = mix(vec2(0.3, 0.6), vec2(0.36, 0.62), turn);
   // An even dither: it hides the steps between the taps and shows no grain.
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float sum = 0.0;
-  float total = 0.0;
+  float lit = 0.0;
   for (int i = 0; i < VEIL_TAPS; i++) {
-    float back = (float(i) + jitter) * (VEIL_REACH / float(VEIL_TAPS));
-    float weight = exp(-back / VEIL_FALL);
-    total += weight;
-    float at = r - back;
-    if (at <= 0.01) continue;
-    float a = angle + uSwirl * log(at / r);
-    vec2 p = vec2(cos(a), sin(a)) * at / uShape.z;
+    float age = (float(i) + jitter) / float(VEIL_TAPS);
+    float left = 1.0 - age;
+    float fresh = mix(sq(left), left, turn);
+    // Older places only get fainter, so none of them can win any more.
+    if (fresh <= lit) break;
+    float at = r / (1.0 + drift * age);
+    float a = angle - arc * age;
+    vec2 p = vec2(cos(a) * at + slide * age, sin(a) * at) / uShape.z;
     vec2 local = vec2(uSilRot.x * p.x + uSilRot.y * p.y, uSilRot.x * p.y - uSilRot.y * p.x);
     if (max(abs(local.x), abs(local.y)) >= EXTENT) continue;
-    sum += weight * smoothstep(0.17, 0.55, texture2D(uSil, local * (0.5 / EXTENT) + 0.5).r);
+    float m = texture2D(uSil, local * (0.5 / EXTENT) + 0.5).r;
+    lit = max(lit, fresh * smoothstep(edge.x, edge.y, m));
   }
-  // The last faint trace is cut, so that the hole stays black between the streams.
-  float drawn = max(sum / total - 0.2, 0.0) * 1.25;
+  // The last faint trace is cut, so that the hole stays black.
+  float drawn = max(lit - 0.04, 0.0) * 1.04;
   if (drawn <= 0.002) return vec3(0.0);
-  float u = angle - atan(uSilRot.y, uSilRot.x) - uSwirl * log(r);
   float t0 = mod(uTime, VEIL_PHASE);
   float t1 = mod(uTime + VEIL_PHASE * 0.5, VEIL_PHASE);
   float w0 = 1.0 - abs(t0 / VEIL_PHASE * 2.0 - 1.0);
-  float silk = mix(filaments(q, u + 2.4, r, t1), filaments(q, u, r, t0), w0);
-  silk /= sqrt(w0 * w0 + sq(1.0 - w0)) * 0.5 + 0.5;
+  // Two fields cross-fade with the trail; only the ones that show are worked out.
+  vec2 smoke = vec2(0.0);
+  if (turn < 1.0) smoke += (1.0 - turn) * vec2(vapour(q, angle, r, t0), vapour(q, angle + 2.4, r, t1));
+  if (turn > 0.0) smoke += turn * vec2(streaks(q, angle, r, t0), streaks(q, angle + 2.4, r, t1));
+  float body = 0.5 + dot(smoke - 0.5, vec2(w0, 1.0 - w0)) / sqrt(w0 * w0 + sq(1.0 - w0));
+  // The puffs would meet in a star at the very centre.
+  body = mix(0.5, body, max(turn, smoothstep(0.03, 0.18, r)));
+  // It breaks up as it ages: whole near the outline, torn into wisps further off.
+  float torn = smoothstep(0.3, 0.72, body);
+  float silk = mix(0.15 + 1.2 * body, 1.9 * torn, (1.0 - drawn) * (1.0 - 0.45 * turn));
   // Gone by the ring's inner edge, but for a few places where it runs into it.
-  float far = noise(vec2(cos(u), sin(u)) * 3.0 + 31.0);
-  float end = 1.0 - smoothstep(0.54 + 0.25 * far, 0.76 + 0.21 * far, rr);
+  float far = noise(vec2(cos(angle), sin(angle)) * 3.0 + 31.0);
+  float reach = 0.25 * far + 0.05;
+  float end = 1.0 - smoothstep(0.58 + reach, 0.82 + 0.7 * reach, rr);
   vec3 near = mix(uObjBright, uObjHot, 0.35);
   near = mix(near, vec3(0.62, 0.72, 0.9), uSilWhite);
   vec3 colour = mix(near, uBright, smoothstep(0.3, 0.9, rr));
-  return colour * (drawn * sqrt(drawn) * (0.1 + silk) * end * 0.21 * smoothstep(0.0, 0.05, q.y - yw) * uPresence);
+  // A tail fades more evenly than vapour, so that it shows for its whole length.
+  float light = pow(drawn, mix(1.3, 1.05, turn)) * silk * mix(0.27, 0.34, turn);
+  return colour * (light * end * smoothstep(0.0, 0.05, q.y - yw) * uPresence);
 }
 #endif
 `;

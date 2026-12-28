@@ -20,8 +20,8 @@ compatible) the major number.
 ### Added
 
 - Enchant for the Fraser spiral: a black hole over dark water, with drops that rise into the ring, a
-  space ripple, the shape's light pulled away and trailing behind it as it turns, ripples behind the
-  cursor and the shape mirrored on the water.
+  space ripple, the shape's light pulled away (trailing behind it as it turns, evaporating all round
+  while it stands), ripples behind the cursor and the shape mirrored on the water.
 - A "Reflection" slider for how strongly the black hole mirrors the shape.
 
 ### Changed

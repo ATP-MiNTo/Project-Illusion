@@ -1,8 +1,14 @@
 import { Vector2 } from 'three';
 import type { Texture } from 'three';
 
-/** How far the light pulled off the object curls. Positive trails a clockwise turn. */
-export const VEIL_SWIRL = 1.15;
+/**
+ * The veil's trail amount for an object turning at `speed` (0 when it stands): signed like `spin`
+ * (1 clockwise), 0 to 1 in size. 0.5 at 1x, full from 4x up.
+ */
+export function trailTarget(spin: number, speed: number): number {
+  if (speed <= 0) return 0;
+  return spin * Math.min(1, Math.max(0.25, 0.5 + 0.25 * Math.log2(speed)));
+}
 
 /**
  * What the black hole reads to lay the object's reflection on its water: the blurred silhouette
@@ -24,6 +30,8 @@ export class ReflectionField {
   readonly presence = { value: 0 };
   /** 1 for a shape with no baked outline (the Mobius strip): it sheds no veil. */
   readonly loose = { value: 0 };
-  /** The veil's curl: `VEIL_SWIRL` behind a clockwise turn, its negative behind the other. */
-  readonly swirl = { value: VEIL_SWIRL };
+  /** The veil's trail: see `trailTarget`, eased by the stage. 0 is vapour in all directions. */
+  readonly trail = { value: 0 };
+  /** 1 for a shape that turns about its vertical axis (the cube): its trail lies sideways. */
+  readonly sideways = { value: 0 };
 }

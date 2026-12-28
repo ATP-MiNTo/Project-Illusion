@@ -85,12 +85,19 @@ Four things are always on, at High and above:
 - Water falls upward: drops of light lift off the water into the foot of the ring (47 at High, 120 at
   Very high, 280 and 42 embers at Ultra).
 - Space ripple: a silent wave leaves the hole every 20 s and bends the sky and the water it passes.
-- Light pulled away: thin streams of the shape's light curl off it into the ring. They trail behind
-  the shape's turn and follow its Direction setting; a change of direction unwinds them through
-  straight streams in about 0.6 s. A shape that stands still (speed 0, reduced motion or Wheel off)
-  keeps the side of its last turn. The cube turns about its vertical axis, and its streams follow
-  Direction the same way. They need only the shape, so they stay with Reflection at 0. The Mobius
-  strip has no fixed outline and sheds none.
+- Light pulled away: a soft veil of smoke in the shape's light, inside the ring.
+  - A turning shape leaves it behind: tails lie back along the arc its arms came from, brightest at
+    the arm and fading, with little ahead of a leading edge. The arc is exaggerated to be seen: about
+    32 degrees at 1x and 65 from 4x up (16 at 0.25x and 0.5x).
+  - The cube turns about its vertical axis, so its trail lies sideways: left while its near side
+    moves right, right while it moves left.
+  - A shape that stands (speed 0, reduced motion, Wheel or Swivel off, or a shape that never turns)
+    lets the light evaporate off its outline straight outward, all round, breaking up into the dark.
+    It goes on while the background runs.
+  - Changes ease from real time (`stepTrail` in the stage): a tail loosens into vapour or grows out of
+    it in about a second, and a reversal passes through vapour. The first frame does not ease.
+  - It needs only the shape, so it stays with Reflection at 0. The Mobius strip has no fixed outline
+    and sheds none.
 - Cursor ripples: a moving cursor leaves small ripples behind it on the water, each alive for 1.6 s,
   at most 16 at once.
 
@@ -102,10 +109,10 @@ Reactions:
   4 run at once.
 - The cursor moves the hole and the stars a little (parallax) and leaves its ripples. With the Cursor
   switch off, or away from the window, there are neither.
-- The colours of the hole are the background's. The reflection and the streams take the object's.
+- The colours of the hole are the background's. The reflection and the veil take the object's.
 - There is no Direction, as for the plain spiral.
 
-A thumbnail shows the High picture without drops, ripples, streams or reflection.
+A thumbnail shows the High picture without drops, ripples, veil or reflection.
 
 ## Code map
 
@@ -115,7 +122,8 @@ A thumbnail shows the High picture without drops, ripples, streams or reflection
   hole is `black-hole.ts` (the scene and the High shader), `black-hole-gas.ts` (Very high and Ultra),
   `black-hole-glsl.ts` (what they share) and `black-hole-drops.ts`.
 - [reflection.ts](../../apps/web/src/viewport/reflection.ts): what the Black hole reads to mirror the
-  shape, and which way its shed light curls (`stepTrail` in the stage). The stage writes it each frame.
+  shape, and how its shed light trails (`trailTarget`, eased by `stepTrail` in the stage). The stage
+  writes it each frame.
 - [registry.ts](../../apps/web/src/backgrounds/registry.ts): the four enchanted versions, and
   `drawsEnchanted`.
 - [gravity-glsl.ts](../../apps/web/src/backgrounds/gravity-glsl.ts): the bend, shared with the

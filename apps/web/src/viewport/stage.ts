@@ -28,7 +28,7 @@ import { ObjectFeed } from './object-feed.ts';
 import { PixelBox } from './object-layer.ts';
 import type { Placement } from './placement.ts';
 import { GravityField } from './gravity.ts';
-import { ReflectionField, VEIL_SWIRL } from './reflection.ts';
+import { ReflectionField, trailTarget } from './reflection.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
 
@@ -42,8 +42,8 @@ const GLOW_PAD = 48;
 
 /** How fast the scenes feel the object appear and go, per second. */
 const PRESENCE_EASE = 4;
-/** How fast the shed light unwinds to a new direction, per second: nearly there in 0.6 s. */
-const SWIRL_EASE = 5;
+/** How fast the shed light's trail grows and loosens, per second: nearly there in 1 s. */
+const TRAIL_EASE = 2.8;
 /** The thumbnails' object radius, for a tile's 720 by 540 piece of screen. */
 const TILE_RADIUS = 165;
 
@@ -74,8 +74,8 @@ export class Stage {
   readonly plainFeed = Object.assign(new ObjectFeed(), { radius: TILE_RADIUS });
   private presenceTarget = 1;
   private presenceKnown = false;
-  /** The way the object last turned, 1 clockwise or -1: 0 until the first frame. */
-  private trailSide = 0;
+  /** The trail amount the shed light is easing to. Not a number until the first frame. */
+  private trailAim = Number.NaN;
   private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
   private readonly backgroundFrame: BackgroundFrame = {
@@ -442,21 +442,24 @@ export class Stage {
   }
 
   /**
-   * The light pulled off the object trails its turn. `spin` is the Direction setting, taken only
-   * while the object turns, so a standing shape keeps its side. The first frame does not ease.
-   * `dt` is real seconds. Allocation free.
+   * The light pulled off the object: a trail behind its turn, vapour when it stands. `speed` is
+   * the object's speed (0 while it stands or is hidden). A reversal eases to vapour first and then
+   * grows the other way. The first frame does not ease. `dt` is real seconds. Allocation free.
    */
-  stepTrail(dt: number, spin: number, turning: boolean): void {
-    const swirl = this.reflection.swirl;
-    if (this.trailSide === 0) {
-      this.trailSide = spin;
-      swirl.value = spin * VEIL_SWIRL;
+  stepTrail(dt: number, spin: number, speed: number): void {
+    const trail = this.reflection.trail;
+    const target = trailTarget(spin, this.frame.canSpin ? speed : 0);
+    const first = Number.isNaN(this.trailAim);
+    this.trailAim = target;
+    if (first) {
+      trail.value = target;
       return;
     }
-    if (turning && this.frame.canSpin) this.trailSide = spin;
-    const gap = this.trailSide * VEIL_SWIRL - swirl.value;
-    if (Math.abs(gap) < 0.005) swirl.value = this.trailSide * VEIL_SWIRL;
-    else swirl.value += gap * (1 - Math.exp(-dt * SWIRL_EASE));
+    // Nearly all vapour (within 0.15) is near enough to set off the other way.
+    const aim = trail.value * target < 0 && Math.abs(trail.value) > 0.15 ? 0 : target;
+    const gap = aim - trail.value;
+    if (Math.abs(gap) < 0.02) trail.value = aim;
+    else trail.value += gap * (1 - Math.exp(-dt * TRAIL_EASE));
   }
 
   /** True while an enchanted background is still easing: to a shown or hidden object, or a turn. */
@@ -464,7 +467,7 @@ export class Stage {
     return (
       this.viewport.drawer !== null &&
       (this.feed.strength !== this.presenceTarget ||
-        (this.trailSide !== 0 && this.reflection.swirl.value !== this.trailSide * VEIL_SWIRL))
+        (!Number.isNaN(this.trailAim) && this.reflection.trail.value !== this.trailAim))
     );
   }
 
@@ -589,6 +592,7 @@ export class Stage {
     const away = Math.min(1, Math.max(0, Math.min(phase, 1 - phase) / 0.18));
     r.presence.value = this.feed.strength * (1 - away);
     r.loose.value = this.objectId === 'mobius' ? 1 : 0;
+    r.sideways.value = this.entry?.turn === 'swivel' ? 1 : 0;
     r.strength.value = this.reflectionAmount * r.presence.value;
   }
 
