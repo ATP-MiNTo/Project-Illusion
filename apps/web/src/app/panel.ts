@@ -458,8 +458,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'breatheObject'
     | 'breatheBackground'
     | 'rainbowObject'
-    | 'rainbowBackground'
-    | 'hidden';
+    | 'rainbowBackground';
 
   function createSwitch(
     id: string,
@@ -1056,7 +1055,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
   );
   const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
-  const hideRow = createSwitch('hide-object', 'Hide the object', 'hidden');
   const cursorRow = createTile('cursor-reactions', 'Cursor', 'cursorReactions', 'cursor');
   const keyboardRow = createTile('keyboard-reactions', 'Keyboard', 'keyboardReactions', 'keyboard');
   const soundLevelRow = createTile('sound-level', 'Sound level', 'soundLevel', 'sound-level');
@@ -1351,12 +1349,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
   const objectHiddenNote = el('p', { class: 'note', text: 'The object is hidden.' });
   objectHiddenNote.hidden = true;
-  const shapeGroup = group(
-    'Shape',
-    'shape-heading',
+  // The eye button keeps one node, so focus stays on it; only its icon and name change.
+  const visibilityButton = iconButton('Hide object', 'eye-off');
+  visibilityButton.addEventListener('click', () => {
+    ctx.commit({ hidden: !store.get().hidden });
+  });
+  // The heading row holds the hint and the eye button.
+  const shapeGroup = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'shape-heading' } },
+    el(
+      'div',
+      { class: 'section-head' },
+      el('h2', { class: 'section-title', text: 'Shape', attrs: { id: 'shape-heading' } }),
+      objectHiddenNote,
+      visibilityButton,
+    ),
     objectCollapse,
-    objectHiddenNote,
-    hideRow.root,
   );
   const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root);
   const colourGroup = group('Colour', 'colour-heading', colour);
@@ -2044,6 +2053,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   store.subscribe(
     (s) => s.hidden,
     (hidden) => {
+      const label = hidden ? 'Show object' : 'Hide object';
+      visibilityButton.setAttribute('aria-label', label);
+      visibilityButton.title = label;
+      setIcon(visibilityButton, hidden ? 'eye' : 'eye-off');
       // Hidden controls leave the tab order; the collapse itself is a CSS transition.
       objectCollapse.classList.toggle('is-collapsed', hidden);
       objectCollapse.toggleAttribute('inert', hidden);

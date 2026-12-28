@@ -126,8 +126,26 @@ test('the object is hidden from Look, and Effects holds the reactions', async ({
   // Floating lives in Effects, not Look.
   await expect(page.locator('#page-effects #floating')).toHaveCount(1);
   await expect(look.locator('#floating')).toHaveCount(0);
-  await look.getByText('Hide the object').click();
-  await expect(look.getByText('The object is hidden.')).toBeVisible();
+  const eye = look.getByRole('button', { name: /^(Hide|Show) object$/ });
+  const hint = look.getByText('The object is hidden.');
+  await expect(eye).toHaveAccessibleName('Hide object');
+  await expect(hint).toBeHidden();
+  const shownIcon = await eye.innerHTML();
+  await eye.click();
+  await expect(eye).toHaveAccessibleName('Show object');
+  await expect(eye).toBeFocused();
+  expect(await eye.innerHTML()).not.toBe(shownIcon);
+  // The hint sits on the heading's row.
+  const head = look.locator('.section-head', { has: page.locator('#shape-heading') });
+  await expect(head.getByText('The object is hidden.')).toBeVisible();
+  // Showing it again swaps the icon back and drops the hint.
+  await eye.click();
+  await expect(eye).toHaveAccessibleName('Hide object');
+  await expect(eye).toBeFocused();
+  expect(await eye.innerHTML()).toBe(shownIcon);
+  await expect(hint).toBeHidden();
+  await eye.click();
+  await expect(hint).toBeVisible();
 
   // The Object half is off while the object is hidden.
   await page.locator('.shell-nav-item[data-page=effects]').click();

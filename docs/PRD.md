@@ -62,7 +62,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 
 - Presets: the saved presets and "Save as new preset", which opens a dialog with a name, "Picture
   only" or "Every setting", and a list of what will be saved (see [presets.md](features/presets.md))
-- Look, Shape: the object grid (six columns), Size and "Hide the object"
+- Look, Shape: the object grid (six columns), Size and the eye button on the Shape heading (hide or show the object)
 - Look, Scene: the background grid (8, four columns)
 - Look, Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
@@ -95,7 +95,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 - Notifications: "Show notifications" and "Picture reacts to notifications", listed only while the
   app can connect to HomeBase (section 5.9)
 
-Hidden object: while the object is hidden, Shape shows only its heading, a note and the switch;
+Hidden object: while the object is hidden, Shape shows only its heading row (the heading, the hint "The object is hidden." and the eye button);
 the object grid and Size fold away with a short height and opacity
 transition (instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
 its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when

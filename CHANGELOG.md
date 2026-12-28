@@ -8,6 +8,13 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.4.1] - 2026-12-28
+
+### Fixed
+
+- The eye button that hides the object is back beside the Shape heading. The new menu in 1.3.0 had
+  removed it by mistake. It replaces the "Hide the object" switch.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
