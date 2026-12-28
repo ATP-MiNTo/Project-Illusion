@@ -28,7 +28,7 @@ import { ObjectFeed } from './object-feed.ts';
 import { PixelBox } from './object-layer.ts';
 import type { Placement } from './placement.ts';
 import { GravityField } from './gravity.ts';
-import { ReflectionField } from './reflection.ts';
+import { ReflectionField, VEIL_SWIRL } from './reflection.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
 
@@ -42,6 +42,8 @@ const GLOW_PAD = 48;
 
 /** How fast the scenes feel the object appear and go, per second. */
 const PRESENCE_EASE = 4;
+/** How fast the shed light unwinds to a new direction, per second: nearly there in 0.6 s. */
+const SWIRL_EASE = 5;
 /** The thumbnails' object radius, for a tile's 720 by 540 piece of screen. */
 const TILE_RADIUS = 165;
 
@@ -72,6 +74,8 @@ export class Stage {
   readonly plainFeed = Object.assign(new ObjectFeed(), { radius: TILE_RADIUS });
   private presenceTarget = 1;
   private presenceKnown = false;
+  /** The way the object last turned, 1 clockwise or -1: 0 until the first frame. */
+  private trailSide = 0;
   private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
   private readonly backgroundFrame: BackgroundFrame = {
@@ -437,9 +441,31 @@ export class Stage {
     this.presenceKnown = true;
   }
 
-  /** True while an enchanted background is still easing to a shown or hidden object. */
+  /**
+   * The light pulled off the object trails its turn. `spin` is the Direction setting, taken only
+   * while the object turns, so a standing shape keeps its side. The first frame does not ease.
+   * `dt` is real seconds. Allocation free.
+   */
+  stepTrail(dt: number, spin: number, turning: boolean): void {
+    const swirl = this.reflection.swirl;
+    if (this.trailSide === 0) {
+      this.trailSide = spin;
+      swirl.value = spin * VEIL_SWIRL;
+      return;
+    }
+    if (turning && this.frame.canSpin) this.trailSide = spin;
+    const gap = this.trailSide * VEIL_SWIRL - swirl.value;
+    if (Math.abs(gap) < 0.005) swirl.value = this.trailSide * VEIL_SWIRL;
+    else swirl.value += gap * (1 - Math.exp(-dt * SWIRL_EASE));
+  }
+
+  /** True while an enchanted background is still easing: to a shown or hidden object, or a turn. */
   get sceneSettling(): boolean {
-    return this.viewport.drawer !== null && this.feed.strength !== this.presenceTarget;
+    return (
+      this.viewport.drawer !== null &&
+      (this.feed.strength !== this.presenceTarget ||
+        (this.trailSide !== 0 && this.reflection.swirl.value !== this.trailSide * VEIL_SWIRL))
+    );
   }
 
   syncBackgroundSize(): void {

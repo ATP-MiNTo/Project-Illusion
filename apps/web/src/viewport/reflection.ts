@@ -1,6 +1,9 @@
 import { Vector2 } from 'three';
 import type { Texture } from 'three';
 
+/** How far the light pulled off the object curls. Positive trails a clockwise turn. */
+export const VEIL_SWIRL = 1.15;
+
 /**
  * What the black hole reads to lay the object's reflection on its water: the blurred silhouette
  * (the same texture Gravity bends by), the object's turn and bob, how strong the reflection is and
@@ -21,4 +24,6 @@ export class ReflectionField {
   readonly presence = { value: 0 };
   /** 1 for a shape with no baked outline (the Mobius strip): it sheds no veil. */
   readonly loose = { value: 0 };
+  /** The veil's curl: `VEIL_SWIRL` behind a clockwise turn, its negative behind the other. */
+  readonly swirl = { value: VEIL_SWIRL };
 }

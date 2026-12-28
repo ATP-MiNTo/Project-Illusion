@@ -337,6 +337,7 @@ class BlackHoleScene implements RichScene {
       uSilWhite: env.reflection.white,
       uPresence: env.reflection.presence,
       uLoose: env.reflection.loose,
+      uSwirl: env.reflection.swirl,
     };
     this.geometry.setAttribute(
       'position',

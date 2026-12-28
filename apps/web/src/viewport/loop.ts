@@ -199,9 +199,10 @@ export class FrameLoop {
     this.stage.stepEffects(dt, s.hidden, s.reducedMotion);
     // Ultra glow: the mid band only while sound is fresh and motion is allowed; else the base.
     this.viewport.stepBloom(dt, heard.fresh && !s.reducedMotion ? heard.mid : 0);
-    if (objectSpeed > 0 && !s.hidden) {
-      this.stage.updateObject(dt * objectSpeed, s.spin === 'cw' ? 1 : -1, s, s.floating);
-    }
+    const spin = s.spin === 'cw' ? 1 : -1;
+    const turning = objectSpeed > 0 && !s.hidden;
+    if (turning) this.stage.updateObject(dt * objectSpeed, spin, s, s.floating);
+    this.stage.stepTrail(dt, spin, turning);
     if (backgroundSpeed > 0) {
       // Sound frequency: a beat starts the background's own key reaction in the middle of the
       // screen. The beat detector allows at most two a second.

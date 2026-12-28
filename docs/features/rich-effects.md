@@ -85,8 +85,12 @@ Four things are always on, at High and above:
 - Water falls upward: drops of light lift off the water into the foot of the ring (47 at High, 120 at
   Very high, 280 and 42 embers at Ultra).
 - Space ripple: a silent wave leaves the hole every 20 s and bends the sky and the water it passes.
-- Light pulled away: thin streams of the shape's light curl off it into the ring. They need only the
-  shape, so they stay with Reflection at 0. The Mobius strip has no fixed outline and sheds none.
+- Light pulled away: thin streams of the shape's light curl off it into the ring. They trail behind
+  the shape's turn and follow its Direction setting; a change of direction unwinds them through
+  straight streams in about 0.6 s. A shape that stands still (speed 0, reduced motion or Wheel off)
+  keeps the side of its last turn. The cube turns about its vertical axis, and its streams follow
+  Direction the same way. They need only the shape, so they stay with Reflection at 0. The Mobius
+  strip has no fixed outline and sheds none.
 - Cursor ripples: a moving cursor leaves small ripples behind it on the water, each alive for 1.6 s,
   at most 16 at once.
 
@@ -111,7 +115,7 @@ A thumbnail shows the High picture without drops, ripples, streams or reflection
   hole is `black-hole.ts` (the scene and the High shader), `black-hole-gas.ts` (Very high and Ultra),
   `black-hole-glsl.ts` (what they share) and `black-hole-drops.ts`.
 - [reflection.ts](../../apps/web/src/viewport/reflection.ts): what the Black hole reads to mirror the
-  shape. The stage writes it each frame.
+  shape, and which way its shed light curls (`stepTrail` in the stage). The stage writes it each frame.
 - [registry.ts](../../apps/web/src/backgrounds/registry.ts): the four enchanted versions, and
   `drawsEnchanted`.
 - [gravity-glsl.ts](../../apps/web/src/backgrounds/gravity-glsl.ts): the bend, shared with the

@@ -220,20 +220,22 @@ vec4 shapeReflection(float x, float depth, float yw, vec2 ripple) {
 /**
  * "Light pulled away": a veil of the shape's light drawn off its outline inside the hole. From each
  * pixel it looks back along a logarithmic spiral for the silhouette, so all the light curls the same
- * way. A thumbnail has none.
+ * way. \`uSwirl\` is signed: light further out left earlier, so it lags behind the object's turn
+ * (positive for a clockwise one). The filaments lie on the same spiral and turn with the outline, so
+ * that their drift outwards reads as trailing. A thumbnail has none.
  */
 export const VEIL_GLSL = /* glsl */ `
 #ifndef TILE
 #define VEIL_TAPS 14
-// How far back it looks, how fast the light dies on the way, and how far it curls.
+// How far back it looks, and how fast the light dies on the way.
 #define VEIL_REACH 0.135
 #define VEIL_FALL 0.036
-#define VEIL_SWIRL 1.15
 // Each of the two flow phases lives this long; a whole number of them fits the loop.
 #define VEIL_PHASE 12.0
 
 uniform float uPresence;
 uniform float uLoose;
+uniform float uSwirl;
 
 // Fine filaments that lie along the spiral (u is constant on it) and flow outward, broken up
 // along their length so that they drift like smoke and never close into grooves.
@@ -266,7 +268,7 @@ vec3 veil(vec2 q) {
     total += weight;
     float at = r - back;
     if (at <= 0.01) continue;
-    float a = angle + VEIL_SWIRL * log(at / r);
+    float a = angle + uSwirl * log(at / r);
     vec2 p = vec2(cos(a), sin(a)) * at / uShape.z;
     vec2 local = vec2(uSilRot.x * p.x + uSilRot.y * p.y, uSilRot.x * p.y - uSilRot.y * p.x);
     if (max(abs(local.x), abs(local.y)) >= EXTENT) continue;
@@ -275,7 +277,7 @@ vec3 veil(vec2 q) {
   // The last faint trace is cut, so that the hole stays black between the streams.
   float drawn = max(sum / total - 0.2, 0.0) * 1.25;
   if (drawn <= 0.002) return vec3(0.0);
-  float u = angle - VEIL_SWIRL * log(r);
+  float u = angle - atan(uSilRot.y, uSilRot.x) - uSwirl * log(r);
   float t0 = mod(uTime, VEIL_PHASE);
   float t1 = mod(uTime + VEIL_PHASE * 0.5, VEIL_PHASE);
   float w0 = 1.0 - abs(t0 / VEIL_PHASE * 2.0 - 1.0);
