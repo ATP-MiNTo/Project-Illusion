@@ -16,7 +16,7 @@ export const POSITION_LABELS: Readonly<Record<Settings['bubblePosition'], string
 const QUALITY_NAMES: Readonly<Record<Settings['quality'], string>> = {
   auto: 'Auto',
   ultra: 'Ultra',
-  max: 'Max',
+  max: 'Very high',
   high: 'High',
   medium: 'Medium',
   low: 'Low',

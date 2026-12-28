@@ -243,3 +243,20 @@ describe('effectiveRichFps', () => {
     }
   });
 });
+
+describe('the reflection slider', () => {
+  it('defaults to the middle, also for saves made before it', () => {
+    expect(DEFAULT_SETTINGS.reflection).toBe(50);
+    expect(parseSettings({}).reflection).toBe(50);
+    expect(parseSettings({ background: 'fraser', enchant: true }).reflection).toBe(50);
+  });
+
+  it('goes from 0 to 100 in steps of 5', () => {
+    for (const reflection of [0, 5, 85, 100]) {
+      expect(parseSettings({ reflection }).reflection).toBe(reflection);
+    }
+    for (const reflection of [-5, 105, 33, '50', null]) {
+      expect(parseSettings({ reflection }).reflection).toBe(50);
+    }
+  });
+});

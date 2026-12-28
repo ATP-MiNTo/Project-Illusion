@@ -1,6 +1,7 @@
 import type { BackgroundId } from '@pi/schema';
 import { ShaderBackground } from './base.ts';
 import type { ShaderBackgroundOptions } from './base.ts';
+import { BLACK_HOLE_SCENE } from './rich/black-hole.ts';
 import { RichBackground } from './rich/rich-background.ts';
 import type { RichOptions } from './rich/scene.ts';
 import { SEA_SCENE } from './rich/sea.ts';
@@ -202,12 +203,15 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // Spin kick: neighbouring rings turn faster for a moment. The offset wraps at one black and
   // white pair of dashes, a tenth of a turn. At most 0.84 rad/s on top of the idle
   // turn keeps the dashes inside the flash rule at 2x. The dashes stay black and white.
-  entry('fraser', 'Fraser spiral', {
-    fragment: FRASER,
-    sound: 'time',
-    period: 120,
-    reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
-  }),
+  enchantable(
+    entry('fraser', 'Fraser spiral', {
+      fragment: FRASER,
+      sound: 'time',
+      period: 120,
+      reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
+    }),
+    BLACK_HOLE_SCENE,
+  ),
 ];
 
 export function findBackground(id: BackgroundId): BackgroundEntry {

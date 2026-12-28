@@ -29,9 +29,9 @@ const entry = (id: string, name = id, over: Partial<ReturnType<typeof defaultLoo
 });
 
 describe('the look fields', () => {
-  it('are the 36 settings a person sees, all of them real settings', () => {
-    expect(LOOK_KEYS).toHaveLength(36);
-    expect(new Set(LOOK_KEYS).size).toBe(36);
+  it('are the 37 settings a person sees, all of them real settings', () => {
+    expect(LOOK_KEYS).toHaveLength(37);
+    expect(new Set(LOOK_KEYS).size).toBe(37);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
     for (const global of ['quality', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);
@@ -208,6 +208,24 @@ describe('dust detail and the frame rate in a look', () => {
   it('saves the dust detail and leaves the frame rate global', () => {
     expect(lookOf({ ...DEFAULT_SETTINGS, dustDetail: 80 }).dustDetail).toBe(80);
     expect('richFps' in lookOf(DEFAULT_SETTINGS)).toBe(false);
+  });
+});
+
+describe('the reflection in a look', () => {
+  it('is a look field that loads as the middle from old presets', () => {
+    expect(defaultLook().reflection).toBe(50);
+    const old = [{ id: 'old', name: 'Old', look: { background: 'fraser', enchant: true } }];
+    const stored = JSON.stringify({ version: LOOKS_STORAGE_VERSION, looks: old });
+    expect(parseLooksStored(stored)[0]?.look.reflection).toBe(50);
+    expect(parseLooksStrict(old)?.[0]?.look.reflection).toBe(50);
+  });
+
+  it('is carried by a preset, and a bad one is refused on import', () => {
+    const look = lookOf({ ...DEFAULT_SETTINGS, reflection: 15 });
+    expect(presetPatch({ id: 'a', name: 'A', look }).reflection).toBe(15);
+    const stored = serialiseLooks([{ id: 'a', name: 'A', look }]);
+    expect(parseLooksStored(stored)[0]?.look.reflection).toBe(15);
+    expect(parseLooksStrict([{ id: 'x', name: 'X', look: { reflection: 33 } }])).toBeNull();
   });
 });
 

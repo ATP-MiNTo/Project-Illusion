@@ -264,3 +264,20 @@ describe('Every setting presets in a file', () => {
     refused(text({ settings: {} }, 2), 'invalid-values');
   });
 });
+
+describe('the reflection in an imported file', () => {
+  it('is the middle for a file made before it, settings and presets alike', () => {
+    const got = parseSettingsImport(
+      file({ looks: [{ id: 'old', name: 'Old', look: { background: 'fraser', enchant: true } }] }),
+    );
+    expect(got.ok && got.settings.reflection).toBe(50);
+    expect(got.ok && got.looks?.[0]?.look.reflection).toBe(50);
+  });
+
+  it('is kept from a preset that carries it', () => {
+    const got = parseSettingsImport(
+      file({ looks: [{ id: 'dim', name: 'Dim', look: { reflection: 15 } }] }),
+    );
+    expect(got.ok && got.looks?.[0]?.look.reflection).toBe(15);
+  });
+});

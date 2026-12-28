@@ -33,12 +33,12 @@ travelling light's position in 3D.
 - [shape-object.ts](../../apps/web/src/objects/shape-object.ts): spin, bob, travelling light, white dwarf halo, Gravity silhouette.
 - [shadow.ts](../../apps/web/src/objects/shadow.ts): soft drop shadow baked from a blurred silhouette,
   drawn first into one antialiased target (twice the field size, up to 4 samples) so the edge moves
-  smoothly. The field size is 256 px, or 512 px at Max and Ultra (a new baker when the level crosses
-  between 256 and 512; Max and Ultra share one); the blur steps are in UV, so the spread in object units is the same.
+  smoothly. The field size is 256 px, or 512 px at Very high and Ultra (a new baker when the level crosses
+  between 256 and 512; Very high and Ultra share one); the blur steps are in UV, so the spread in object units is the same.
 - [cube-object.ts](../../apps/web/src/objects/cube-object.ts): the cube as a depth-tested 3D mesh
   at the rest pose of the owner's reference (tilt 24.2 degrees, turned 36 degrees, vertical squash 0.835), turntable spin about
   the vertical axis, bob, travelling light, shadow, halo and Gravity fields.
-- [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 216 by 14 at Max, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
+- [mobius-object.ts](../../apps/web/src/objects/mobius-object.ts): real 3D strip (144 by 10 segments, 216 by 14 at Very high, 288 by 20 at Ultra, from `ObjectEnv.mobiusSegments`) shaded from the
   theme tones.
 - [star-fx.ts](../../apps/web/src/objects/star-fx.ts) and [star-pieces.ts](../../apps/web/src/objects/star-pieces.ts):
   White dwarf and Gravity, see [star-look.md](star-look.md). Every object also gives Gravity its
@@ -103,10 +103,11 @@ How the impossible joins are built:
   second at 1x, at most one per frame at the fastest speed. The Gravity field (the bar-outline wide
   target) is baked at every change of angle, once per update, so the bend turns as smoothly as the
   cube; that is one antialiased silhouette render at twice the field size (512 px at High, 1024 px at
-  Max and Ultra) and five blur passes at the field size per frame, but only while Gravity
+  Very high and Ultra) and five blur passes at the field size per frame, but only while Gravity
   is on (`star.bend` above 0) and the cube turns. While the bend is 0 the field is not baked; its
   baked angle then differs from the cube's, and `gravityTexture()` bakes it once before it is read
-  again. Each field keeps its own last-baked angle. When the turn stops, one last bake at the stopped
+  again. While the Black hole shows (`star.mirror` above 0) the field is baked the same way, for the
+  reflection ([rich-effects.md](rich-effects.md)). Each field keeps its own last-baked angle. When the turn stops, one last bake at the stopped
   angle; `restPose()` bakes the rest pose. The fields are also rebaked after a lost graphics
   context. Pose angle is always 0, since the baked field already holds the turn.
   The White dwarf halo mask is its own wide target, baked from a solid box of the frame's outer size

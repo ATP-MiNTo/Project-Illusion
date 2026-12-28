@@ -60,7 +60,8 @@ included; the shortcut recorder takes every key while it listens, see
 reacts, because a space inside the menu is already ignored. Cursor presence ends when the pointer
 leaves the page or the window loses focus. With the Cursor switch off (`cursorReactions` false)
 `present` stays false and pointer moves are ignored, so cursor effects ease out as if the pointer had
-left. With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
+left. The enchanted Fraser spiral also reads the pointer as it is, to leave ripples on its water
+([rich-effects.md](rich-effects.md)). With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
 pending ones are cleared when it is turned off. The app sets both through
 `setCursorEnabled`, `setKeyboardEnabled` and `setBeatsEnabled` (Sound frequency) from store subscriptions;
 backgrounds are unchanged. The wallpaper (background mode, see [background-mode.md](background-mode.md)) passes false to the first two whatever is saved (a runtime override, never saved), so it ignores the cursor and the keyboard; the sound reactions stay.

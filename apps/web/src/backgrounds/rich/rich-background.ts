@@ -1,4 +1,4 @@
-import { Color, Vector2 } from 'three';
+import { Color, Vector2, Vector4 } from 'three';
 import type { WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { InputSource } from '../../input/input-source.ts';
 import { SOUND_SPEED_GAIN } from '../base.ts';
@@ -35,6 +35,10 @@ export class RichBackground implements BackgroundInstance {
     px: 0,
     py: 0,
     presence: 0,
+    cursorX: 0,
+    cursorY: 0,
+    cursor: false,
+    clock: 0,
     sound: 0,
     ages: new Float32Array(MAX_INSTANCES),
     count: 0,
@@ -51,6 +55,9 @@ export class RichBackground implements BackgroundInstance {
   private sceneWidth = 0;
   private sceneHeight = 0;
   private detail: SceneDetail = 'light';
+  private grade: 'high' | 'max' | 'ultra' = 'high';
+  /** All zero: no mask. A new Vector4 has 1 in `w`, which would switch it on. */
+  private readonly glowMask = { value: new Vector4(0, 0, 0, 0) };
 
   constructor(
     private readonly env: BackgroundEnv,
@@ -58,7 +65,7 @@ export class RichBackground implements BackgroundInstance {
   ) {
     this.period = options.period;
     this.palette = new ScenePalette(env.theme, env.fx, 'background');
-    this.post = new ScenePost(sceneComposite(env.gravity), options.depth);
+    this.post = new ScenePost(sceneComposite(env.gravity, this.glowMask), options.depth);
     this.reactions = new ReactionStack({ life: options.life, gap: REACTION_GAP });
     this.frame.time = options.still;
   }
@@ -69,8 +76,16 @@ export class RichBackground implements BackgroundInstance {
   }
 
   private built(): RichScene {
-    this.scene ??= this.options.create(this.palette.uniforms, this.detail);
+    if (!this.scene) {
+      this.scene = this.options.create(this.palette.uniforms, this.detail, this.env);
+      this.scene.setGrade?.(this.grade);
+    }
     return this.scene;
+  }
+
+  setGrade(grade: 'high' | 'max' | 'ultra'): void {
+    this.grade = grade;
+    this.scene?.setGrade?.(grade);
   }
 
   private rebuild(detail: SceneDetail): void {
@@ -129,6 +144,10 @@ export class RichBackground implements BackgroundInstance {
     f.px += (input.x * 2 - 1 - f.px) * follow;
     f.py += (1 - input.y * 2 - f.py) * follow;
     f.presence += ((input.present ? 1 : 0) - f.presence) * follow;
+    f.cursorX = input.x * 2 - 1;
+    f.cursorY = 1 - input.y * 2;
+    f.cursor = input.present;
+    f.clock += Math.max(0, dt);
     this.reactions.update(frame, f.time, input);
   }
 
@@ -147,7 +166,9 @@ export class RichBackground implements BackgroundInstance {
     const width = Math.max(1, Math.round(out.x * scale));
     const height = Math.max(1, Math.round(out.y * scale));
     const samples =
-      this.detail === 'full' ? Math.min(FULL_SAMPLES, renderer.capabilities.maxSamples) : 0;
+      this.detail === 'full' && this.options.samples !== false
+        ? Math.min(FULL_SAMPLES, renderer.capabilities.maxSamples)
+        : 0;
     const to = this.post.target(renderer, width, height, samples);
     const scene = this.built();
     if (width !== this.sceneWidth || height !== this.sceneHeight) {
@@ -158,6 +179,7 @@ export class RichBackground implements BackgroundInstance {
     this.palette.sync();
     this.feed();
     scene.update(this.frame);
+    scene.mask?.(this.glowMask.value);
 
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColour);
@@ -165,7 +187,8 @@ export class RichBackground implements BackgroundInstance {
     renderer.setRenderTarget(to);
     renderer.clear();
     renderer.render(scene.scene, scene.camera);
-    this.post.finish(renderer, target, out.x, out.y, this.options.bloom, this.options.exposure);
+    const bloom = scene.bloom ?? this.options.bloom;
+    this.post.finish(renderer, target, out.x, out.y, bloom, this.options.exposure);
     renderer.setClearColor(this.clearColour, alpha);
   }
 

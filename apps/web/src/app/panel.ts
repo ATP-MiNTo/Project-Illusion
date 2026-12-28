@@ -4,6 +4,7 @@ import { buildTriangle } from '@pi/geometry';
 import {
   DUST_DETAIL_STEP,
   QUALITY_IDS,
+  REFLECTION_STEP,
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
@@ -101,7 +102,7 @@ export interface PanelHandle {
 const QUALITY_LABELS: Readonly<Record<string, string>> = {
   auto: 'Auto',
   ultra: 'Ultra',
-  max: 'Max',
+  max: 'Very high',
   high: 'High',
   medium: 'Medium',
   low: 'Low',
@@ -906,6 +907,25 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const enchantOnlyText = `Enchant works with ${enchantable.slice(0, -1).join(', ')} and ${enchantable.at(-1) ?? ''}.`;
   const enchantNote = el('p', { class: 'note' });
   enchantNote.hidden = true;
+  // How strong the black hole mirrors the object: shown with the Fraser spiral enchanted.
+  const reflectionText = (v: number): string =>
+    v === 0 ? 'Off' : v < 50 ? 'Fainter' : v > 50 ? 'Stronger' : 'Default';
+  const reflection = createSlider({
+    label: 'Reflection',
+    className: 'slider-stops',
+    min: 0,
+    max: 100,
+    step: REFLECTION_STEP,
+    value: state.reflection,
+    stops: ['Off', 'Strong'],
+    format: reflectionText,
+    onInput: (v) => {
+      ctx.preview({ reflection: v });
+    },
+    onChange: (v) => {
+      ctx.commit({ reflection: v });
+    },
+  });
 
   // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
   const soundPulseObjectRow = createTile(
@@ -983,6 +1003,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // 13. Performance: quality and the frame rate of the rich effects.
   const quality = createSegmented<QualityId>({
     label: 'Quality',
+    // Two rows: six in a row would cut "Very high" off in a narrow menu.
+    columns: 3,
     items: QUALITY_IDS.map((id) =>
       id === 'ultra'
         ? { id, label: 'Ultra', content: glitchText('Ultra') }
@@ -1016,7 +1038,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
   const richFpsNote = el('p', {
     class: 'note',
-    text: 'Needs Max or Ultra, where it is on by default.',
+    text: 'Needs Very high or Ultra, where it is on by default.',
   });
 
   // 14. Bottom: figures, switches, footer.
@@ -1401,6 +1423,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         soundHueBackgroundRow,
       ),
       enchantNote,
+      reflection.root,
       soundSensitivityBackground.root,
     ),
   );
@@ -2003,11 +2026,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
-  // Gravity runs at High, Max and Ultra only. The switch stays free; the hint says why nothing shows.
+  // Gravity runs at High, Very high and Ultra only. The switch stays free; the hint says why nothing shows.
   store.subscribe(
     (s) => s.level === 'low' || s.level === 'medium',
     (short) => {
-      gravityRow.root.title = short ? 'Gravity runs at High, Max and Ultra quality' : '';
+      gravityRow.root.title = short ? 'Gravity runs at High, Very high and Ultra quality' : '';
     },
     { immediate: true },
   );
@@ -2246,6 +2269,22 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       enchantRow.root.title = off ? enchantOnlyText : '';
       // A try left open on a tile that just greyed out (the tray changed the background).
       if (off && trying?.tile === enchantRow) endTry(true);
+    },
+    { immediate: true },
+  );
+  // The reflection slider: greyed below High, where the Enchant note above it says why.
+  store.subscribe(
+    (s) => `${s.background}|${String(s.enchant)}|${s.quality}|${s.level}|${String(s.reflection)}`,
+    () => {
+      const s = store.get();
+      reflection.setHidden(s.background !== 'fraser' || !s.enchant);
+      reflection.setDisabled(belowRich(s));
+      reflection.setValue(s.reflection);
+      reflection.setValueText(reflectionText(s.reflection));
+      reflection.input.setAttribute(
+        'aria-valuetext',
+        `${String(s.reflection)} of 100, ${reflectionText(s.reflection)}`,
+      );
     },
     { immediate: true },
   );

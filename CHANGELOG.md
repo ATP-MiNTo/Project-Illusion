@@ -8,6 +8,20 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.4.0] - 2026-12-28
+
+### Added
+
+- Enchant for the Fraser spiral: a black hole over dark water, with drops that rise into the ring, a
+  space ripple, the shape's light pulled away, ripples behind the cursor and the shape mirrored on the
+  water.
+- A "Reflection" slider for how strongly the black hole mirrors the shape.
+
+### Changed
+
+- The quality level "Max" is now called "Very high". Saved settings keep working.
+- A saved look with the Fraser spiral and Enchant on now shows the black hole at High and above.
+
 ## [1.3.1] - 2026-12-28
 
 ### Changed

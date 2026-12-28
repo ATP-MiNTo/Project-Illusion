@@ -240,14 +240,16 @@ export class CubeObject implements ObjectInstance {
    * Bakes what has moved, each at most once. The shadow waits for `step` radians. The halo field
    * waits for `step` too, but only while the halo shows (`star.halo`). The Gravity field is baked
    * at every change of angle, so the bend turns smoothly with the box, but only while the bend
-   * shows (`star.bend`): one 256 px silhouette render and five blur passes per frame, only while
-   * Gravity is on and the box turns. A field that is not showing is left alone, and since its
-   * baked angle then differs from the box's, it is baked once when it is next needed.
+   * shows (`star.bend`) or the black hole mirrors the box (`star.mirror`): one 256 px silhouette
+   * render and five blur passes per frame, only then and while the box turns. A field that is not
+   * showing is left alone, and since its baked angle then differs from the box's, it is baked once
+   * when it is next needed.
    */
   private bakeMoved(step: number): void {
     if (turnApart(this.angle, this.bakedAngle) > step) this.bakeShadow();
     const star = this.env.star;
-    if (this.wideTarget && star.bend.value > 0 && this.angle !== this.bakedWideAngle) {
+    const wanted = star.bend.value > 0 || star.mirror.value > 0;
+    if (this.wideTarget && wanted && this.angle !== this.bakedWideAngle) {
       this.bakeWideField(this.wideTarget);
     }
     if (

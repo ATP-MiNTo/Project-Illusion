@@ -4,6 +4,7 @@ import type { InputSource } from '../input/input-source.ts';
 import type { ColourFx } from '../viewport/colour-fx.ts';
 import type { GravityField } from '../viewport/gravity.ts';
 import type { ObjectFeed } from '../viewport/object-feed.ts';
+import type { ReflectionField } from '../viewport/reflection.ts';
 import type { RenderTheme } from '../viewport/theme.ts';
 
 export interface BackgroundEnv {
@@ -14,6 +15,8 @@ export interface BackgroundEnv {
   readonly gravity: GravityField;
   /** Where the object is, for the scenes that answer to it. Thumbnails pass one that stays put. */
   readonly object: ObjectFeed;
+  /** The object's mirror image, for the black hole. Thumbnails pass one that stays off. */
+  readonly reflection: ReflectionField;
 }
 
 /**
@@ -48,6 +51,8 @@ export interface BackgroundInstance {
   readonly clock?: number;
   /** Self drawn backgrounds only: the full version (true) or the light one. */
   setFull?(full: boolean): void;
+  /** Self drawn backgrounds only: which of High, Very high and Ultra. */
+  setGrade?(grade: 'high' | 'max' | 'ultra'): void;
   /** Self drawn backgrounds only: frees the drawing targets; the next draw makes them again. */
   release?(): void;
   /** Self drawn backgrounds only: compiles the shader programs before the first draw. */
