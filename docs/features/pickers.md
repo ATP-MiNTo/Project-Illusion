@@ -4,7 +4,7 @@ Status: Built. PRD: [5.4](../PRD.md#54-pickers). Spec: [7](../TECH_SPEC.md#7-obj
 
 ## Purpose
 
-Choose an object from a one-line scrolling row and a background from a grid of four columns, with 3D
+Choose an object from a grid of six columns and a background from a grid of four, with 3D
 thumbnails.
 
 ## Data model
@@ -13,15 +13,14 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
 
 ## Code map
 
-- [pickers.ts](../../apps/web/src/app/pickers.ts): the object row (arrows, drag, wheel) and the
-  background grid.
-- Placement (0.27.0): the object picker is in the Shape section and the background picker in the Scene section of the Customise studio ([app-shell.md](app-shell.md)); the object row keeps its radiogroup name "Object" and the tile `data-id`. The row's arrows are measured when its section shows. The Home look cards use the `look` tile kind of the same `Thumbnails`, asked for only while Home shows.
+- [pickers.ts](../../apps/web/src/app/pickers.ts): the object and background grids.
+- Both are on the Look page ([settings-overlay.md](settings-overlay.md)); the object grid keeps its radiogroup name "Object" and the tile `data-id`. The Home cards use the `look` tile kind of the same `Thumbnails`, asked for only while Home shows.
 - [thumbnails.ts](../../apps/web/src/viewport/thumbnails.ts): thumbnail render, cache and the one
   live preview.
 
 ## Key flows
 
-1. Thumbnails render when the panel first opens and the Shape (objects) or Scene (backgrounds) section of the Customise studio first shows (0.27.0: the picker tiles are no longer asked for on Home), then again after a colour change ends (a slider
+1. Thumbnails render when the panel first opens and the Look page first shows, then again after a colour change ends (a slider
    release or a preset click). A colour change only marks tiles due: each joins a queue once, keeps
    its old image, and is drawn one per animation frame while the panel is open (the frame loop's
    preview hook runs the queue; nothing else runs a timer or a frame). Each finished tile updates its
@@ -34,7 +33,7 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
    context is lost.
 2. Hover or keyboard focus: a live preview of that tile only, a slight grow, neighbours shrink.
    Since 0.28.0 the Home preset cards use the same machinery: `Thumbnails.startLookPreview(look, canvas)` plays a whole look (its background and object in its own colours, speeds, spin and direction; no effects) in a canvas over the card's picture; see [app-shell.md](app-shell.md).
-3. Object row: arrows, cursor drag, trackpad or wheel. Selection and focus scroll into view.
+3. Both grids: click, or the arrow keys.
 4. A thumbnail is drawn into one 288 by 216 (twice the size a tile shows at, so a 2x screen is sharp) render target on the main renderer, read into one
    Backgrounds are drawn as a scaled-down piece of the screen (0.28.0): `setSize(720, 540, 288/720)`, so the pattern keeps readable proportions instead of looking zoomed or tiny. A look tile or preview of a look with `rainbowObject` or `rainbowBackground` draws that layer in rainbow: the shared thumbnail `ColourFx` uniforms (rainbow 1, a hue clock) are set for the draw only and put back at once; the live preview advances the hue clocks at the look's colour speeds (`advanceHue`). Picker tiles keep the base colour.
    reused buffer and put straight into the tile's canvas with `putImageData` (no PNG, no `<img>`,
@@ -62,7 +61,7 @@ None.
 
 No extra WebGL context. One live preview at most, redrawn at 30 per second at most from
 accumulated real time (the pixel readback stalls the GPU), and it reuses one buffer, so a preview
-frame allocates nothing. A drag past 4 px does not select. An object-row arrow shows only while tiles are scrolled out of view on its side. The
+frame allocates nothing. The
 hover effect is subtle and not clipped (the row has padding for it). The preview time is real time,
 not the layer's speed. Tile instances are disposed with the app, and when the graphics context is
 restored (the instances are made again when next needed, and every requested tile is queued to be drawn again). The trade is
@@ -78,10 +77,9 @@ particles and small targets, which are freed after each still.
 ## Tests
 
 Playwright (`e2e/pickers.spec.ts`, own describe with `reducedMotion: 'no-preference'`): hovering a Scene tile in Customise changes its live canvas over time.
-Planned: unit for drag versus click. Playwright: arrows at both ends, drag, selection. Tests are not
-written yet (deferred by the owner).
+Planned: Playwright for the arrow keys. Not written yet.
 
 ## Known gaps and decisions
 
-Only the object row scrolls for now. Thumbnails are redrawn only after a colour change ends, not
+Thumbnails are redrawn only after a colour change ends, not
 during a drag, and one per frame, so tiles lag behind the colour for a moment (up to 17 frames).

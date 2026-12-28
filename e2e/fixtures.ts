@@ -1,12 +1,17 @@
 import { test as base, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-/** Every test fails on a console error or an uncaught page error. */
-export const test = base.extend<{ page: Page }>({
-  page: async ({ page }, use) => {
+/**
+ * Every test fails on a console error or an uncaught page error. A file that stubs a refusal names
+ * that one message in `allowedError`.
+ */
+export const test = base.extend<{ page: Page; allowedError: RegExp | null }>({
+  allowedError: [null, { option: true }],
+  page: async ({ page, allowedError }, use) => {
     const problems: string[] = [];
     page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(`console: ${message.text()}`);
+      if (message.type() !== 'error' || allowedError?.test(message.text()) === true) return;
+      problems.push(`console: ${message.text()}`);
     });
     page.on('pageerror', (error) => {
       problems.push(`page error: ${error.message}`);

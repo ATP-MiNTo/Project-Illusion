@@ -10,10 +10,10 @@ test('White dwarf and Gravity switch on and off for every object', async ({ page
   await page.locator('button.customise-btn').click();
 
   for (const id of OBJECTS) {
-    await page.locator('.studio-nav-item[data-section=shape]').click();
-    await expect(page.locator('#studio-shape')).toBeVisible();
+    await page.locator('.shell-nav-item[data-page=look]').click();
+    await expect(page.locator('#page-look')).toBeVisible();
     await page.locator(`button.tile[data-id="${id}"]`).click();
-    await page.locator('.studio-nav-item[data-section=effects]').click();
+    await page.locator('.shell-nav-item[data-page=effects]').click();
     for (const name of ['white-dwarf', 'gravity']) {
       const row = page.locator(`label:has(#${name})`);
       const input = page.locator(`#${name}`);

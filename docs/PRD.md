@@ -37,13 +37,12 @@ terminal and opens in Chrome, Edge, Firefox or Safari (macOS). The page often ha
 Full-screen background, one object centred, burger button top left. The button expands with a
 transition into a larger panel. The product name is "Project Illusion".
 
-The menu has two views in the same panel: Home and the Customise studio (the App view became the Advanced section of the studio in 0.28.0). The header and a
-shared bottom (the fullscreen note and the footer) stay in place; the middle changes. Opening the
-menu always lands on Home. The view is not saved.
+The menu has two views in the same panel: Home and Customise. Opening the menu always lands on Home.
+The view is not saved. The fullscreen note and the footer are in both.
 
 Home (340 px wide). Header row: close button "X" on the left; logo (a small endless triangle,
-spinning slowly) and "Project Illusion"; then two icon buttons: hide or show the object (an eye with
-a slash hides it, a plain eye reveals it) and fullscreen (four rounded corner brackets). Separator line. Then:
+spinning slowly) and "Project Illusion"; then the fullscreen button
+(four rounded corner brackets). Separator line. Then:
 
 1. "Presets": a grid of cards, each a small picture of a saved preset and its name. The saved presets, or
    the four starters while none was ever saved (see [presets.md](features/presets.md)). A click applies the preset; the card of the preset
@@ -52,49 +51,51 @@ a slash hides it, a plain eye reveals it) and fullscreen (four rounded corner br
    focus) deletes the preset after a question, the starters too; they do not come back. "Random" (a random
    object, background and colours) sits under the grid. No confirmation text is shown on Home
 2. "Quick changes": "Calm ↔ Lively" (one slider for the motion of the object and the background
-   together), "Colour" (one hue for both) and "Size" (50% to 150%)
-3. "Customise…", which opens the studio
+   together), "Colour" (one hue for both) and "Strength"
+3. "Customise…", which opens Customise, and a gear that opens it on General
 
-Customise (600 px wide, narrower in a narrow window). Header: close, "Customise", "Back" (to Home) and "Save as new preset".
-A side list: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced; one section shows at a time, each
-with a line of text. In a narrow window the list sits on top. Under every section, at the bottom, a "Save as new preset" button
-opens a name field (Enter saves, Escape cancels; at 24 presets it says so); it only adds a preset from the
-settings as they are now and applies nothing.
+Customise (up to 780 px wide and the window's height): a side list in two groups, "Picture" (Presets,
+Look, Motion, Effects) and "App" (General, Background mode, Screensaver, Performance,
+Notifications), and one page at a time, with "Back" (to Home) and a close button. The settings window
+and the settings overlay show the same pages. A page that does not apply is not listed. Every short
+choice is a segmented control whose selector can be dragged; it applies on release.
 
-- Shape: the object picker (one scrolling row), Size, the "Floating" switch (section 5.2) and the hide or show button
-- Scene: the background picker (8, in a grid of four)
-- Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
+- Presets: the saved presets and "Save as new preset", which opens a dialog with a name, "Picture
+  only" or "Every setting", and a list of what will be saved (see [presets.md](features/presets.md))
+- Look, Shape: the object grid (six columns), Size and "Hide the object"
+- Look, Scene: the background grid (8, four columns)
+- Look, Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
-- Motion: an "Object | Background" switch; the motion slider of that layer and its "Colour speed"
+- Motion: a "Settings for" Object or Background control; the motion slider of that layer and its "Colour speed"
   slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
-  object direction button ("Swivel" for the cube, "Wheel" for the shapes: clockwise or counter-clockwise on each click) and the Background half the
-  Direction button (section 5.3), each between the motion slider and Colour speed
-- Effects: an "Object | Background" switch, then picture tiles that switch on and off: Breathe,
+  object direction control ("Swivel" for the cube, "Wheel" for the shapes) and the Background half the
+  Direction control (section 5.3), each between the motion slider and Colour speed
+- Effects: the same "Settings for" control, then picture tiles that switch on and off: Breathe,
   Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background (after its "Enchant" tile, greyed with a note on a background without it, section 5.3), and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
   note "Trying <name>. Click to keep it."; a click keeps it and leaving puts it back. A touch tap
   just toggles. The Sound tiles do not try
-- Reactions: tiles for Cursor and Keyboard (both on by default), "Sound level" and "Sound frequency"
+- Effects, Reactions: tiles for Cursor and Keyboard (both on by default), "Sound level" and "Sound frequency"
   (both off by default), the "Sound sensitivity" slider and a status line (section 5.3)
-- Sound: a "Show music bubble" row (the label on the left, the switch on the right; default on). While it is off the
-  rest folds away. Below it: the "Auto-hide music bubble" switch (default off), the "Position" picker
-  (a small rectangle for the screen with six squares: Top left, Top centre, Top right, Bottom left, Bottom centre, Bottom right; default Bottom
-  right) and a status line: "Music info is not available on this system.", "Nothing playing", "Playing from <app>" or
-  "Playing" (section 5.8)
+- General: "Settings shortcut" (desktop app; default Ctrl+Alt+I, with Record, Reset and Turn off),
+  "App mode" (desktop app), "Auto-hide menu button" (default off), "Check for updates daily" (desktop
+  app, default on), "Start on sign in" (desktop app), "Settings window opacity" (background mode), a
+  "Settings file" row (Export, Import…, Reset), in window mode the "Music bubble" section ("Show
+  music bubble", default on; "Auto-hide music bubble", default off; "Position", six choices, default
+  Bottom right; a status line, section 5.8), the project link and "Delete data…". Inside the scene it
+  also has "All settings", which opens the settings window
+- Background mode (desktop app in background mode): the three pause and slow switches, the screens (a
+  click shows that screen's number on it) and "Span one scene across all screens"
+- Screensaver (desktop app): the switch, "After", "Look" and "Preview"
+- Performance: "Quality" (section 5.6), "Enchant, Liquid and Stardust at 60 fps" and the CPU and
+  memory figures
+- Notifications: "Show notifications" and "Picture reacts to notifications", listed only while the
+  app can connect to HomeBase (section 5.9)
 
-Advanced (the last Customise section; it was the App view before 0.28.0). The "Menu" group: the app mode (desktop
-app only), the auto-hide menu button toggle (default off), in the desktop app only the "Check for
-updates daily" switch (default on) and the "All settings" button. Then "Performance": "Quality" label
-with the current quality beside it, then the quality slider; "Update interval" label with the current
-interval beside it, then the interval slider (both interval lines only when quality is Auto; the saved
-interval still applies in manual modes); CPU and memory figures. Then "Notifications": a "Show
-notifications" switch at the right end of the heading and the "Notification reactions" switch with a
-status line, hidden until the app can connect to HomeBase (section 5.9).
-
-Hidden object: while the object is hidden, the Shape section shows only its heading row with the eye
-button and a note; the object picker, Size and Floating fold away with a short height and opacity
+Hidden object: while the object is hidden, Shape shows only its heading, a note and the switch;
+the object grid and Size fold away with a short height and opacity
 transition (instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
 its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when
 the object is shown. In Motion and Effects the Object option is disabled and Background shows. Nothing is saved beyond the `hidden` setting, and showing
@@ -106,8 +107,8 @@ screen is being kept awake, default on, section 5.7) and the app version. In the
 holds an update pill, which shows the update state, checks for updates when clicked and opens the
 update dialog when there is an update (section 6.2).
 
-The current view and section are not saved. Closing the menu leaves them; opening it returns to Home.
-Customise opens on the section used last in this session and returns to Shape on reload.
+The view and the page are not saved. Closing the menu leaves them; opening it returns to Home.
+Customise opens on the page used last in this session.
 
 Until a feature's milestone (section 8), its row shows as a disabled placeholder: the object picker
 (M3), the background picker (M4), size, colour, motion sliders, rotation, hide and auto-hide (M5),
@@ -317,19 +318,20 @@ Liquid and Stardust at 60 fps" switch at Max and Ultra.
 
 ### 5.6 Quality
 
-- Slider with a dot thumb and stops `Auto`, `Ultra`, `Max`, `High`, `Medium`, `Low`. Default Auto, shown as
-  for example `Auto (High)`.
-- Update interval slider with a dot thumb and stops `5`, `15`, `25`, `50`, `100` seconds, default
-  15. Hidden unless quality is Auto. The saved interval still sets the helper poll in manual modes.
+- A segmented control: `Auto`, `Ultra`, `Max`, `High`, `Medium`, `Low`. Default Auto; inside the
+  scene a line says which level Auto is running.
+- Choosing Max or Ultra turns "Enchant, Liquid and Stardust at 60 fps" on; High and below run them
+  at 30 and the switch is off.
+- The system reading is taken every 15 s.
 - Max is sharper and has no frame cap: it supersamples backgrounds (4 samples per pixel), draws the
   object through a 4 sample layer, uses finer shadows and Mobius strip, and dithers, but has no
   motion blur, glow or Display P3. It is allowed only on mains power: on battery or unknown
-  power it is greyed out and the slider passes over it. A machine with no battery counts as mains.
+  power it is greyed out. A machine with no battery counts as mains.
   If Max is chosen and power is battery or unknown, it runs High, shows why, and returns to Max when
   mains is confirmed. Unplugging while on Max does the same.
 - Ultra is a manual level above Max: all of Max, plus motion blur on fast backgrounds, an 8 sample
   object with a soft glow, a finer Mobius strip and Display P3 where available. It is never picked by Auto and, like Max, is allowed only on mains power (greyed out
-  and passed over together with Max; on battery or unknown power it runs High and shows why).
+  together with Max; on battery or unknown power it runs High and shows why).
 - Auto follows system CPU use, memory use and the app's own frame timing.
 
 Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
@@ -341,15 +343,17 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
   awake itself, the pill still reads "Screen awake" and its tooltip says "kept by the app". With the
   setting off the page holds no lock and the pill reads "Screen can sleep".
 - Fullscreen from the icon button in the panel header.
+- In the desktop app the settings shortcut opens the menu as a floating window over the desktop; it
+  is dragged by its header and Escape or its close button shuts it.
 - Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
-  be switched off in the panel (Customise, Reactions). Input must be designed so more sources can be
+  be switched off in the panel (Customise, Effects). Input must be designed so more sources can be
   added. Sound is such a source: beats arrive through the same queue (section 5.3).
 - Sound capture starts only while a sound option is on, the tab is visible and quality is not Low,
   and stops within 2 s when none applies.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - The music bubble is described in section 5.8.
 - Settings are remembered. Sliders save on release, not during the drag; buttons save on click.
-- The colour layer chosen in the Colour section is not remembered; the panel starts on Both. A save from
+- The colour layer chosen under Colour is not remembered; the panel starts on Both. A save from
   before 0.5.0 that holds one colour fills both the object and the background colour.
 - With the system "reduce motion" setting on, the object, the background and the colour start
   stopped for that session, and the colour starts at the base colour. Saved speeds are not
@@ -381,10 +385,10 @@ failed) while the app runs, a small dark pill appears in the top right corner fo
 of message, its title and, when there is one, its body, then fades. Several messages show one after
 the other (up to 5 wait). It can be dismissed by click, Enter, Escape or its close button. A failed
 CI run has a red accent and a merged pull request a green one. Each message also gives the
-background a short reaction (a few presses at fixed points). Two switches in Customise > Advanced, "Show
-notifications" and "Notification reactions", turn them off. Messages more than 10 minutes old when
-they arrive are never shown. Run without HomeBase (no token), the Notifications section of the
-panel is hidden until the app can connect. See [notifications.md](features/notifications.md).
+background a short reaction (a few presses at fixed points). Two switches on the Notifications page, "Show
+notifications" and "Picture reacts to notifications", turn them off. Messages more than 10 minutes old when
+they arrive are never shown. Run without HomeBase (no token), the Notifications page
+is not listed until the app can connect. See [notifications.md](features/notifications.md).
 
 ## 6. Non-Functional Requirements
 
@@ -466,18 +470,18 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Penrose stairs | Removed |
 | Backgrounds | All animated: eight illusions, three of them with an Enchant effect (1.2.0) |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
-| Direction (object) | One button, clockwise or counter-clockwise, for the shapes that turn (three with Wheel on, and the cube with Swivel on) |
-| Panel order | Home: Presets, Quick changes, Customise. Customise: Shape, Scene, Colour, Motion, Effects, Reactions, Sound, Advanced (Menu, Performance, Notifications) |
+| Direction (object) | One two-way control, clockwise or counter-clockwise, for the shapes that turn (three with Wheel on, and the cube with Swivel on) |
+| Panel order | Home: Presets, Quick changes, Customise. Customise: Presets, Look, Motion, Effects, General, Background mode, Screensaver, Performance, Notifications |
 | Object while the panel is open | Moves to the centre of the uncovered area |
 | Fraser spiral | Concentric rings of tilted black and white dashes on a flat middle tone, not dimmed |
 | Cafe wall motion | Neighbouring rows slide opposite ways |
-| Colour | The object and the background each have a preset, hue and strength, chosen by a selector in the Colour section. Breathe and Rainbow tiles per layer (Effects) and a Colour speed per layer (Motion) are in Customise. The panel stays a fixed neutral grey (0.5.0) |
+| Colour | The object and the background each have a preset, hue and strength, chosen by a selector under Colour. Breathe and Rainbow tiles per layer (Effects) and a Colour speed per layer (Motion) are in Customise. The panel stays a fixed neutral grey (0.5.0) |
 | Object effects | Two independent switches: White dwarf, and Gravity, which bends the background round the object's own shape at High and above. The Sun look was dropped (0.5.0) |
 | Stack | Vite, TypeScript, Three.js, no React |
 | Platforms | Desktop, macOS and Windows |
 | Resource readings | Local helper, since a web page cannot read them |
 | Media control | Through the same helper, with zero-trust request checks, a fixed list of six actions and no other power (0.6.0) |
-| Frame timing in Auto | Reacts within seconds regardless of the interval |
+| Frame timing in Auto | Reacts within seconds, without waiting for the next 15 s reading |
 | Sound reactions | The helper meters the system audio (numbers only) for the background and colour reactions (0.7.0); sound effects played by the app stay out |
 | Notifications | HomeBase pushes signed messages from apps it runs, such as PRDashboards, to the helper, which relays cleaned text to the page as a toast and a short background reaction (0.8.0) |
 | Versioning | Bump on every merge; a major bump only on the owner's word |

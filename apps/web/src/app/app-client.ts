@@ -1,4 +1,11 @@
-import { LOOK_ID_PATTERN } from '@pi/schema';
+import {
+  LOOK_ID_PATTERN,
+  isSaverAfter,
+  isSaverLook,
+  isSeeThrough,
+  parseShortcut,
+} from '@pi/schema';
+import type { AppPrefs, SaverAfter, SaverLook, SeeThrough } from '@pi/schema';
 import { CLIENT_HEADERS } from '../media/media-poller.ts';
 
 export type AppMode = 'window' | 'background';
@@ -14,9 +21,6 @@ export interface AppInfo {
   /** The screensaver window is showing. */
   readonly saver: boolean;
 }
-
-/** Where the app starts: the mode it was last in, or always the window or the background. */
-export type StartIn = 'last' | 'window' | 'background';
 
 /** What a screen other than the main one shows: the same look, nothing, or a preset's look. */
 export type ScreenShows = 'same' | 'nothing' | `look:${string}`;
@@ -43,9 +47,10 @@ export interface AppStartup {
   readonly desktop: boolean;
   /** The system starts the app at sign-in (read from the system each time). */
   readonly autostart: boolean;
-  readonly startIn: StartIn;
-  /** Window mode only, and only when the system started the app: the window stays hidden. */
-  readonly startHidden: boolean;
+  /** The settings shortcut, or null when it is off. */
+  readonly shortcut: string | null;
+  /** False when the system refused the shortcut, for example at start. */
+  readonly shortcutActive: boolean;
   /** The connected screens (empty outside background mode and where there are none to list). */
   readonly screens: readonly ScreenInfo[];
   /** One scene across all the screens is on (it only takes effect where `canSpan`). */
@@ -60,17 +65,6 @@ export interface AppStartup {
   /** Percent the settings window shows the desktop through (background mode). */
   readonly seeThrough: SeeThrough;
 }
-
-/** The minutes of idle time before the screensaver opens. */
-export const SAVER_AFTER_CHOICES = [1, 5, 10, 15, 30] as const;
-export type SaverAfter = (typeof SAVER_AFTER_CHOICES)[number];
-/** The percent the settings window may be see-through: 0 to 75 in steps of 5. */
-export const SEE_THROUGH_CHOICES = [
-  0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75,
-] as const;
-export type SeeThrough = (typeof SEE_THROUGH_CHOICES)[number];
-/** What the screensaver shows: the current look, or a preset's look. */
-export type SaverLook = 'same' | `look:${string}`;
 
 export type AppCommand = 'next-object' | 'next-background';
 
@@ -126,21 +120,6 @@ function isShows(value: unknown): value is ScreenShows {
   );
 }
 
-function isSaverAfter(value: unknown): value is SaverAfter {
-  return SAVER_AFTER_CHOICES.some((n) => n === value);
-}
-
-export function isSeeThrough(value: unknown): value is SeeThrough {
-  return SEE_THROUGH_CHOICES.some((n) => n === value);
-}
-
-function isSaverLook(value: unknown): value is SaverLook {
-  return (
-    value === 'same' ||
-    (typeof value === 'string' && value.startsWith('look:') && LOOK_ID_PATTERN.test(value.slice(5)))
-  );
-}
-
 function pixels(value: unknown, min: number): value is number {
   return (
     typeof value === 'number' && Number.isInteger(value) && value >= min && value <= MAX_PIXELS
@@ -185,8 +164,8 @@ export function parseAppStartup(data: unknown): AppStartup {
   return {
     desktop: d.desktop === true,
     autostart: d.autostart === true,
-    startIn: d.startIn === 'window' || d.startIn === 'background' ? d.startIn : 'last',
-    startHidden: d.startHidden === true,
+    shortcut: parseShortcut(d.shortcut),
+    shortcutActive: d.shortcutActive === true,
     screens: parseScreens(d.screens),
     span: d.span === true,
     canSpan: d.canSpan === true,
@@ -266,16 +245,6 @@ export async function setAutostart(on: boolean): Promise<boolean> {
   return (await request(`/api/app/autostart/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
 }
 
-/** `POST /api/app/start-in/<where>`: true when the app took it (202). */
-export async function setStartIn(where: StartIn): Promise<boolean> {
-  return (await request(`/api/app/start-in/${where}`, 'POST'))?.status === 202;
-}
-
-/** `POST /api/app/start-hidden/on|off`: true when the app took it (202). */
-export async function setStartHidden(on: boolean): Promise<boolean> {
-  return (await request(`/api/app/start-hidden/${on ? 'on' : 'off'}`, 'POST'))?.status === 202;
-}
-
 /**
  * `POST /api/app/screen/<n>/same|nothing|look/<id>`: what screen `index` (1 to 7) shows. True when
  * the app took it (202).
@@ -321,6 +290,61 @@ export async function setSaverLook(look: SaverLook): Promise<boolean> {
 /** `POST /api/app/saver/preview`: true when the app took it (202) and opens the saver. */
 export async function previewSaver(): Promise<boolean> {
   return (await request('/api/app/saver/preview', 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/screen/<n>/number` (0 is the main screen): shows the screen's number on it. */
+export async function showScreenNumber(index: number): Promise<boolean> {
+  if (!Number.isInteger(index) || index < 0 || index > 7) return false;
+  return (await request(`/api/app/screen/${String(index)}/number`, 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/overlay/close`: hides the settings overlay. */
+export async function closeOverlay(): Promise<boolean> {
+  return (await request('/api/app/overlay/close', 'POST'))?.status === 202;
+}
+
+/** `POST /api/app/overlay/drag`: the app drags the overlay with the pressed pointer. */
+export async function dragOverlay(): Promise<boolean> {
+  return (await request('/api/app/overlay/drag', 'POST'))?.status === 202;
+}
+
+/**
+ * `POST /api/app/shortcut/...`: the status the app answered (202 taken, 409 refused by the
+ * system, 429 too soon), or 0 when it did not answer.
+ */
+async function shortcutRequest(tail: string): Promise<number> {
+  return (await request(`/api/app/shortcut/${tail}`, 'POST'))?.status ?? 0;
+}
+
+export async function setShortcut(combo: string): Promise<number> {
+  return parseShortcut(combo) === null ? 0 : shortcutRequest(`set/${combo}`);
+}
+
+export async function resetShortcut(): Promise<number> {
+  return shortcutRequest('default');
+}
+
+export async function turnShortcutOff(): Promise<number> {
+  return shortcutRequest('off');
+}
+
+/** While on, the app lets the keys through to the page. */
+export async function recordShortcut(on: boolean): Promise<number> {
+  return shortcutRequest(on ? 'record/on' : 'record/off');
+}
+
+/**
+ * `POST /api/app/apply/<on|off>/<after>/<same|id>/<see-through>`: the screensaver and opacity of an
+ * "Every setting" preset in one write. The status the app answered (202 taken, 409 refused, 429
+ * too soon), or 0 when it did not answer or a value is not one it takes.
+ */
+export async function applyAppPrefs(p: AppPrefs): Promise<number> {
+  if (!isSaverAfter(p.saverAfter) || !isSaverLook(p.saverLook) || !isSeeThrough(p.seeThrough)) {
+    return 0;
+  }
+  const look = p.saverLook === 'same' ? 'same' : p.saverLook.slice(5);
+  const path = `/api/app/apply/${p.saverOn ? 'on' : 'off'}/${String(p.saverAfter)}/${look}/${String(p.seeThrough)}`;
+  return (await request(path, 'POST'))?.status ?? 0;
 }
 
 /** `POST /api/app/delete-data`: true when the app took it (202) and is about to quit. */

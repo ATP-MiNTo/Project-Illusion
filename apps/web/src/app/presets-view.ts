@@ -2,7 +2,7 @@ import {
   LOOKS_MAX,
   LOOK_NAME_MAX,
   activeLookId,
-  lookKey,
+  everyOf,
   lookOf,
   makeLookId,
   uniqueLookName,
@@ -12,7 +12,16 @@ import { saveLooks } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { el, icon } from './dom.ts';
-import { applyLook, deleteLook, listLooks, saveLook } from './looks.ts';
+import {
+  applyLook,
+  createLookVersion,
+  deleteLook,
+  listLooks,
+  readAppPrefs,
+  saveLook,
+} from './looks.ts';
+import { openSaveDialog } from './preset-dialog.ts';
+import { presetSummary } from './preset-summary.ts';
 import type { LookThumbSource } from './settings-thumbs.ts';
 
 export interface PresetsContext {
@@ -20,6 +29,9 @@ export interface PresetsContext {
   readonly thumbs: LookThumbSource;
   /** Sets state and saves it: one commit for every field of a look. */
   commit(patch: Partial<Settings>): void;
+  appApplied(): void;
+  /** Where the dialogs go: inside the menu. */
+  readonly host: HTMLElement;
 }
 
 export interface PresetsView {
@@ -32,19 +44,15 @@ export interface PresetsView {
   hide(): void;
 }
 
-let counter = 0;
-
 /**
- * The Presets page of the settings window: a grid of the saved looks, each a tile drawn from its
- * own fields, a name and a "…" menu (Apply, Rename, Update from current look, Duplicate, Delete),
- * and a "Save current look as" box. Clicking a tile applies the look as one saved commit. The
- * card of the look that equals the current settings shows a check and `aria-current`. Looks are
- * written only by one of these actions (the starters are only shown until then). Text goes in
- * through `textContent` only.
+ * The Presets page: the count and "Save as new preset", then a grid of the saved presets, each a
+ * tile drawn from its own look, a name, a delete button and a "…" menu (Apply, Rename, Update from
+ * current look, Duplicate, Delete). Clicking a tile applies the preset. The card of the preset
+ * that equals the current settings shows a check and `aria-current`. Presets are written only by
+ * one of these actions (the starters are only shown until then). Text goes in through
+ * `textContent` only.
  */
 export function createPresetsView(ctx: PresetsContext): PresetsView {
-  counter += 1;
-  const uid = `presets-${String(counter)}`;
   let entries: LookEntry[] = listLooks();
   const cards = new Map<string, HTMLElement>();
   const applyButtons = new Map<string, HTMLButtonElement>();
@@ -56,32 +64,21 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
     status.textContent = text;
   };
 
-  const nameInput = el('input', {
-    class: 'text-input',
-    attrs: {
-      type: 'text',
-      id: `${uid}-name`,
-      'aria-label': 'Preset name',
-      maxlength: String(LOOK_NAME_MAX),
-      autocomplete: 'off',
-      placeholder: 'Name',
-    },
-  });
   const saveButton = el('button', {
-    class: 'wide-btn look-save-btn',
-    text: 'Save',
+    class: 'btn save-new-btn',
+    text: 'Save as new preset',
     attrs: { type: 'button' },
   });
   const count = el('p', { class: 'note' });
   const grid = el('div', { class: 'look-grid', attrs: { role: 'list' } });
   const empty = el('p', {
     class: 'note',
-    text: 'No presets yet. Save the current look to keep it here.',
+    text: 'No presets. Save one with the button above.',
   });
 
   const updateSaveState = (): void => {
     const full = entries.length >= LOOKS_MAX;
-    saveButton.disabled = full || nameInput.value.trim() === '';
+    saveButton.disabled = full;
     count.textContent = full
       ? `${String(entries.length)} of ${String(LOOKS_MAX)}. Delete one to save another.`
       : `${String(entries.length)} of ${String(LOOKS_MAX)} presets`;
@@ -90,7 +87,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
 
   /** Which card is the current look: the first look whose fields equal the settings'. */
   const markActive = (): void => {
-    const active = activeLookId(entries, lookOf(ctx.store.get()));
+    const active = activeLookId(entries, ctx.store.get());
     for (const [id, card] of cards) {
       const on = id === active;
       card.classList.toggle('is-active', on);
@@ -122,7 +119,14 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
   };
 
   const apply = (entry: LookEntry): void => {
-    applyLook(ctx, entry);
+    applyLook(
+      {
+        ...ctx,
+        appFailed: () =>
+          say("The screensaver and window opacity of this preset couldn't be changed."),
+      },
+      entry,
+    );
     say(`Applied ${entry.name}.`);
   };
 
@@ -185,6 +189,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
       ),
       name,
       look: { ...entry.look },
+      ...(entry.every ? { every: entry.every } : {}),
     };
     const at = entries.findIndex((e) => e.id === entry.id);
     const next = [...entries];
@@ -199,6 +204,7 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
         title: `Delete "${entry.name}"?`,
         text: ['The current look will stay as-is, and the preset will be permanently removed.'],
         buttons: [{ id: 'delete', label: 'Delete', kind: 'danger' }],
+        host: ctx.host,
       });
       if (answer !== 'delete') return;
       // Read again: the other window may have changed the list.
@@ -216,12 +222,23 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
     })();
   };
 
+  /** The preset keeps its kind: picture only, or every setting. */
   const updateFromCurrent = (entry: LookEntry): void => {
-    const look = lookOf(ctx.store.get());
-    if (store(entries.map((e) => (e.id === entry.id ? { ...e, look } : e)))) {
-      say(`Updated ${entry.name} from the current look.`);
-    }
-    render();
+    void (async () => {
+      const app = entry.every ? ((await readAppPrefs()) ?? entry.every.app) : undefined;
+      const settings = ctx.store.get();
+      const next: LookEntry = {
+        ...entry,
+        look: lookOf(settings),
+        ...(entry.every ? { every: everyOf(settings, app) } : {}),
+      };
+      // Read again: the other window may have changed the list.
+      entries = listLooks();
+      if (store(entries.map((e) => (e.id === entry.id ? next : e)))) {
+        say(`Updated ${entry.name} from the current look.`);
+      }
+      render();
+    })();
   };
 
   const openMenu = (
@@ -235,13 +252,14 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
       return;
     }
     closeMenu(false);
-    const isCurrent = activeLookId([entry], lookOf(ctx.store.get())) !== null;
+    const isCurrent = activeLookId([entry], ctx.store.get()) !== null;
     const items: { text: string; disabled?: boolean; run: () => void }[] = [
       { text: 'Apply', run: () => apply(entry) },
       { text: 'Rename', run: () => rename(entry, label) },
       {
         text: 'Update from current look',
-        disabled: isCurrent,
+        // The app's screensaver and opacity are not in the settings, so they may differ.
+        disabled: isCurrent && !entry.every?.app,
         run: () => updateFromCurrent(entry),
       },
       { text: 'Duplicate', disabled: entries.length >= LOOKS_MAX, run: () => duplicate(entry) },
@@ -302,7 +320,12 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
         'span',
         { class: 'look-label' },
         el('span', { class: 'look-check', attrs: { 'aria-hidden': 'true' } }, icon('check', 14)),
-        label,
+        el(
+          'span',
+          { class: 'look-text' },
+          label,
+          ...(entry.every ? [el('span', { class: 'look-kind', text: 'Every setting' })] : []),
+        ),
       ),
     );
     open.addEventListener('click', () => {
@@ -321,7 +344,18 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
       },
       icon('more', 18),
     );
-    const card = el('div', { class: 'look-card', attrs: { role: 'listitem' } }, open, more);
+    const del = el(
+      'button',
+      {
+        class: 'look-delete',
+        attrs: { type: 'button', 'aria-label': `Delete ${entry.name}`, title: 'Delete' },
+      },
+      icon('close', 14),
+    );
+    del.addEventListener('click', () => {
+      remove(entry);
+    });
+    const card = el('div', { class: 'look-card', attrs: { role: 'listitem' } }, open, more, del);
     more.addEventListener('click', () => {
       openMenu(entry, more, card, label);
     });
@@ -345,69 +379,55 @@ export function createPresetsView(ctx: PresetsContext): PresetsView {
     markActive();
   };
 
-  const saveCurrent = (): void => {
-    const outcome = saveLook(entries, nameInput.value, lookOf(ctx.store.get()));
-    if (outcome.status === 'saved') {
-      entries = outcome.entries;
-      nameInput.value = '';
-      say(`Saved ${outcome.entry.name}.`);
-    } else if (outcome.status === 'failed') {
-      say("Presets couldn't be saved.");
-    }
-    render();
+  let opening = false;
+  const openSave = async (): Promise<void> => {
+    // A second click while the app is being read would open a second dialog.
+    if (opening) return;
+    opening = true;
+    status.textContent = '';
+    const app = await readAppPrefs();
+    opening = false;
+    openSaveDialog({
+      host: ctx.host,
+      rows: (every) => presetSummary(ctx.store.get(), every, app, entries),
+      onSave: (name, every) => {
+        const settings = ctx.store.get();
+        // Read again: the other window may have changed the list.
+        const outcome = saveLook(
+          listLooks(),
+          name,
+          lookOf(settings),
+          every ? everyOf(settings, app) : undefined,
+        );
+        if (outcome.status === 'saved') {
+          entries = outcome.entries;
+          say(`Saved as ${outcome.entry.name}.`);
+        } else if (outcome.status === 'failed') {
+          say("Presets couldn't be saved.");
+        }
+        render();
+      },
+    });
   };
-
-  nameInput.addEventListener('input', updateSaveState);
-  nameInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !saveButton.disabled) {
-      e.preventDefault();
-      saveCurrent();
-    }
+  saveButton.addEventListener('click', () => {
+    void openSave();
   });
-  saveButton.addEventListener('click', saveCurrent);
   document.addEventListener('pointerdown', (e) => {
     if (menu && e.target instanceof Node && !menu.root.contains(e.target)) {
       closeMenu(false);
     }
   });
 
-  // The look changes from anywhere (a slider, a tray command, another window): the check follows.
-  ctx.store.subscribe((s) => lookKey(lookOf(s)), markActive);
+  // The settings change from anywhere (a slider, a tray command, another window): the check follows.
+  ctx.store.subscribe(createLookVersion(), markActive);
 
   const root = el(
     'div',
     { class: 'presets-view' },
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': `${uid}-list-heading` } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', {
-          class: 'section-title',
-          text: 'Your presets',
-          attrs: { id: `${uid}-list-heading` },
-        }),
-      ),
-      grid,
-      empty,
-      status,
-    ),
-    el(
-      'section',
-      { class: 'section', attrs: { 'aria-labelledby': `${uid}-save-heading` } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', {
-          class: 'section-title',
-          text: 'Save current look as',
-          attrs: { id: `${uid}-save-heading` },
-        }),
-      ),
-      el('div', { class: 'look-save' }, nameInput, saveButton),
-      count,
-    ),
+    el('div', { class: 'row' }, count, saveButton),
+    grid,
+    empty,
+    status,
   );
 
   render();

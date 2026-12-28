@@ -24,9 +24,6 @@ export type FinishId = (typeof FINISH_IDS)[number];
 export const QUALITY_IDS = ['auto', 'ultra', 'max', 'high', 'medium', 'low'] as const;
 export type QualityId = (typeof QUALITY_IDS)[number];
 
-export const INTERVALS = [5, 15, 25, 50, 100] as const;
-export type Interval = (typeof INTERVALS)[number];
-
 export const SPIN_IDS = ['cw', 'ccw'] as const;
 export type Spin = (typeof SPIN_IDS)[number];
 
@@ -97,7 +94,6 @@ export interface Settings {
   bubblePosition: BubblePosition;
   size: number;
   quality: QualityId;
-  interval: Interval;
   /** Desktop app only: ask for a newer release at start and every 24 hours (the pill always can). */
   updateCheck: boolean;
   /** Keep the screen awake while the page shows. */
@@ -169,7 +165,6 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   bubblePosition: 'bottomRight',
   size: 1,
   quality: 'auto',
-  interval: 15,
   updateCheck: true,
   screenAwake: true,
   bgPauseFullscreen: true,
@@ -177,6 +172,24 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   bgSlowCovered: true,
   richFps: 30,
 };
+
+const isTopQuality = (q: QualityId): boolean => q === 'max' || q === 'ultra';
+
+/**
+ * The 60 fps switch follows a change of quality: it turns on when Max or Ultra is chosen from a
+ * lower level (or Auto), off below them, and stays as it is between Max and Ultra.
+ */
+export function qualityPatch(from: QualityId, to: QualityId): Partial<Settings> {
+  if (!isTopQuality(to)) return { quality: to, richFps: 30 };
+  return isTopQuality(from) ? { quality: to } : { quality: to, richFps: 60 };
+}
+
+/** The frame rate Enchant and the finishes get: 60 only with Max or Ultra chosen and the switch on. */
+export function effectiveRichFps(
+  settings: Pick<Settings, 'quality' | 'richFps'>,
+): Settings['richFps'] {
+  return isTopQuality(settings.quality) && settings.richFps === 60 ? 60 : 30;
+}
 
 const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).includes(v));
 
@@ -228,7 +241,6 @@ export const fieldSchemas = {
   bubblePosition: z.enum(BUBBLE_POSITION_IDS),
   size: z.number().min(SIZE_MIN).max(SIZE_MAX),
   quality: z.enum(QUALITY_IDS),
-  interval: z.union([z.literal(5), z.literal(15), z.literal(25), z.literal(50), z.literal(100)]),
   updateCheck: z.boolean(),
   screenAwake: z.boolean(),
   bgPauseFullscreen: z.boolean(),
@@ -338,7 +350,6 @@ export function parseSettings(raw: unknown): Settings {
     bubblePosition: field(source, 'bubblePosition', d.bubblePosition),
     size: field(source, 'size', d.size),
     quality: field(source, 'quality', d.quality),
-    interval: field(source, 'interval', d.interval),
     updateCheck: field(source, 'updateCheck', d.updateCheck),
     screenAwake: field(source, 'screenAwake', d.screenAwake),
     bgPauseFullscreen: field(source, 'bgPauseFullscreen', d.bgPauseFullscreen),

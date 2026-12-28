@@ -123,12 +123,11 @@ previews live without a storage write.
 | `bubblePosition` | `topLeft`, `topCentre`, `topRight`, `bottomLeft`, `bottomCentre`, `bottomRight` (`BUBBLE_POSITION_IDS`) | `bottomRight` |
 | `size` | 0.5 to 1.5 | 1 |
 | `quality` | `auto`, `ultra`, `max`, `high`, `medium`, `low` | `auto` |
-| `interval` | 5, 15, 25, 50, 100 | 15 |
 | `updateCheck` | boolean (desktop app only) | true |
 | `screenAwake` | boolean | true |
 
 A saved `object` of `trident`, which no longer exists, fails its own field and falls back to
-`triangle`. The level Auto picks is never saved. The panel view and studio section are runtime state and are never saved. The
+`triangle`. The level Auto picks is never saved. The menu's view and page are runtime state and are never saved. The
 storage version stays 1: a field missing from an older entry falls back to its default alone. A saved
 `colourSpeed` from before the colour speed split is not a field: it is only the fallback of
 `objectColourSpeed` and `backgroundColourSpeed`.
@@ -161,7 +160,7 @@ Auto from system CPU:
 - Memory above 90% lowers the level by one.
 - A reading that calls for a lower level applies at once. Raising needs two readings in a row at
   least 5 points below the limit.
-- Frame timing: about 3 s of sustained overload lowers one level, whatever the interval. It never
+- Frame timing: about 3 s of sustained overload lowers one level, without waiting for a reading. It never
   raises above what readings allow. After a calm period of 60 s the frame limit lifts one step; if
   that fails, double the wait, up to 16 minutes.
 - Compute Pressure `cpu` (Chromium): `serious` caps at Medium, `critical` forces Low.
@@ -436,10 +435,10 @@ once. Clicks are ignored while a command is in flight.
 - Next: sends `next`, then `play` when the player was paused, so the new song plays.
 - Play and pause: `toggle`.
 
-The page asks once per interval, in every quality mode (manual modes need it for the figures and
-Max gating), never overlapping, and not while hidden. The interval is the saved `interval` setting,
-also in manual modes, where the slider is hidden. Where the browser Battery Status API exists,
-use its events too, so unplugging applies at once.
+The page asks every 15 s (a constant, not a setting; an `interval` saved by an older version is
+ignored), in every quality mode (manual modes need it for the figures and Max gating), never
+overlapping, and not while hidden. Where the browser Battery Status API exists, use its events too,
+so unplugging applies at once.
 
 ### Wake
 
@@ -553,21 +552,23 @@ and may press the background's key reaction (see [notifications.md](features/not
 - `InputSource` gives pointer position, pointer presence and the pending key presses, each as a
   position on a keyboard layout (never the key itself), at most 8 waiting. Ignore keys used on the
   menu and modified shortcuts. Key effects stack in a fixed array of 8 instances per background.
-- The panel follows the order in [PRD 5.1](PRD.md#51-layout-and-menu): a header and a shared bottom
-  around two views (Home and the Customise studio, whose last section is Advanced), in one `aside.panel`. `view` and
-  `studioSection` are runtime state in the store; opening the menu resets the view to Home. The
-  studio widens the panel (`.panel.is-studio`, 600 px clamped to the window, no width transition so
-  the object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
+- The panel follows [PRD 5.1](PRD.md#51-layout-and-menu): two views in one `aside.panel`, Home and
+  Customise. Customise is the shell of [features/settings-overlay.md](features/settings-overlay.md):
+  a side list of pages and one page at a time, also used by the settings window and the overlay.
+  `view` and the shell's `page` are runtime state in the store; opening the menu resets the view to
+  Home. Customise widens the panel (`.panel.is-studio`, up to 780 px, no width transition so the
+  object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
   change plays a short CSS rise (transform and opacity only), instant with reduced motion, and moves
   focus to the control that replaces the pressed one. Home reads the saved presets once per open
   (`app/looks.ts` holds the list, apply, save and delete rules, shared with the settings window's Presets
   page; the last delete stores an empty list, so the starters never return) and keeps its cards until an id, name or look changes. The effect tiles keep their switch
   input and id, show the saved value while a hover or focus try previews the other one with
-  `preview` (restored on leave, blur, section or view change and close; a click commits it), and the
+  `preview` (restored on leave, blur, page or view change and close; a click commits it), and the
   sound tiles never try. Icon buttons are real buttons with accessible names. The header logo needs no
   second graphics context.
-- Sliders are native range inputs; the quality, interval and motion sliders are index based with
-  labelled stops and a dot thumb.
+- Sliders are native range inputs; the motion sliders are index based with labelled stops and a
+  dot thumb. Every option picker, Quality included, is the segmented control of
+  [features/pickers.md](features/pickers.md).
 - `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
   With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
   pending ones are cleared. Backgrounds are unchanged.
@@ -611,7 +612,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   edge (panel right plus 24 px, 0 when closed) to `setFreeLeft`, which sets one CSS variable;
   left positions sit at that edge, centre positions are centred in the free area, and the left
   edge animates over 320 ms only on a panel toggle. The Windows helper cleans the app id
-  (`friendlyAppName`). The Sound section of the studio has the "Music" group. Its Show switch sits at the right of the heading; the other rows fold away (`collapse`, `inert`) while it is off.
+  (`friendlyAppName`). General has the "Music bubble" section (window mode only): its switches and a 3 by 2 Position picker.
 - Wake lock: request when visible, request again on `visibilitychange`, keep one sentinel, show
   status. It stays on while both speeds are 0. It needs a secure context, which localhost is. With
   the Screen awake setting (`screenAwake`) off, the page releases its lock, requests none and sends

@@ -27,11 +27,13 @@ answer the state JSON of [updates.md](updates.md) here and `{"supported":false}`
 `POST /api/wake/on` and `/off` pass the page's "Screen awake" setting to the assertion (below).
 The app keeps four small files in its data folder, `<app data>/update/`: `pending.bin` and
 `pending.json` (an update saved for the next start, with its release signature), `whatsnew.json`
-and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)). A fifth, `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`, at most 4 KiB, written by temp file and rename; a file with only `mode` still works), keeps the app mode, the start choices and, from 0.25.0, what each screen shows and the span choice (see [background-mode.md](background-mode.md) and [screens.md](screens.md)).
+and, on Windows in install mode only, `install.exe` (see [updates.md](updates.md)). A fifth, `<app data>/app.json` (`{"mode":"window"|"background","shortcut":"<combo>"|"off","screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`, at most 4 KiB, written by temp file and rename; a file with only `mode` still works, and the `startIn` and `startHidden` of versions before 1.3.0 are ignored), keeps the app mode, the shortcut and, from 0.25.0, what each screen shows and the span choice (see [background-mode.md](background-mode.md) and [screens.md](screens.md)).
 
 From 0.23.0 the app also: (1) starts at sign-in on request (below), (2) saves the settings export, the one download it allows (below), (3) deletes its own data on request (below) and (4) shows the first-run welcome in its page (see [welcome.md](welcome.md)).
 
 From 0.21.0 the app has a tray icon (menu bar icon on macOS), a settings window and two modes; the `/api/app` routes (`GET /api/app`, `GET /api/app/stream`, `POST /api/app/mode/window`, `/background` and `POST /api/app/settings`) are answered here and by a stub in the Node helper. 0.23.0 adds `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`, `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off` and `POST /api/app/delete-data` (the Node helper answers 404 after the checks), and three fields in `GET /api/app`: `autostart`, `startIn`, `startHidden` (plus `desktop`, true here and false in the Node helper). 0.25.0 adds `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>` and `POST /api/app/span/on` and `/off`, and the fields `screens`, `span` and `canSpan` (see [screens.md](screens.md)). 0.26.0 adds `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same|<id>` and `/preview`, the idle thread and the saver window, and the fields `saverAvailable`, `saverOn`, `saverAfter`, `saverLook` and `saver` (see [screensaver.md](screensaver.md)). 1.1.0 adds `POST /api/app/see-through/<0 to 75, step 5>` and the field `seeThrough` (see [background-mode.md](background-mode.md)): the settings window is built transparent on Windows and macOS (the macOS build uses Tauri's `macos-private-api` feature) so the page can show the desktop through it in background mode (the page's Opacity slider, 25 to 100%, is sent as `seeThrough = 100 - opacity`).
+
+1.3.0 removes `start-in/*` and `start-hidden/*` and the fields `startIn` and `startHidden`, and adds the settings overlay, the recordable shortcut and the screen number label: `POST /api/app/overlay/close` and `/drag`, `POST /api/app/shortcut/set/<combo>`, `/off`, `/default`, `/record/on` and `/record/off`, `POST /api/app/screen/<0 to 7>/number`, `POST /api/app/apply/<on|off>/<1|5|10|15|30>/<same|look id>/<0 to 75 step 5>`, and the fields `shortcut` (a combination, or `null` when off) and `shortcutActive` (false when off or when the system refused it). See "Overlay, shortcut and number label" below.
 
 `Project Illusion --install-update` is install mode: no window, server or port; it installs the
 saved update and exits (0, 1, 75 or 76, see [updates.md](updates.md)). HomeBase runs it after it
@@ -63,7 +65,12 @@ stopped the app, on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`).
   product name, so a later product name change cannot stop the MSI upgrading older installs. The
   identifier `com.atpminto.illusion` and the upgrade code must never change: they tie installs,
   upgrades and app data together.
-- [desktop/](../../src-tauri/src/desktop/mod.rs) and [appmode.rs](../../src-tauri/src/appmode.rs): the windows of both modes, the settings window, the tray, the Ctrl+Alt+I shortcut (`tauri-plugin-global-shortcut`, Rust only, no capability), the wallpaper attach and the polling (see [background-mode.md](background-mode.md)). The `tray-icon` Tauri feature and the `Win32_System_StationsAndDesktops`, `Win32_UI_Shell` and `Win32_UI_WindowsAndMessaging` features of the `windows` crate are enabled for them.
+- [desktop/](../../src-tauri/src/desktop/mod.rs) and [appmode.rs](../../src-tauri/src/appmode.rs): the windows of both modes, the tray, the wallpaper attach and the polling (see [background-mode.md](background-mode.md)). The `tray-icon` Tauri feature and the `Win32_System_StationsAndDesktops`, `Win32_UI_Shell` and `Win32_UI_WindowsAndMessaging` features of the `windows` crate are enabled for them.
+- [desktop/panels.rs](../../src-tauri/src/desktop/panels.rs): the one thread of the settings window,
+  the settings overlay, the screen number label and the global shortcut
+  (`tauri-plugin-global-shortcut`, Rust only, no capability). [shortcut.rs](../../src-tauri/src/shortcut.rs):
+  the combination grammar, the saved choice and `Keeper`, what happens to the registration while the
+  page records (pure; the registrar and the time are passed in).
 - [lib.rs](../../src-tauri/src/lib.rs): `--port`, the single instance plugin, binding the port
   (a native error dialog and exit when busy), the runtime, the saved update applied before the
   window (`apply_pending`), the updater plugin (only with a complete config), the window with the
@@ -84,15 +91,19 @@ stopped the app, on a managed run (`HOMEBASE_DESKTOP_UPDATE=1`).
   (Windows.Media.Control on one worker thread) and [macos.rs](../../src-tauri/src/media/macos.rs)
   (`MacMedia`: Spotify, Music and YouTube Music in Chrome through `pgrep` and `osascript`; compiled on every system so its
   parser, player choice and cache are tested everywhere, only the process runner is macOS-only).
-- [wake.rs](../../src-tauri/src/wake.rs): keeps the display awake on macOS. `WakeHold` holds at most
-  one IOKit power assertion (`PreventUserIdleDisplaySleep`, named "Project Illusion is showing the
+- [wake.rs](../../src-tauri/src/wake.rs): keeps the display awake on macOS, and on Windows in
+  background mode. `WakeHold` holds at most one hold: on Windows a display power request
+  (`PowerCreateRequest`, `PowerSetRequest(PowerRequestDisplayRequired)`, cleared and closed on
+  drop), on macOS an IOKit power assertion (`PreventUserIdleDisplaySleep`, named "Project Illusion is showing the
   illusion", made through a hand-written `IOPMAssertionCreateWithName` and `IOPMAssertionRelease`
   binding with `CFString`s from `objc2-core-foundation`; no new crate) and flips the shared flag that
   `GET /api/wake` reads. It also keeps the page's wish (`wanted`, true by default) and the last
-  `showing` it was given: `sync(showing)` takes the assertion only when the window shows and the page
+  `showing` it was given: `sync(showing)` (the window mode's window) and `sync_wallpaper(showing)`
+  (background mode while not locked) take the hold only when something shows and the page
   wants it, and `set_wanted` (behind `POST /api/wake/on` and `/off`) applies a change at once with
   the last `showing`. The window hook is `keep_display_awake` in [lib.rs](../../src-tauri/src/lib.rs).
-  Compiled everywhere and tested with a fake source; only the IOKit calls are macOS-only.
+  Compiled everywhere and tested with a fake source; only the IOKit and power request calls are
+  platform code.
 - [audio/](../../src-tauri/src/audio/mod.rs): the capture lifecycle, [analyzer.rs](../../src-tauri/src/audio/analyzer.rs)
   (pure filters and maths, shared by both platforms), `windows.rs` (WASAPI loopback) and
   [macos.rs](../../src-tauri/src/audio/macos.rs) (`CoreAudioTap`: a Core Audio process tap through
@@ -168,14 +179,17 @@ run `--install-update`.
    tap, aggregate device or start says `needs-permission`; an unexpected tap format or no default
    output device says `unsupported`.
 8. Quit: closing the window ends the app; the streams end and the work stops.
-9. macOS display awake: a WKWebView refuses `navigator.wakeLock`, so the app holds the assertion
+9. Display awake. In background mode (Windows and macOS) the wallpaper's page cannot hold a wake
+   lock, so the app holds it while the mode is background, the session is not locked and the page
+   wants it; a change of mode or of the locked reading applies it at once. In window mode on macOS
+   a WKWebView refuses `navigator.wakeLock`, so the app holds the assertion
    itself while the main window is visible and not minimised. Tauri has no minimise event, so
    focus, resize and move events re-check `is_visible()` and `is_minimized()`, and one re-check
    1.5 s later (at most one waiting) catches a minimise whose animation had not finished. A
    minimised or hidden window releases it; restoring takes it again; exit releases it. The state
    is one `Arc<AtomicBool>` read by `GET /api/wake`, a guarded page route with exactly the checks of
-   the media state `GET`, answering `{"held":true|false}` and nothing else (Windows and Linux
-   always `false`). `POST /api/wake/off` (the page's "Screen awake" switch turned off) releases
+   the media state `GET`, answering `{"held":true|false}` and nothing else (Linux always `false`,
+   and Windows in window mode, where the page holds its own lock). `POST /api/wake/off` (the page's "Screen awake" switch turned off) releases
    the assertion at once and keeps it released while the window shows; `POST /api/wake/on` takes it
    again if the window shows. Both answer the same `{"held":...}`. The page asks once when its own
    lock is missing or refused (see
@@ -192,12 +206,10 @@ run `--install-update`.
   so uninstalling removes it. (The plugin also writes a `StartupApproved\Run` value with the same
   name; the uninstaller leaves that harmless value.) On macOS it is a LaunchAgent plist
   `~/Library/LaunchAgents/Project Illusion.plist` with the same argument. The system's entry is the
-  truth: `GET /api/app` reads `is_enabled` each time, and no file of ours keeps it. `--autostart` is
-  read in `lib.rs` like `--port` and goes nowhere else. Where the start is hidden (see
-  [background-mode.md](background-mode.md)) the tray's "Show Project Illusion" item and a second launch
-  show the window.
+  truth: `GET /api/app` reads `is_enabled` each time, and no file of ours keeps it. Nothing reads
+  `--autostart` since 1.3.0: a start at sign-in opens visibly in the mode last used, like any start.
 - The settings export is the only download. [download.rs](../../src-tauri/src/download.rs) decides:
-  the main and settings windows have an `on_download` hook that accepts only a `blob:` address of
+  the main, settings and overlay windows have an `on_download` hook that accepts only a `blob:` address of
   the app's own page (`blob:http://127.0.0.1:<port>/...`), sets the destination to the Downloads
   folder (`dirs::download_dir`) with the name `illusion-settings.json` (` (2)`, ` (3)`... when taken,
   nothing is overwritten) and refuses everything else. The page triggers it only on a click. On
@@ -221,6 +233,34 @@ run `--install-update`.
   settings too, and no extra uninstall hook is needed. It also works silently with `/DELETEAPPDATA`.
   The MSI has no such option: uninstalling it keeps the data (use "Delete data…" in the About page
   first). macOS and Linux have no uninstaller; "Delete data…" is the way there.
+
+### Overlay, shortcut and number label (1.3.0)
+
+The page's side is in [settings-overlay.md](settings-overlay.md). One thread
+([panels.rs](../../src-tauri/src/desktop/panels.rs)) takes one message at a time, so quick presses
+never build two windows and only one of the settings window and the overlay shows; the event loop's
+thread only sends it messages.
+
+- Shortcut: registered at start from `app.json` (default `ctrl-alt-i`; `off` registers nothing) and
+  toggles the overlay, in both modes, on the press only. A combination is `ctrl alt shift cmd` in
+  that order, each at most once, then one key, joined by `-` (`a`-`z`, `0`-`9`, `f1`-`f24`, the
+  named keys of [shortcut.rs](../../src-tauri/src/shortcut.rs)); it needs Ctrl, Alt or Cmd, or an
+  F-key. `cmd` is macOS only (409 elsewhere). A new one is registered, then saved, then the old one
+  dropped; a refusal (409) leaves the old one working.
+- Recording: `record/on` lets the shortcut go so the page can see the keys. It comes back on
+  `record/off`, on `set`, `off` or `default`, when the overlay or the settings window hides or
+  closes, and by itself 30 s after the last `record/on`.
+- Overlay (label `overlay`, `/?view=settings&overlay=1`): no title bar, always on top, off the
+  taskbar, not resizable, transparent on Windows and macOS, 980 by 700 logical pixels clamped to the
+  work area less 16, in the middle of the monitor that has the mouse (the primary one when that
+  cannot be told). Opening it hides the settings window and the other way round. It is hidden, not
+  destroyed, by the shortcut, `overlay/close` (409 when not showing) or a close request, and stays
+  open across a mode switch. `overlay/drag` calls the window's `start_dragging`.
+- Number label (label `screen-number`, `/?view=number&n=<1 to 8>`, background mode only): 190
+  logical pixels in the middle of that screen, no decorations or shadow, on top, off the taskbar,
+  takes no focus and lets clicks through. Shown once its page has loaded (Windows shows it with
+  `SetWindowPos` and `SWP_NOACTIVATE`), one at a time, gone after 2 s. Its label is not a wallpaper
+  label, so a rebuild or a mode switch never touches it.
 
 ## Outside calls
 
@@ -255,9 +295,11 @@ from Microsoft, and only when it is missing (Windows 10 and 11 normally have it)
   one at a time with at most 20 lines waiting (the oldest is dropped) and a `{}` heartbeat every 25 s
   only while it is open. The app stream (`GET /api/app/stream`) follows the same rules.
 - One thread polls the desktop state, only in background mode, and no window title is read or logged.
-- The start-up routes are exact paths with the same ordered checks; each group (start at sign-in,
-  start in, start hidden) allows one change in 1 s, and they answer 409 where the app has no such
-  choice (not Windows or macOS) or the system refused. Deleting data touches only `app.json` and the
+- The choice routes are exact paths with the same ordered checks; each group allows one change in
+  1 s (the preview one in 2 s, the number label one in 300 ms), and they answer 409 where the app
+  has no such choice (not Windows or macOS) or the system refused.
+- The overlay drag allows one start in 100 ms; all shortcut requests share one gap of 200 ms, and
+  `record/off` is never refused. A combination is never logged. Deleting data touches only `app.json` and the
   `update` folder of the app's own data folder.
 - The capture runs only while a stream is open. Time and the clock are passed in; no sleeps in the
   hot loops; the sample loop allocates nothing.
@@ -277,7 +319,8 @@ read), the envelope and `cleanText`, ISO time parsing, the hub and the
 page stream (heartbeat, 20 pending lines, one stream at a time), the audio lifecycle with a fake
 source (rate, stop after 2 s, restart gaps, dispose), the analyzer maths, the parsers, frame and
 body formatting, the media body, `friendly_app_name`, the macOS `osascript` output parser, the
-player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), the updater (see [updates.md](updates.md)), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), `MacMedia` single flight, the
+player choice, the script table (every action for all three players, 18 scripts), the Chrome title-only fallback, the round limits (3 `pgrep`, 3 `osascript`), the updater (see [updates.md](updates.md)), `WakeHold` (one assertion, released and re-taken, nothing after dispose), `GET /api/wake` (body, guard, no CORS), the combination grammar, the shortcut's record and
+restore states with a fake registrar, the overlay and label placement, `MacMedia` single flight, the
 2 s cache and the cache reset after a command (with a fake runner), the Darwin 23.2 version gate
 and the interleaved and planar sample mixing, the router with in-memory requests and a
 real loopback socket. `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` run in CI.

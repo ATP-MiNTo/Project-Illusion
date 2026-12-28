@@ -24,7 +24,8 @@ interface Closable {
  * the audio endpoints (`GET /api/audio`, `GET /api/audio/stream`), `GET /api/wake` (always
  * `{"held":false}`: only the desktop app holds a power assertion), the update routes (always
  * `{"supported":false}`: only the desktop app updates itself), `GET /api/app` (always
- * `{"available":false,...}`: only the desktop app has a background mode), the notice endpoints for the
+ * `{"available":false,...}`: only the desktop app has a background mode, an overlay and a
+ * shortcut), the notice endpoints for the
  * page (`GET /api/notify`, `GET /api/notify/stream`) and HomeBase's signed `POST /homebase/notify`
  * from both the dev server and the preview server.
  */

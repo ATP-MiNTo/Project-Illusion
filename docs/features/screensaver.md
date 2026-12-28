@@ -22,7 +22,10 @@ never holds the display awake for it.
   Node helper answers `saverAvailable` false, `saverOn` false, `saverAfter` 10, `saverLook` `same`
   and `saver` false.
 - Routes (all `POST`, no body, no query): `/api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`,
-  `/look/same`, `/look/<id>` and `/preview`.
+  `/look/same`, `/look/<id>` and `/preview`. Since 1.3.0 also
+  `/api/app/apply/<on|off>/<minutes>/<same|id>/<see-through>`, which writes the switch, After, Look
+  and the settings window's see-through in one write (a preset that holds every setting); its own
+  rate limit, one in a second.
 - The window's address is `/?view=saver`, plus `&look=<id>` when a preset is chosen.
 - Runtime only: the idle watcher, and the saver window's state (opened at, preview or not, built).
 
@@ -34,7 +37,7 @@ never holds the display awake for it.
   (two rate-limit groups), `Snapshot.saver`, the body, `AppActions::saver_changed` and
   `saver_preview`, `hides_secondary`.
 - [guard.rs](../../src-tauri/src/guard.rs): the exact saver paths. [server.rs](../../src-tauri/src/server.rs)
-  answers them like the other start-up choices.
+  answers them like the other choices.
 - [desktop/mod.rs](../../src-tauri/src/desktop/mod.rs): `IdleWatcher` (the thread), `watch_tick`,
   `open_saver`, `build_saver`, `close_saver`, `start_preview`; [desktop/win32.rs](../../src-tauri/src/desktop/win32.rs)
   `idle_ms` and `saver_blocked`; [desktop/macos.rs](../../src-tauri/src/desktop/macos.rs) `idle_ms`,
@@ -86,7 +89,9 @@ child, nothing logged.
   preview has its own (one in 2 s).
 - At most one idle thread, one idle reading for each tick, never overlapping; none when the saver
   is off and no preview runs.
-- The saver never holds the display or the system awake. Only the primary screen is covered.
+- The saver never holds the display or the system awake. Only the primary screen is covered. In
+  background mode the wallpaper's own "Screen awake" hold (when that setting is on) stays while the
+  saver shows.
 - The saver window's label is `saver`, which is not a wallpaper label, so a rebuild never touches it.
 
 ## Tests

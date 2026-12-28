@@ -20,8 +20,8 @@ Built in 0.2.0 (milestones M1 to M6). Unit tests: Vitest for `packages/*` (`*.te
   Zero trust: see Security. Also receives HomeBase's signed notices.
 - `src-tauri` - the Tauri 2 desktop app: the helper rewritten in Rust (server, guards, webhook,
   hub, system, media, audio, update) serving the embedded `dist/`, plus the two app modes (window and
-  background, the wallpaper), the tray icon, the settings window and the Ctrl+Alt+I shortcut
-  (`appmode.rs`, `desktop/`). On Windows it reads the system, the
+  background, the wallpaper), the tray icon, the settings window, the settings overlay and the
+  recordable global shortcut (Ctrl+Alt+I by default) (`appmode.rs`, `shortcut.rs`, `desktop/`). On Windows it reads the system, the
   media player and the audio in-process, with no PowerShell. On macOS (Apple Silicon) the audio is
   a Core Audio tap in-process and the media goes through `osascript` with fixed scripts. Zero
   trust: see Security.
@@ -67,9 +67,11 @@ Not yet present, because those tests are deferred: `test:scripts`.
   only (loudness, bass, mid, treble), which are never stored or sent anywhere. `GET /api/system` takes
   no parameters. Page requests: every `/api/media`, `/api/audio`, `/api/wake` (also `POST /api/wake/on`
   and `/off`), `/api/update` (also `POST /api/update/check`, `/download`, `/defer`, `/install`, `/seen` and `/pull`, the last in the Node helper only), `/api/app` (also `GET /api/app/stream`, `POST /api/app/mode/window` and `/background`,
-  `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`, `POST /api/app/start-in/last`,
-  `/window` and `/background`, `POST /api/app/start-hidden/on` and `/off`,
-  `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `POST /api/app/span/on` and `/off`,
+  `POST /api/app/settings`, `POST /api/app/autostart/on` and `/off`,
+  `POST /api/app/overlay/close` and `/drag`, `POST /api/app/shortcut/set/<combo>`, `/off`,
+  `/default`, `/record/on` and `/record/off`,
+  `POST /api/app/apply/<on|off>/<1|5|10|15|30>/<same|look id>/<0 to 75, step 5>`,
+  `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, `/screen/<0 to 7>/number`, `POST /api/app/span/on` and `/off`,
   `POST /api/app/saver/on`, `/off`, `/after/<1|5|10|15|30>`, `/look/same` and `/look/<id>` and `/preview`,
   `POST /api/app/see-through/<0 to 75, step 5>` and `POST /api/app/delete-data`) and `/api/notify` request is
   checked in order, failing closed: path allow-list, single Host, method (`OPTIONS` refused), no
@@ -112,8 +114,9 @@ Not yet present, because those tests are deferred: `test:scripts`.
   for the next start (`pending.bin` and `pending.json`, at most 512 MiB, written to a temp file and
   renamed), the what's-new marker (`whatsnew.json`, written just before an install) and, on Windows
   in install mode only, `install.exe` (the verified installer, removed by the next start). The
-  fifth is `<app data>/app.json` (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":1|5|10|15|30,"look":"same"|"look:<id>"},"seeThrough":0..75}`,
-  at most 4 KiB, a temp file then a rename; read once at start, each field with its own default).
+  fifth is `<app data>/app.json` (`{"mode":"window"|"background","shortcut":"<combo>"|"off","screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":1|5|10|15|30,"look":"same"|"look:<id>"},"seeThrough":0..75}`,
+  at most 4 KiB, a temp file then a rename; read once at start, each field with its own default;
+  fields of older versions, such as `startIn`, are ignored).
   On Windows and macOS the start at sign-in is the system's own entry, made and removed by the
   app on request (Windows: the HKCU Run value `Project Illusion`; macOS: a LaunchAgent plist
   `Project Illusion.plist` in `~/Library/LaunchAgents`), never kept in a file of ours. The
@@ -128,8 +131,18 @@ Not yet present, because those tests are deferred: `test:scripts`.
   (macOS). The saved installer is verified again against the updater key before it is installed,
   at the next start (before the window exists) or on "Restart and update now". Never log their
   contents.
-- The tray icon, the settings window and the Ctrl+Alt+I shortcut are Rust-only (no capability file,
-  no IPC for the page). Background mode (Windows and macOS) runs one polling thread, only while the
+- The tray icon, the settings window, the settings overlay, the screen number label and the global
+  shortcut are Rust-only (no capability file, no IPC for the page): the page asks over the guarded
+  routes, and the overlay is dragged by Rust's own `start_dragging`. A combination reaches the
+  shortcut plugin only as the typed value `shortcut.rs` parsed by allow-list; the new one is
+  registered and saved before the old one is dropped, and while the page records the shortcut is
+  let go for 30 s at most. Combinations are never logged. One thread (`desktop/panels.rs`) does all
+  of this in order; the event loop's thread only sends it messages.
+- The display is kept awake while the page's "Screen awake" setting is on: on macOS by one IOKit
+  assertion (window mode: while the window shows; background mode: while the session is not
+  locked), on Windows in background mode only by one display power request
+  (`PowerCreateRequest`), both in-process. The screensaver adds no hold.
+- Background mode (Windows and macOS) runs one polling thread, only while the
   wallpaper shows, that reads whether a full-screen app runs, the screen is locked or a window
   covers the desktop, with in-process system calls, no shell and no child. It never reads, keeps or
   logs a window title. `GET /api/app/stream` is one at a time (a new one ends the old one), with a
@@ -164,7 +177,7 @@ Not yet present, because those tests are deferred: `test:scripts`.
 ## Calls and storage
 
 - No N+1 work: no repeated reads, requests or commands inside loops.
-- One system reading per update interval, never overlapping, none while the tab is hidden.
+- One system reading every 15 s, never overlapping, none while the tab is hidden.
 - No per-frame allocations and no storage writes in the frame loop.
 - Settings are one `localStorage` entry, validated on every read. The one other key is the time of the last update check (a single number, validated, written once per check, read only at start).
 

@@ -23,7 +23,7 @@ async function openSection(page: Page, section: string): Promise<void> {
   if (!(await page.locator('#panel').isVisible())) await page.locator('button.burger').click();
   const customise = page.locator('button.customise-btn');
   if (await customise.isVisible()) await customise.click();
-  await page.locator(`.studio-nav-item[data-section=${section}]`).click();
+  await page.locator(`.shell-nav-item[data-page=${section}]`).click();
 }
 
 const tile = (page: Page, id: string) =>
@@ -39,8 +39,8 @@ const lowNote = (page: Page) =>
 async function openBackgroundEffects(page: Page): Promise<void> {
   await openSection(page, 'effects');
   await page
-    .getByRole('group', { name: 'Effects for' })
-    .getByRole('button', { name: 'Background' })
+    .locator('#page-effects')
+    .getByRole('button', { name: 'Background', exact: true })
     .click();
 }
 
@@ -58,14 +58,14 @@ test('the picker has the eight backgrounds, and Enchant turns on for three and s
   // A fixed level: Auto steps down under software WebGL and the plain note would show.
   await seed(page, { quality: 'high', background: 'tunnel' });
   await page.goto('/');
-  await openSection(page, 'scene');
+  await openSection(page, 'look');
   await expect(page.locator('[role=radiogroup][aria-label="Background"] button.tile')).toHaveCount(
     8,
   );
   await openBackgroundEffects(page);
   await enchant(page).check();
   for (const id of ENCHANTABLE) {
-    await openSection(page, 'scene');
+    await openSection(page, 'look');
     await tile(page, id).click();
     await openBackgroundEffects(page);
     await expect(enchant(page)).toBeChecked();
@@ -87,7 +87,7 @@ test('Enchant greys out on another background and keeps its value', async ({ pag
   await expect(enchant(page)).toBeChecked();
   await expect(onlyNote(page)).toBeVisible();
   await expect(lowNote(page)).toBeHidden();
-  await openSection(page, 'scene');
+  await openSection(page, 'look');
   await tile(page, 'grid').click();
   await openBackgroundEffects(page);
   await expect(enchant(page)).toBeEnabled();
@@ -122,13 +122,16 @@ test('an enchanted background runs through reactions, level changes and a lost c
   await page.keyboard.press('a');
   await page.mouse.move(400, 500);
   await frames();
-  await openSection(page, 'advanced');
+  await openSection(page, 'performance');
   for (const level of ['Medium', 'High']) {
-    await page.locator('.stop', { hasText: new RegExp(`^${level}$`) }).click();
+    await page
+      .getByRole('group', { name: 'Quality' })
+      .getByRole('button', { name: level, exact: true })
+      .click();
     await frames();
   }
   for (const id of ENCHANTABLE) {
-    await openSection(page, 'scene');
+    await openSection(page, 'look');
     await tile(page, id).click();
     await page.keyboard.press('s');
     await frames();
@@ -228,7 +231,7 @@ for (const finish of ['Liquid', 'Stardust'] as const) {
     await openSection(page, 'effects');
     await finishTile(page, finish).check();
     for (const object of OBJECTS) {
-      await openSection(page, 'shape');
+      await openSection(page, 'look');
       await page
         .locator(`[role=radiogroup][aria-label="Object"] button.tile[data-id="${object}"]`)
         .click();
@@ -290,14 +293,20 @@ test('at Ultra the dust slider and the 60 fps switch work and are saved', async 
   expect((await saved(page)).dustDetail).toBe(100);
   await dust.press('Home');
   expect((await saved(page)).dustDetail).toBe(0);
-  await openSection(page, 'advanced');
+  await openSection(page, 'performance');
   const fps = page.getByRole('switch', { name: 'Enchant, Liquid and Stardust at 60 fps' });
   await expect(fps).toBeEnabled();
   await page.getByText('Enchant, Liquid and Stardust at 60 fps').click();
   expect((await saved(page)).richFps).toBe(60);
-  const quality = page.getByRole('slider', { name: 'Quality' });
-  await quality.press('ArrowRight');
-  await quality.press('ArrowRight');
+  // Max keeps the choice; High and below have 30 fps and no switch.
+  const quality = page.getByRole('group', { name: 'Quality' });
+  await quality.getByRole('button', { name: 'Ultra' }).press('ArrowRight');
+  await expect(fps).toBeChecked();
+  expect((await saved(page)).richFps).toBe(60);
+  await quality.getByRole('button', { name: 'Max', exact: true }).press('ArrowRight');
   await expect(fps).toBeDisabled();
-  await expect(page.getByText('Needs Max or Ultra.')).toBeVisible();
+  expect((await saved(page)).richFps).toBe(30);
+  await expect(page.getByText(/Needs Max or Ultra/)).toBeVisible();
+  await quality.getByRole('button', { name: 'Max', exact: true }).click();
+  await expect(fps).toBeChecked();
 });

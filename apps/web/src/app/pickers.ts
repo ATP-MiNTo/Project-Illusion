@@ -2,10 +2,7 @@ import type { BackgroundId, ObjectId } from '@pi/schema';
 import { BACKGROUNDS } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import type { ThumbKind } from '../viewport/thumbnails.ts';
-import { el, icon } from './dom.ts';
-
-/** Pointer travel, in pixels, past which a press is a drag and not a click. */
-export const DRAG_THRESHOLD = 4;
+import { el } from './dom.ts';
 
 interface Tile {
   readonly id: string;
@@ -29,8 +26,6 @@ export interface PickerHandle {
   select(id: string): void;
   /** Asks for every tile's thumbnail. Tiles not yet drawn join the queue; drawn ones stay as they are. */
   refreshImages(): void;
-  /** Re-checks which scroll arrows show, after the panel has been laid out. */
-  layout(): void;
 }
 
 interface PickerOptions {
@@ -39,18 +34,15 @@ interface PickerOptions {
   readonly items: readonly { id: string; label: string }[];
   readonly thumbs: ThumbSource;
   readonly onPick: (id: string) => void;
-  readonly scrolling: boolean;
 }
 
 function createPicker(o: PickerOptions): PickerHandle {
   const row = el('div', {
-    class: o.scrolling ? 'picker-row is-scrolling' : 'picker-row is-grid',
+    class: `picker-row is-${o.kind}`,
     attrs: { role: 'radiogroup', 'aria-label': o.label },
   });
   const tiles: Tile[] = [];
   let previewId: string | null = null;
-  let dragging = false;
-  let suppressClick = false;
 
   const stopPreview = (): void => {
     if (previewId === null) return;
@@ -64,7 +56,7 @@ function createPicker(o: PickerOptions): PickerHandle {
   };
 
   const startPreview = (tile: Tile): void => {
-    if (dragging || previewId === tile.id) return;
+    if (previewId === tile.id) return;
     stopPreview();
     previewId = tile.id;
     o.thumbs.startPreview(o.kind, tile.id, tile.live);
@@ -100,7 +92,6 @@ function createPicker(o: PickerOptions): PickerHandle {
     tiles.push(tile);
     row.append(button);
     button.addEventListener('click', () => {
-      if (suppressClick) return;
       o.onPick(item.id);
     });
     button.addEventListener('pointerenter', () => {
@@ -112,97 +103,12 @@ function createPicker(o: PickerOptions): PickerHandle {
     button.addEventListener('focus', () => {
       if (button.matches(':focus-visible')) {
         startPreview(tile);
-        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     });
     button.addEventListener('blur', stopPreview);
   }
 
-  const root = el('div', { class: 'picker' });
-  let left: HTMLButtonElement | null = null;
-  let right: HTMLButtonElement | null = null;
-
-  const updateArrows = (): void => {
-    if (!left || !right) return;
-    left.hidden = row.scrollLeft <= 1;
-    right.hidden = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
-  };
-
-  if (o.scrolling) {
-    left = el('button', {
-      class: 'arrow arrow-left',
-      attrs: { type: 'button', 'aria-label': `Scroll ${o.label.toLowerCase()} left` },
-    });
-    left.append(icon('chevron-left'));
-    right = el('button', {
-      class: 'arrow arrow-right',
-      attrs: { type: 'button', 'aria-label': `Scroll ${o.label.toLowerCase()} right` },
-    });
-    right.append(icon('chevron-right'));
-    const scrollBy = (dir: number): void => {
-      row.scrollBy({ left: dir * row.clientWidth * 0.8, behavior: 'smooth' });
-    };
-    left.addEventListener('click', () => {
-      scrollBy(-1);
-    });
-    right.addEventListener('click', () => {
-      scrollBy(1);
-    });
-    row.addEventListener('scroll', updateArrows, { passive: true });
-    new ResizeObserver(updateArrows).observe(row);
-
-    // Drag with the cursor. A drag never selects.
-    let startX = 0;
-    let startScroll = 0;
-    let pointer = -1;
-    row.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      pointer = e.pointerId;
-      startX = e.clientX;
-      startScroll = row.scrollLeft;
-      dragging = false;
-    });
-    row.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== pointer) return;
-      const dx = e.clientX - startX;
-      if (!dragging && Math.abs(dx) > DRAG_THRESHOLD) {
-        dragging = true;
-        stopPreview();
-        row.setPointerCapture(e.pointerId);
-        row.classList.add('is-dragging');
-      }
-      if (dragging) row.scrollLeft = startScroll - dx;
-    });
-    const end = (e: PointerEvent): void => {
-      if (e.pointerId !== pointer) return;
-      pointer = -1;
-      if (dragging) {
-        suppressClick = true;
-        window.setTimeout(() => {
-          suppressClick = false;
-        }, 0);
-        row.classList.remove('is-dragging');
-      }
-      dragging = false;
-    };
-    row.addEventListener('pointerup', end);
-    row.addEventListener('pointercancel', end);
-
-    // Wheel and trackpad: a vertical wheel scrolls the row sideways.
-    row.addEventListener(
-      'wheel',
-      (e) => {
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) {
-          row.scrollLeft += e.deltaY;
-          e.preventDefault();
-        }
-      },
-      { passive: false },
-    );
-    root.append(left, row, right);
-  } else {
-    root.append(row);
-  }
+  const root = el('div', { class: 'picker' }, row);
 
   return {
     root,
@@ -211,13 +117,11 @@ function createPicker(o: PickerOptions): PickerHandle {
         const on = t.id === id;
         t.button.setAttribute('aria-checked', String(on));
         t.button.classList.toggle('is-selected', on);
-        if (on && o.scrolling) t.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     },
     refreshImages() {
       for (const t of tiles) o.thumbs.request(o.kind, t.id);
     },
-    layout: updateArrows,
   };
 }
 
@@ -233,7 +137,6 @@ export function createObjectPicker(
     onPick: (id) => {
       onPick(id as ObjectId);
     },
-    scrolling: true,
   });
 }
 
@@ -249,6 +152,5 @@ export function createBackgroundPicker(
     onPick: (id) => {
       onPick(id as BackgroundId);
     },
-    scrolling: false,
   });
 }

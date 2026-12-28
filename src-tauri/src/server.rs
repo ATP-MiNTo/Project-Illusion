@@ -289,22 +289,27 @@ fn notify_route(ctx: &Ctx, route: Route) -> Response<Body> {
     }
 }
 
+fn changed(change: Change) -> Response<Body> {
+    match change {
+        Change::Done => started(true),
+        Change::TooSoon => json(429, "{\"ok\":false}", None),
+        Change::Unavailable => started(false),
+    }
+}
+
 /// `GET /api/app` and its stream, the two mode switches (`202`, `429` when one happened under
 /// 2 s ago, `409` when background mode is not available), the settings opener (`202`), the
-/// start-up choices (`202`, `429` when one of the same kind happened under 1 s ago, `409` where
-/// they do not exist) and the delete-data request (`202`, `409` when refused).
+/// choice, shortcut and overlay requests (`202`, `429` when too soon, `409` when refused) and the
+/// delete-data request (`202`, `409` when refused).
 fn app_route(ctx: &Ctx, route: Route) -> Response<Body> {
     let mode = match route {
         Route::App => return json(200, ctx.app.body(), None),
         Route::AppStream => return ctx.app.open(),
         Route::AppSettings => return started(ctx.app.open_settings()),
-        Route::AppPref(pref) => {
-            return match ctx.app.set_pref(pref) {
-                Change::Done => started(true),
-                Change::TooSoon => json(429, "{\"ok\":false}", None),
-                Change::Unavailable => started(false),
-            }
-        }
+        Route::AppPref(pref) => return changed(ctx.app.set_pref(pref)),
+        Route::AppShortcut(request) => return changed(ctx.app.shortcut(request)),
+        Route::AppOverlayClose => return changed(ctx.app.close_overlay()),
+        Route::AppOverlayDrag => return changed(ctx.app.drag_overlay()),
         Route::AppDeleteData => return started(ctx.app.delete_data() == Change::Done),
         Route::AppModeWindow => Mode::Window,
         Route::AppModeBackground => Mode::Background,
@@ -1473,6 +1478,18 @@ mod tests {
         fn open_settings(&self) {
             self.0.fetch_add(10, Ordering::SeqCst);
         }
+        fn shortcut(&self, _: crate::shortcut::Request) -> bool {
+            self.0.fetch_add(10_000_000, Ordering::SeqCst);
+            false
+        }
+        fn close_overlay(&self) -> bool {
+            false
+        }
+        fn drag_overlay(&self) -> bool {
+            true
+        }
+        fn show_number(&self, _: u8, _: crate::desktop::layout::Rect) {}
+        fn wallpaper_awake(&self, _: bool) {}
         fn autostart_enabled(&self) -> Option<bool> {
             Some(false)
         }
@@ -1561,13 +1578,15 @@ mod tests {
         let (c, fake, _app) = ctx_with_app(true);
         let r = send(&c, page("GET", "/api/app", &[])).await;
         assert!(text(r).await.ends_with(
-            "\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
+            "\"autostart\":false,\"shortcut\":\"ctrl-alt-i\",\"shortcutActive\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         ));
         // The guard comes first, for every one of them.
         for path in [
             "/api/app/autostart/on",
-            "/api/app/start-in/window",
-            "/api/app/start-hidden/off",
+            "/api/app/shortcut/set/f8",
+            "/api/app/overlay/close",
+            "/api/app/overlay/drag",
+            "/api/app/apply/on/5/same/0",
             "/api/app/see-through/40",
             "/api/app/delete-data",
         ] {
@@ -1591,10 +1610,24 @@ mod tests {
             429,
             "same group inside 1 s (the clock is fixed)"
         );
-        let r = send(&c, page("POST", "/api/app/start-in/window", &ORIGIN)).await;
-        assert_eq!(r.status(), 409);
-        let r = send(&c, page("POST", "/api/app/start-hidden/on", &ORIGIN)).await;
-        assert_eq!(r.status(), 409);
+        let r = send(&c, page("POST", "/api/app/apply/on/5/same/0", &ORIGIN)).await;
+        assert_eq!(r.status(), 409, "no data folder to save in");
+        // The fake's answers: the overlay is not showing, the drag starts, the shortcut is
+        // refused; the shortcut gap is shared (the clock is fixed).
+        for (path, status) in [
+            ("/api/app/overlay/close", 409),
+            ("/api/app/overlay/drag", 202),
+            ("/api/app/overlay/drag", 429),
+            ("/api/app/shortcut/set/f8", 409),
+            ("/api/app/shortcut/off", 429),
+            ("/api/app/shortcut/record/off", 409),
+            ("/api/app/start-in/window", 404),
+            ("/api/app/start-hidden/on", 404),
+        ] {
+            let r = send(&c, page("POST", path, &ORIGIN)).await;
+            assert_eq!(r.status(), status, "{path}");
+        }
+        assert_eq!(fake.0.load(Ordering::SeqCst), 20_000_100);
         let r = send(&c, page("POST", "/api/app/see-through/40", &ORIGIN)).await;
         assert_eq!(r.status(), 409, "no data folder to save in");
         // Not in the list: 404 at the path allow-list.
@@ -1609,7 +1642,7 @@ mod tests {
         }
         let r = send(&c, page("POST", "/api/app/delete-data", &ORIGIN)).await;
         assert_eq!(r.status(), 202);
-        assert_eq!(fake.0.load(Ordering::SeqCst), 1100);
+        assert_eq!(fake.0.load(Ordering::SeqCst), 20_001_100);
     }
 
     #[tokio::test]
@@ -1687,8 +1720,8 @@ mod tests {
         let (c, fake, _app) = ctx_with_app(false);
         for path in [
             "/api/app/autostart/on",
-            "/api/app/start-in/background",
-            "/api/app/start-hidden/on",
+            "/api/app/screen/0/number",
+            "/api/app/apply/off/1/same/0",
             "/api/app/see-through/40",
         ] {
             let r = send(&c, page("POST", path, &ORIGIN)).await;

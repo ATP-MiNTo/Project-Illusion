@@ -109,8 +109,10 @@ apart in real time, their brightness clamped, so nothing flashes more than three
 9. The Dust slider (Effects, under the tiles, only while Stardust is on) changes only how many
    particles are drawn and two uniforms. The buffers for 500,000 are made once, while Ultra is the
    level in use. Away from Ultra it is greyed with "Ultra only".
-10. "Enchant, Liquid and Stardust at 60 fps" (Advanced, by Quality) is greyed with "Needs Max or
-    Ultra." below Max.
+10. "Enchant, Liquid and Stardust at 60 fps" (Performance, under Quality) is off and greyed below Max,
+    with "Needs Max or Ultra, where it is on by default."; choosing Max or Ultra turns it on. With
+    Auto the effects run at 30 at every level, whatever is saved (`effectiveRichFps`; see
+    [quality.md](quality.md)).
 11. On a background without an enchanted version the Enchant tile is greyed and a note names those
     that have one, from the registry. Where it applies, below High, a note says the plain background
     shows. The finish tiles have the same kind of note. The settings window has no level in use, so

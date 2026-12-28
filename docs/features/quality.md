@@ -8,9 +8,8 @@ Manual levels (from 0.11.0 including Ultra; from 0.18.0 Max is a real step betwe
 
 ## Data model
 
-`quality`, `interval`, `richFps` (30 or 60, default 30). The level in use, power, CPU and memory are runtime state. The panel shows the
-current quality beside the "Quality" label and the current interval beside the "Update interval"
-label.
+`quality` and `richFps` (30 or 60, default 30). The level in use, power, CPU and memory are runtime state. Performance
+says which level Auto is running (inside the scene only).
 
 ## Code map
 
@@ -19,7 +18,7 @@ label.
 - [controller.ts](../../apps/web/src/quality/controller.ts): applies a level to the viewport, loop
   and backgrounds, and feeds the Compute Pressure state in.
 - [system-poller.ts](../../apps/web/src/quality/system-poller.ts): the reading chain.
-- The quality and interval sliders are in [panel.ts](../../apps/web/src/app/panel.ts).
+- The Quality control and the 60 fps switch are in [panel.ts](../../apps/web/src/app/panel.ts).
 
 ## Key flows
 
@@ -35,23 +34,23 @@ label.
    battery.", or "... needs confirmed mains power. Running High until it is known."), and return
    when mains is confirmed. A machine without a battery counts as mains. Auto never picks Ultra:
    its ladder is `AUTO_ORDER` (Max, High, Medium, Low) and nothing in it changed.
-4. The quality slider skips a greyed Ultra and Max together by remapping the input value in the
-   direction of travel (up from High lands on Auto, down from Auto lands on High), for pointer and
-   keyboard alike; a committed change onto either reverts to the last stop. The stops are Auto,
-   Ultra, Max, High, Medium, Low. "Ultra" has a glitch effect: `glitchText` builds one span per letter (`.glitch`, inside a
+4. "Quality" is a segmented control: Auto, Ultra, Max, High, Medium, Low; Ultra and Max are disabled
+   while power is not mains. Choosing Max or Ultra from another level turns the 60 fps switch on
+   (`richFps` 60), leaving them sets 30, and moving between the two keeps the choice
+   (`qualityPatch`). Below them, Auto included, the switch is off and disabled, and the effects run
+   at 30 even when Auto reaches Max or a saved `richFps` is 60 (`effectiveRichFps`). "Ultra" has a glitch effect: `glitchText` builds one span per letter (`.glitch`, inside a
    `.glitch-word` with `aria-label="Ultra"`, the letters `aria-hidden`), and a soft wave of colour
    (cyan, then magenta, then cyan) and a 1.5 px lift passes through the letters from left to right,
    then rests. Every letter runs the same 3.6 s CSS animation (`--cycle`), delayed by `--i` times
    `--step` (0.14 s); the shimmer is the first 40% of the cycle. Only `transform` and `color` change,
-   with no timers. Off under reduced motion (the `.reduce-motion` class and the media query) and
-   while greyed.
+   with no timers. Off under reduced motion (the `.reduce-motion` class and the media query).
 5. While the level in use is Low, the effective motion speed of each layer is the lesser of the
    saved speed and 2x (`effectiveObjectSpeed` and `effectiveBackgroundSpeed` in the store). The
    saved speed is untouched and applies again when the level leaves Low. The motion sliders grey
    the 4x and 8x stops and show a note; see [app-shell.md](app-shell.md).
-6. The page polls `/api/system` once per saved interval in every mode. One reading is chained after
+6. The page polls `/api/system` every 15 s in every mode. One reading is chained after
    the last one finishes (`setTimeout`, never overlapping), it pauses while the tab is hidden, and a
-   return to the tab reads at once only when a full interval has passed since the last reading
+   return to the tab reads at once only when 15 s have passed since the last reading
    finished, otherwise it waits the rest, and never while a reading is still running (a return to
    the tab during a slow read adds no second read behind it). A Battery Status API event asks for a
    reading through the same chain. The settings window has no quality controller: it runs a second
@@ -64,7 +63,7 @@ label.
 
 ## Outside calls
 
-`GET /api/system` once per interval.
+`GET /api/system` once every 15 s.
 
 ## Rules and invariants
 
@@ -78,9 +77,7 @@ thumbnail draw, and a frame that took longer than `MAX_SAMPLE_MS` (1000 ms in `l
 sent: such a frame is a stall (a shader compile, a long idle gap, a paused window), not load, and
 one of them would add its whole length to the overload time and drop Auto a step. Frames held back by the slow cap (a covered wallpaper)
 are not sent either, so Auto does not drop for them. The governor
-also ignores samples while hidden and for 2 s after a resize, tab return or level change. The
-interval slider shows only in Auto, but the page polls at the saved `interval` in every mode, manual
-included. A frame sample is the time between rendered frames; overload is a frame over 1.5 times the
+also ignores samples while hidden and for 2 s after a resize, tab return or level change. A frame sample is the time between rendered frames; overload is a frame over 1.5 times the
 level's budget (55 fps for Max). Frame-driven lowering never goes below Low (the offset is capped and re-clamped when readings lower
 the level), so recovery takes one calm period per step actually taken. The governor is a plain mutable class with no allocation per frame
 and takes time as an argument.
@@ -98,8 +95,7 @@ Planned: Playwright with a fake helper, and a test that samples are not sent whe
 ## Known gaps and decisions
 
 - Enchant and the finishes: `rich` in the level table is `full` (Ultra, Max), `light` (High) or
-  `classic` (plain: Medium, Low). "Enchant, Liquid and Stardust at 60 fps" sits under the quality
-  slider and is greyed below Max. See [rich-effects.md](rich-effects.md).
+  `classic` (plain: Medium, Low). "Enchant, Liquid and Stardust at 60 fps" sits under Quality and is greyed below Max. See [rich-effects.md](rich-effects.md).
 - CPU and memory limits are proposed values. The frame-timing recovery times are also proposed.
 - Level parameters: Max has no cap, native pixel ratio, detail 3, and (0.18.0) background samples 4,
   object samples 4 (clamped to the card's `maxSamples`), field size 512, dither and Mobius segments

@@ -42,7 +42,8 @@ Core Audio process tap (no Swift, no child), and the media player is read and co
 `/usr/bin/pgrep` and `/usr/bin/osascript` with fixed scripts (Spotify, Music and YouTube Music in
 Google Chrome), one short shared round at most every 2 s and no long-lived process. It also holds a
 macOS power assertion while its window shows and the page's "Screen awake" setting is on, because a
-WKWebView refuses the page's wake lock; `GET /api/wake` tells the page and `POST /api/wake/on` and
+WKWebView refuses the page's wake lock (in background mode, on Windows too, it holds the display
+while the session is not locked, because the wallpaper's page cannot); `GET /api/wake` tells the page and `POST /api/wake/on` and
 `/off` carry the setting. The desktop window loads the page from that server, so the
 page is same-origin with the API and has no other channel. The one exception is the update check:
 only the desktop app's Rust backend may ask GitHub for the next release and download it, and only
@@ -106,7 +107,7 @@ sequenceDiagram
   participant H as System helper
   participant Q as Quality governor
 
-  P->>H: GET /api/system (once per interval, only while visible)
+  P->>H: GET /api/system (every 15 s, only while visible)
   H-->>P: cpu, memory, power
   P->>Q: reading
   Q-->>P: level and whether Max is allowed
@@ -179,7 +180,7 @@ sequenceDiagram
 
 ### Calls and performance
 
-- No N+1 work. One reading per interval, never overlapping.
+- No N+1 work. One reading every 15 s, never overlapping.
 - One frame loop, one renderer, no per-frame allocations.
 - Object and background have independent speeds. A speed of 0 freezes that layer.
 - Nothing that scales with the number of objects or backgrounds runs each frame.
@@ -248,4 +249,5 @@ checks runs in the CI `e2e` job (see [features/testing.md](features/testing.md))
 | Screensaver | [features/screensaver.md](features/screensaver.md) | Built |
 | First-run welcome | [features/welcome.md](features/welcome.md) | Built |
 | Presets | [features/presets.md](features/presets.md) | Built |
+| Settings overlay | [features/settings-overlay.md](features/settings-overlay.md) | Built |
 | Testing and CI | [features/testing.md](features/testing.md) | Partial |

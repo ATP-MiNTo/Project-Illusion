@@ -31,7 +31,8 @@ there.
   screen always shows the same look and has no entry.
 - `GET /api/app` adds `screens: [{index, primary, x, y, width, height, shows}]` (physical pixels,
   `shows` is `same`, `nothing` or `look:<id>`), `span` and `canSpan` (true on Windows with more than
-  one screen, background mode only). In window mode, and in the Node helper, `screens` is `[]` and
+  one screen, background mode only). The routes count screens from 0 (the main one); the page names
+  them from 1. In window mode, and in the Node helper, `screens` is `[]` and
   `canSpan` false.
 - The wallpaper window's address: the main one is `/?mode=background&screens=<n>`, another
   screen's is `/?mode=background&screen=<index>&screens=<n>` plus `&look=<id>` for a preset. `<n>`
@@ -51,8 +52,8 @@ there.
   `AppService::set_screens`, `set_pref` for `Pref::Screen` and `Pref::Span`, the body, and the
   `AppActions::screens_changed` and `set_secondary_hidden` calls.
 - [guard.rs](../../src-tauri/src/guard.rs): `app_screen` parses `screen/<n>/same|nothing|look/<id>`
-  (the way `MediaAction::parse` does) and the two span paths; [server.rs](../../src-tauri/src/server.rs)
-  answers them like the other start-up choices.
+  (the way `MediaAction::parse` does), `screen/<0 to 7>/number` and the two span paths;
+  [server.rs](../../src-tauri/src/server.rs) answers them like the other choices.
 - [desktop/mod.rs](../../src-tauri/src/desktop/mod.rs): `Desktop::reconcile` and `apply_plan` (the
   windows), `read_screens`, `check_screens` (the poller's part), `place`, `apply_hidden`,
   `keep_attached`; [desktop/win32.rs](../../src-tauri/src/desktop/win32.rs) `attach_all`;
@@ -114,6 +115,11 @@ there.
    screens". Every change calls its route and then reads `GET /api/app` again; a refused change is
    put back with a short note. The presets are read when the page is shown.
 
+9. Number (1.3.0): `POST /api/app/screen/<0 to 7>/number` shows that screen's number (its index
+   plus 1) in the middle of that monitor for 2 s, in a small click-through window that takes no
+   focus (see [desktop-app.md](desktop-app.md)). Background mode and a connected screen only (409
+   otherwise), one in 300 ms, one label at a time.
+
 ## Outside calls
 
 None new. The monitor list comes from the windowing library in-process. The page calls the app's
@@ -123,7 +129,7 @@ own routes only.
 
 - The new routes pass every ordered check of the page requests (path, Host, method, query,
   `X-Illusion-Client`, `Origin`, `Sec-Fetch-Site`, no body), are exact paths (`n` one digit 1 to 7,
-  no sign or leading zero; the id matches the look id pattern; no extra segment, trailing slash or
+  also 0 for `number`, no sign or leading zero; the id matches the look id pattern; no extra segment, trailing slash or
   query), are POSTs and are limited to one change in a second for each of the two kinds.
 - No request data reaches a command line: nothing here runs a command. Keys are never in a URL.
   Nothing about screens is logged.

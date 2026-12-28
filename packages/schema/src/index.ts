@@ -5,7 +5,6 @@ export {
   DEFAULT_SETTINGS,
   DIRECTION_IDS,
   DUST_DETAIL_STEP,
-  INTERVALS,
   OBJECT_IDS,
   QUALITY_IDS,
   SIZE_MAX,
@@ -18,13 +17,14 @@ export {
   SPIN_IDS,
   fieldSchemas,
   parseSettings,
+  qualityPatch,
+  effectiveRichFps,
 } from './settings.ts';
 export type {
   FinishId,
   BackgroundDirection,
   BackgroundId,
   BubblePosition,
-  Interval,
   ObjectId,
   QualityId,
   Settings,
@@ -52,10 +52,12 @@ export {
 } from './import.ts';
 export type { ImportFailure, ImportResult } from './import.ts';
 export {
+  EVERY_KEYS,
+  everyOf,
+  presetPatch,
   LOOKS_MAX,
   LOOKS_STORAGE_KEY,
   LOOKS_STORAGE_VERSION,
-  LOOK_ID_PATTERN,
   LOOK_KEYS,
   LOOK_NAME_MAX,
   STARTER_LOOKS,
@@ -71,4 +73,25 @@ export {
   starterLooks,
   uniqueLookName,
 } from './looks.ts';
-export type { Look, LookEntry, LookKey, StarterLook } from './looks.ts';
+export type {
+  EveryData,
+  EveryKey,
+  EverySettings,
+  Look,
+  LookEntry,
+  LookKey,
+  StarterLook,
+} from './looks.ts';
+export { LOOK_ID_PATTERN } from './id.ts';
+export {
+  DEFAULT_APP_PREFS,
+  SAVER_AFTER_CHOICES,
+  SEE_THROUGH_CHOICES,
+  isSaverAfter,
+  isSaverLook,
+  isSeeThrough,
+  parseAppPrefs,
+} from './desktop.ts';
+export type { AppPrefs, SaverAfter, SaverLook, SeeThrough } from './desktop.ts';
+export { DEFAULT_SHORTCUT, keyToken, parseShortcut, recordKey, shortcutCaps } from './shortcut.ts';
+export type { KeyPress, Recorded } from './shortcut.ts';

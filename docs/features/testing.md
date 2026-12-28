@@ -73,6 +73,8 @@ dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settin
 (nav, `aria-current`, desktop-only pages hidden), `helper-guard` (the guard's status codes, with
 the request fixture and no page) `rich-scenes` (Enchant and the finishes, see [rich-effects.md](rich-effects.md)) and `fake-helper` (`page.route` on `/api/media` for the music
 bubble, and on `/api/system` for the greyed Max on battery).
+The desktop app's routes are stubbed by [desktop-stub.ts](../../e2e/desktop-stub.ts) for the overlay,
+shortcut and screen checks ([settings-overlay.spec.ts](../../e2e/settings-overlay.spec.ts)).
 
 Run them with `pnpm exec playwright install chromium` once, then `pnpm e2e`. To use a Chromium
 that is already installed, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its binary; the config reads it

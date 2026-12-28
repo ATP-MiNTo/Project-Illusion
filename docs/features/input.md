@@ -54,7 +54,9 @@ None.
 Key content is never stored or sent: only a layout position is kept for each press, and the key
 code is dropped as soon as it is mapped. At most 8 presses are pending; more are dropped. They are
 cleared on window blur and whenever the background does not update. Ignore menu keys (Tab, Escape,
-Enter, modifiers), modified shortcuts, key repeat, and keys pressed inside the menu. The space bar
+Enter, modifiers), modified shortcuts, key repeat, and keys pressed inside the menu (its dialogs
+included; the shortcut recorder takes every key while it listens, see
+[settings-overlay.md](settings-overlay.md)). The space bar
 reacts, because a space inside the menu is already ignored. Cursor presence ends when the pointer
 leaves the page or the window loses focus. With the Cursor switch off (`cursorReactions` false)
 `present` stays false and pointer moves are ignored, so cursor effects ease out as if the pointer had

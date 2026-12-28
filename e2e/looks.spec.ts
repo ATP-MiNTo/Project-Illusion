@@ -8,7 +8,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const cards = (page: Page) => page.locator('#view-home .look-card');
-const sizeSlider = (page: Page) => page.locator('#view-home input[type=range]').first();
 const card = (page: Page, name: string) => page.locator('#view-home .look-open', { hasText: name });
 
 test('Home shows the preset cards and the active one follows a click', async ({ page }) => {
@@ -24,58 +23,84 @@ test('Home shows the preset cards and the active one follows a click', async ({ 
   await expect(card(page, 'Sunday')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('Save as new preset is off while the look equals a saved preset and on after a change', async ({
+test('Save as new preset asks for a name, shows what it saves and adds a card', async ({
   page,
 }) => {
   await card(page, 'Sunday').click();
+  // Home has no save box.
+  await expect(page.locator('#view-home button.save-new-btn')).toHaveCount(0);
   await page.locator('button.customise-btn').click();
-  await expect(page.locator('button.save-look-btn')).toBeDisabled();
-  await page.locator('button.back-btn').click();
-  await sizeSlider(page).press('ArrowRight');
-  await page.locator('button.customise-btn').click();
-  await expect(page.locator('button.save-look-btn')).toBeEnabled();
-});
-
-test('Save as new preset in Customise adds a card, Escape cancels the name and Enter saves it', async ({
-  page,
-}) => {
-  await card(page, 'Sunday').click();
-  // Home has no save box any more.
-  await expect(page.locator('#view-home button.save-look-btn')).toHaveCount(0);
-  // Sunday is saved as it is: a small change makes the look new.
-  await sizeSlider(page).press('ArrowRight');
-  await page.locator('button.customise-btn').click();
-  const open = page.locator('button.save-look-btn');
-  const name = page.locator('#look-name');
+  await page.locator('.shell-nav-item[data-page=presets]').click();
+  const open = page.locator('button.save-new-btn');
+  const dialog = page.locator('dialog.preset-dialog');
+  const name = dialog.getByRole('textbox', { name: 'Preset name' });
+  const save = dialog.getByRole('button', { name: 'Save' });
+  const summary = dialog.getByRole('region', { name: 'What will be saved' });
 
   await open.click();
+  await expect(name).toBeFocused();
+  await expect(save).toBeDisabled();
+  await expect(summary.locator('dt')).toHaveCount(9);
+  await dialog.getByRole('button', { name: 'Every setting' }).click();
+  await expect(summary).toContainText('Performance');
   await name.fill('Never saved');
   await name.press('Escape');
-  await expect(name).toBeHidden();
+  await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
-  // Escape cancelled the name; the menu stays open.
+  // Escape closed the dialog only; the menu stays open.
   await expect(page.locator('#panel')).not.toHaveAttribute('inert', '');
 
-  // The button is in the header and stays under every section; the name row is under the header.
-  await page.locator('.studio-nav-item[data-section=sound]').click();
-  await expect(open).toBeVisible();
   await open.click();
-  await name.fill('My preset');
+  await name.fill('Sunday');
   await name.press('Enter');
-  await expect(page.locator('.save-status')).toHaveText('Saved as My preset.');
-  // The look is now a saved preset, so the button turns off.
-  await expect(open).toBeDisabled();
-  await expect(page.locator('.panel-header button.save-look-btn')).toBeVisible();
+  // A name in use is told apart.
+  await expect(page.locator('#page-presets [role=status]').last()).toHaveText(
+    'Saved as Sunday (2).',
+  );
 
-  // It only added a preset: the current settings did not change.
+  // It only added a preset: the settings did not change, and a reload keeps it.
   await page.locator('button.back-btn').click();
   await expect(cards(page)).toHaveCount(5);
-  await expect(card(page, 'My preset')).toBeVisible();
-
-  // It was saved: a reload keeps it.
   await page.reload();
   await page.locator('button.burger').click();
   await expect(cards(page)).toHaveCount(5);
+});
+
+test('a preset of every setting puts every setting back', async ({ page }) => {
+  await page.locator('button.customise-btn').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
+  await page.locator('label.effect-tile:has(#cursor-reactions)').click();
+  const cursor = await page.locator('#cursor-reactions').isChecked();
+  await page.locator('.shell-nav-item[data-page=performance]').click();
+  await page
+    .getByRole('group', { name: 'Quality' })
+    .getByRole('button', { name: 'Low', exact: true })
+    .click();
+  await page.locator('.shell-nav-item[data-page=presets]').click();
+  await page.locator('button.save-new-btn').click();
+  const dialog = page.locator('dialog.preset-dialog');
+  await dialog.getByRole('button', { name: 'Every setting' }).click();
+  await dialog.getByRole('textbox', { name: 'Preset name' }).fill('All of it');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  const mine = page.locator('#page-presets .look-open', { hasText: 'All of it' });
+  await expect(mine).toContainText('Every setting');
+  await expect(mine).toHaveAttribute('aria-current', 'true');
+
+  await page.locator('.shell-nav-item[data-page=effects]').click();
+  await page.locator('label.effect-tile:has(#cursor-reactions)').click();
+  await page.locator('.shell-nav-item[data-page=performance]').click();
+  await page
+    .getByRole('group', { name: 'Quality' })
+    .getByRole('button', { name: 'Medium', exact: true })
+    .click();
+  await page.locator('.shell-nav-item[data-page=presets]').click();
+  await expect(mine).not.toHaveAttribute('aria-current', 'true');
+  await mine.click();
+  await expect(mine).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('#cursor-reactions')).toBeChecked({ checked: cursor });
+  await expect(page.locator('#page-performance button.segment[aria-pressed=true]')).toHaveText(
+    'Low',
+  );
 });
 
 test('Home has no visible confirmation text after a click or Random', async ({ page }) => {
@@ -173,40 +198,53 @@ test('the bubble position picker selects by click and arrow keys and survives a 
   page,
 }) => {
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=sound]').click();
+  await page.locator('.shell-nav-item[data-page=general]').click();
   await page.locator('#show-bubble').check({ force: true });
-  const group = page.getByRole('radiogroup', { name: 'Position' });
-  await expect(group.getByRole('radio')).toHaveCount(6);
-  const dot = (label: string) => group.getByRole('radio', { name: label, exact: true });
+  const group = page.getByRole('group', { name: 'Position' });
+  await expect(group.getByRole('button')).toHaveCount(6);
+  const dot = (label: string) => group.getByRole('button', { name: label, exact: true });
 
   await dot('Bottom left').click();
-  await expect(dot('Bottom left')).toHaveAttribute('aria-checked', 'true');
-  await expect(dot('Top left')).toHaveAttribute('aria-checked', 'false');
+  await expect(dot('Bottom left')).toHaveAttribute('aria-pressed', 'true');
+  await expect(dot('Top left')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('ArrowRight');
-  await expect(dot('Bottom centre')).toHaveAttribute('aria-checked', 'true');
+  await expect(dot('Bottom centre')).toHaveAttribute('aria-pressed', 'true');
   await expect(dot('Bottom centre')).toBeFocused();
   await page.keyboard.press('ArrowUp');
-  await expect(dot('Top centre')).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('End');
-  await expect(dot('Bottom right')).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('Home');
-  await expect(dot('Top left')).toHaveAttribute('aria-checked', 'true');
+  await expect(dot('Top centre')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await expect(dot('Top right')).toHaveAttribute('aria-checked', 'true');
+  await expect(dot('Top right')).toHaveAttribute('aria-pressed', 'true');
 
   await page.reload();
   await page.locator('button.burger').click();
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=sound]').click();
-  await expect(dot('Top right')).toHaveAttribute('aria-checked', 'true');
+  await page.locator('.shell-nav-item[data-page=general]').click();
+  await expect(dot('Top right')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a segmented control follows a drag and applies on release', async ({ page }) => {
+  await page.locator('button.customise-btn').click();
+  const group = page.getByRole('group', { name: 'Colour for' });
+  const item = (name: string) => group.getByRole('button', { name, exact: true });
+  await expect(item('Both')).toHaveAttribute('aria-pressed', 'true');
+  const from = await item('Both').boundingBox();
+  const to = await item('Object').boundingBox();
+  if (!from || !to) throw new Error('no segments');
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  // Nothing is applied while the drag is under way.
+  await expect(item('Both')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await expect(item('Object')).toHaveAttribute('aria-pressed', 'true');
+  await expect(item('Both')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('pointing at an effect tile tries it, leaving restores it and a click keeps it', async ({
   page,
 }) => {
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
   const tile = page.locator('label.effect-tile:has(#white-dwarf)');
   const input = page.locator('#white-dwarf');
   const note = page.locator('.try-note');
@@ -235,19 +273,19 @@ test('pointing at an effect tile tries it, leaving restores it and a click keeps
   await page.reload();
   await page.locator('button.burger').click();
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
   await expect(page.locator('#white-dwarf')).toBeChecked();
 });
 
 test('a try is restored when the section changes or the menu closes', async ({ page }) => {
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
   const tile = page.locator('label.effect-tile:has(#gravity)');
   await tile.hover();
   await expect(tile).toHaveClass(/is-trying/);
-  await page.locator('.studio-nav-item[data-section=shape]').click();
+  await page.locator('.shell-nav-item[data-page=look]').click();
   await expect(page.locator('.try-note')).toHaveText('');
-  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
   await expect(page.locator('#gravity')).not.toBeChecked();
 
   await tile.hover();
@@ -260,36 +298,31 @@ test('a try is restored when the section changes or the menu closes', async ({ p
   await expect(page.locator('.try-note')).toHaveText('');
 });
 
-test('the Customise list switches sections and the target switch swaps the halves', async ({
+test('the Customise list switches pages and the target switch swaps the halves', async ({
   page,
 }) => {
   await page.locator('button.customise-btn').click();
-  for (const section of [
-    'shape',
-    'scene',
-    'colour',
-    'motion',
-    'effects',
-    'reactions',
-    'sound',
-    'advanced',
-  ]) {
-    await page.locator(`.studio-nav-item[data-section=${section}]`).click();
-    await expect(page.locator(`#studio-${section}`)).toBeVisible();
-    await expect(page.locator(`.studio-nav-item[data-section=${section}]`)).toHaveAttribute(
+  for (const id of ['presets', 'look', 'motion', 'effects', 'general', 'performance']) {
+    await page.locator(`.shell-nav-item[data-page=${id}]`).click();
+    await expect(page.locator(`#page-${id}`)).toBeVisible();
+    await expect(page.locator('.shell-page:visible')).toHaveCount(1);
+    await expect(page.locator(`.shell-nav-item[data-page=${id}]`)).toHaveAttribute(
       'aria-current',
       'page',
     );
   }
-  await page.locator('.studio-nav-item[data-section=effects]').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
   await expect(page.locator('#breathe-object')).toBeVisible();
   await expect(page.locator('#breathe-background')).toBeHidden();
-  await page.getByRole('button', { name: 'Background', exact: true }).click();
+  await page
+    .locator('#page-effects')
+    .getByRole('button', { name: 'Background', exact: true })
+    .click();
   await expect(page.locator('#breathe-background')).toBeVisible();
   await expect(page.locator('#breathe-object')).toBeHidden();
 });
 
-test('Escape closes the menu from the studio', async ({ page }) => {
+test('Escape closes the menu from Customise', async ({ page }) => {
   await page.locator('button.customise-btn').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#panel')).toHaveAttribute('inert', '');

@@ -21,16 +21,24 @@ const APP_TIMEOUT_MS = 2000;
  * `visibilitychange`) and the status is "off" with the note "turned off". The desktop app is told
  * of each change (`POST /api/wake/on` or `/off`) and once at start when the setting is off; one
  * such request is in flight at a time and the latest wish goes out after it.
+ *
+ * With `appOnly` (the wallpaper) the page never takes a lock of its own: the app keeps the display
+ * awake, and is told the setting once at start, whatever it is.
  */
 export class WakeLockController {
   private sentinel: SentinelLike | null = null;
   private requesting = false;
   /** What the app was last told. It starts wanting the lock, so only "off" needs sending first. */
-  private told = true;
+  private told: boolean | null = true;
   private wish: boolean | null = null;
   private telling: Promise<void> | null = null;
 
-  constructor(private readonly store: AppStore) {}
+  constructor(
+    private readonly store: AppStore,
+    private readonly appOnly = false,
+  ) {
+    if (appOnly) this.told = null;
+  }
 
   start(): void {
     document.addEventListener('visibilitychange', () => {
@@ -50,7 +58,7 @@ export class WakeLockController {
       },
     );
     if (this.store.get().screenAwake) {
-      void this.request();
+      void (this.appOnly ? this.tellApp(true) : Promise.resolve()).then(() => this.request());
     } else {
       this.store.set({ wake: 'off', wakeNote: 'turned off' });
       void this.tellApp(false);
@@ -143,7 +151,9 @@ export class WakeLockController {
       this.store.set({ wake: 'off', wakeNote: 'turned off' });
       return;
     }
-    const api = (navigator as unknown as { wakeLock?: WakeLockApi }).wakeLock;
+    const api = this.appOnly
+      ? undefined
+      : (navigator as unknown as { wakeLock?: WakeLockApi }).wakeLock;
     if (document.visibilityState !== 'visible') {
       this.store.set(
         api

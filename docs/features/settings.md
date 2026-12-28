@@ -24,7 +24,7 @@ state and are never saved. Stored as one entry, `project-illusion:settings`, hol
   store with subscribe and selectors, and the runtime state.
 - [storage.ts](../../apps/web/src/persistence/storage.ts): the only code that touches `localStorage`: `loadSettings`, `saveSettings(patch)` and `watchSettings`, and the time of the last update check (`loadUpdateCheckedAt`, `saveUpdateCheckedAt`: one number under its own key, not a setting).
 - [import.ts](../../packages/schema/src/import.ts): `parseSettingsImport`, `buildSettingsExport`.
-- [saver-view.ts](../../apps/web/src/app/saver-view.ts): the Screensaver page of the settings window (0.26.0, after Background; hidden when `saverAvailable` is false; see [screensaver.md](screensaver.md)).
+- [saver-view.ts](../../apps/web/src/app/saver-view.ts): the Screensaver page (hidden when `saverAvailable` is false; see [screensaver.md](screensaver.md)).
 - [settings-data.ts](../../apps/web/src/app/settings-data.ts): the Settings group, the Startup group
   and the Delete data group; [confirm-dialog.ts](../../apps/web/src/app/confirm-dialog.ts): the small
   confirmation dialog they share. `persistence/storage.ts` also has `replaceSettings`,
@@ -40,64 +40,56 @@ holds set (the motion and the colour of each layer) without changing the saved `
 `backgroundSpeed`, `objectColourSpeed` and `backgroundColourSpeed`: the holds are runtime state and
 the loop uses the effective speed.
 
-### Pages and the menu's sections (0.27.0)
+### Pages
 
-The settings window builds its pages from the same `createPanel` parts as the window-mode menu
-(`PanelSections`), never from the menu's Home or Customise chrome. The Look page shows the
-Shape, Scene and Colour groups; Motion shows the Motion, Effects and Reactions groups (both halves
-of Motion and Effects, Object and Background, one under the other, with the picture tiles but no
-hover try, because the window has no scene); Music shows the Music group; Notifications the
-Notifications group (hidden until available); Performance the Performance group; General the Menu
-group, which the menu shows in Customise > Advanced. The hide-object eye is in the Shape group heading, so
-the Look page still has it. Every control of the menu is on a settings page.
+The settings window, the overlay and Customise show one shell with the same pages; see
+[settings-overlay.md](settings-overlay.md). Every control of the menu is on a page. A stored
+`interval` from before 1.3.0 is ignored (the page reads the system every 15 s).
 
-### Window group (1.1.0)
+### Window opacity
 
-The General page also has a "Window" group, shown only in the desktop app's background mode: a
-"Opacity" slider, 25 to 100% in steps of 5 (100 is solid), with the percent shown, a small yellow tick on the track at 85% and, only while the value is below
-85%, a yellow line under it: "Below 85%, text may be harder to read." (`role="status"`, toggled only when
-the value crosses 85). It is not a page
-setting: the value lives in `app.json` as `seeThrough` (100 minus the opacity), not in
-`localStorage`. The window fades to the new look when the mode changes. See [background-mode.md](background-mode.md).
+General has "Settings window opacity" in background mode only: 25 to 100% in steps of 5 (100 is
+solid), with the percent, a yellow tick at 85% and, only below 85%, "Below 85%, text may be harder to
+read." (`role="status"`). The value lives in `app.json` as `seeThrough` (100 minus the opacity), not
+in `localStorage`. See [background-mode.md](background-mode.md).
 
 ### Import, export and reset (0.23.0)
 
-The settings window's General page has a "Settings" group:
+General has a "Settings file" row (Export, Import…, Reset):
 
-- Export builds `{"app":"illusion","version":2,"exported":"<ISO date>","settings":{...},"looks":[...]}` in the page
+- Export builds `{"app":"illusion","version":2 or 3,"exported":"<ISO date>","settings":{...},"looks":[...]}` in the page
   (`buildSettingsExport` in [import.ts](../../packages/schema/src/import.ts)) from the stored
   settings and saves it with a `blob:` link named `illusion-settings.json`. The desktop app puts it in
   Downloads (see [desktop-app.md](desktop-app.md)); the page says "Saved to your Downloads folder."
-- Import opens a file picker (`.json`), refuses a file over 64 KiB before reading it, reads it with
+- Import opens a file picker (`.json`), refuses a file over 128 KiB before reading it, reads it with
   `File.text()` and checks it with the strict `parseSettingsImport`: the text must be a JSON object
-  with `"app":"illusion"`, `version` 1 or 2 (a bigger number is "from a newer version"; 0.24.0 writes
-  2, and a version 1 file from 0.23.0 still imports, as settings only), only the keys `app`,
-  `version`, `exported` (a short string), `settings` and, in a version 2 file, `looks`, and a
+  with `"app":"illusion"`, `version` 1, 2 or 3 (a bigger number is "from a newer version"; 3 is written only when a preset saves
+  every setting, else 2; a version 1 file imports as settings only; an `interval` key is dropped), only the keys `app`,
+  `version`, `exported` (a short string), `settings` and, from version 2, `looks`, and a
   `settings` object whose keys are all known and whose values all pass their schema exactly. A
   missing key takes its default (files from older releases). Nothing is kept from a file that fails
   anywhere; unlike the stored value's check, which keeps every good field. `looks` is checked as
   strictly (at most 24 entries of exactly `id`, `name` and `look`, ids valid and unique, names clean,
-  every look field valid, unknown keys refused). A version 2 file with looks replaces the settings
+  every look field valid, `every` only in version 3, unknown keys refused). A version 2 file with looks replaces the settings
   and the saved presets after the confirmation "Replace your settings and presets with this file?"; a
   version 1 file (or a version 2 file without `looks`) replaces the settings only and keeps the
   presets ("Replace your settings with this file?"). The whole value is written with
   `replaceSettings` (not merged) and the other window follows through the `storage` event. The file
-  with 24 looks of 40 character names stays under the 64 KiB cap (tested). See
+  with 24 presets of every setting and 40 character names stays under the 128 KiB cap (tested). See
   [presets.md](presets.md).
 - Reset asks "Reset all settings?" (Cancel, Export first, Reset) with an unticked box "Also delete my
   presets", and writes the defaults with `resetSettings`; ticked, it also removes the saved presets
   (the starters come back). The update check time and the welcome marker are not touched.
-- The settings window's footer (Screen awake pill; update pill and version, plus the update note) sits at the bottom of the side column (224 px wide since 0.28.0) in two rows; the brand reads "Project Illusion", the window title "Project Illusion settings".
-- The About page (0.28.0) is one line, "Project Illusion" followed by the link `github.com/ATP-MiNTo/Project-Illusion` (a constant, `PROJECT_URL` in `settings-view.ts`), at the far right of the same row, then Delete data. No version note and no "Show the welcome again". In the browser build the link is an ordinary one with `target="_blank" rel="noopener noreferrer"`; where `GET /api/app` says `desktop`, `target` and `rel` are removed and the app's navigation guard opens it in the system browser (see [desktop-app.md](desktop-app.md)).
-- Delete data (About page) removes every `project-illusion:` key (`clearAllStoredData`) and then asks
+- The footer sits under the side list (see [settings-overlay.md](settings-overlay.md)); the window title is "Project Illusion settings".
+- General ends with "Project Illusion" and the link `github.com/ATP-MiNTo/Project-Illusion` (a constant, `PROJECT_URL` in `shell.ts`), then Delete data. In the browser build the link is an ordinary one with `target="_blank" rel="noopener noreferrer"`; where `GET /api/app` says `desktop`, `target` and `rel` are removed and the app's navigation guard opens it in the system browser (see [desktop-app.md](desktop-app.md)).
+- Delete data removes every `project-illusion:` key (`clearAllStoredData`) and then asks
   Its confirmation (0.28.0) is titled "Delete all your Project Illusion data?" and lists three bullet points (settings removed, the app quits, the next start is like a new install); `askConfirm` takes an optional `list`.
-  the app to remove its own files and quit. Its group is one row (0.28.0): the "Your data" heading on the left and a compact "Delete data…" button on the right, the status under it. No note.
+  the app to remove its own files and quit. It is one row: "Your data" and "Delete data…", the status under it.
 - CPU and Memory on the Performance page (0.28.0): this window has no quality controller, so it runs
-  its own `SystemPoller` (the same class, at the saved interval) only while the Performance page is
+  its own `SystemPoller` (the same class, every 15 s) only while the Performance page is
   shown and the window is visible. It writes only `cpu` and `memory` in the store, never the quality
   decision, and stops when another page is shown or the window is hidden (`syncFigures` in
   `settings-view.ts`). No other page polls.
-- 0.28.0 layout: the nav order is General, Presets, Look, Motion, …; Export settings and Import settings… sit side by side on one row with Reset settings… below; the Music page shows a yellow note beside its title in background mode ("The music bubble shows only in window mode.", from `appMode`, no polling); the Presets page lists "Your presets" above "Save current look as".
 
 ## Outside calls
 
@@ -118,7 +110,7 @@ colour (`objectPreset`, `objectHue`, `objectStrength` and the three `background`
 on its own. An entry from before 0.5.0 holds one `preset`, `hue` and `strength`: each, when valid,
 is the fallback of both layers (so the old colour keeps showing on both), and they are never
 written again. The old `starLook` and `colourMode` are ignored. The Low quality hold changes only the effective speed,
-never the saved one. The panel view and studio section are runtime state and are never saved. A missing hue or
+never the saved one. The panel view and page are runtime state and are never saved. A missing hue or
 strength falls back to the old single value, then to the layer's saved preset's values. Saving another setting never writes the
 reduced-motion stop over a saved speed. No writes in the frame loop. Subscribers fire only when the
 slice they select changed. An ESLint rule bans `localStorage` outside `persistence/`.

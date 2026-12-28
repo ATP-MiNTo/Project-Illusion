@@ -65,6 +65,9 @@ pnpm desktop:build   # installers are written to src-tauri/target/release/bundle
 
 `pnpm desktop:dev` runs it in development. See [desktop app](docs/features/desktop-app.md).
 
+**Settings shortcut.** In the desktop app, Ctrl+Alt+I opens the settings menu as a floating window over
+the desktop. Change it or turn it off under General.
+
 **Updates.** The desktop app can update itself. It looks for a newer release at 03:00 local time each
 day, or at start when the app was not running at 03:00, unless "Check for updates daily" is turned off in the menu (on by
 default). Clicking the footer pill checks by hand, even with the daily check off. The pill shows
