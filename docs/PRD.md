@@ -86,8 +86,9 @@ choice is a segmented control whose selector can be dragged; it applies on relea
   music bubble", default on; "Auto-hide music bubble", default off; "Position", six choices, default
   Bottom right; a status line, section 5.8), the project link and "Delete data…". Inside the scene it
   also has "All settings", which opens the settings window
-- Background mode (desktop app in background mode): the three pause and slow switches, the screens (a
-  click shows that screen's number on it) and "Span one scene across all screens"
+- Background mode (desktop app in background mode): the three pause and slow switches and, with two
+  or more monitors, the screens (a click shows that screen's number on it) and "Span one scene across
+  all screens"
 - Screensaver (desktop app): the switch, "After", "Look" and "Preview"
 - Performance: "Quality" (section 5.6), "Enchant, Liquid and Stardust at 60 fps" and the CPU and
   memory figures

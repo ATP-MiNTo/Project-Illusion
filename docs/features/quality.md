@@ -24,7 +24,9 @@ says which level Auto is running (inside the scene only).
 
 1. Frame samples and readings feed the governor.
 2. A level change adjusts pixel ratio and render scale, background detail and the version of the
-   background and the finish (in `controller.ts`, only when the level changes). The frame cap is
+   background and the finish (in `controller.ts`, only when the level changes). A new canvas size or
+   colour space, from a level change or a window resize, is applied at the start of the next drawn
+   frame, since it clears the canvas. The frame cap is
    applied whenever it differs: while Enchant or a finish is in use it is 30 at High, 30 or 60
    (`richFps`) at Max and Ultra, and the level's own cap at Medium and Low (`frameCapFor`). The
    governor takes its overload budget from the same function, so an enchanted background held at 30
@@ -88,6 +90,9 @@ Present: Vitest in `packages/quality/src/*.test.ts` (`pnpm test`): the level tab
 memory threshold, the raise margin and readings, power rules, manual Max and Ultra without mains
 power, `setCap` (High, Medium, moving between caps, off, Ultra as no cap), compute pressure, the overload and calm timers, the failed-lift back-off and its
 cap, and the ignore windows after a change and a disturb.
+
+Playwright: [quality-switch.spec.ts](../../e2e/quality-switch.spec.ts) checks that a level change and a
+window resize draw over the cleared canvas before the next animation frame.
 
 Planned: Playwright with a fake helper, and a test that samples are not sent when both speeds are 0
 (the caller's rule). Not written yet (deferred by the owner).

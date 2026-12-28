@@ -5,9 +5,10 @@ Status: Built. PRD: [6.2](../PRD.md#62-security-and-privacy). Spec: [3](../TECH_
 ## Purpose
 
 Background mode draws the wallpaper on every connected screen, and each screen but the main one can
-show something of its own (with only one screen the layout picture is greyed out): the same look as the main screen (the default), the look of a saved
+show something of its own: the same look as the main screen (the default), the look of a saved
 preset, or nothing. On Windows one scene can also span all the screens. It is for a person with a
-second or third monitor who wants a different look on each. Window mode is unchanged (one window,
+second or third monitor who wants a different look on each. With only one screen connected the
+"Screens" section is hidden. Window mode is unchanged (one window,
 on whichever screen the person puts it). Linux has no background mode, so none of this applies
 there.
 
@@ -107,12 +108,13 @@ there.
    than `main` are hidden (or shown again). No extra thread.
 7. Quality: Auto is capped at High with one or two wallpaper windows and at Medium with three or
    more (`QualityGovernor.setCap`, runtime only).
-8. The settings window, Background page, "Screens" group (only when the app lists screens, so in
-   background mode on the desktop app): a picture of the screens (a box for each, placed and
-   scaled from its rectangle, "Main" on the primary one and the place number on the others, a
-   dashed box for a screen that shows nothing), a "Screen N shows" choice for each other screen
-   ("Same as main", each preset, "Nothing") and, when `canSpan`, "Span one scene across all
-   screens". Every change calls its route and then reads `GET /api/app` again; a refused change is
+8. The settings window, Background page, "Screens" group (only when the app lists two or more
+   screens, so in background mode on the desktop app): a card for each screen ("Screen N", with
+   "Main, current look" on the primary one and what it shows on the others). A click selects a
+   screen; a selected screen other than the main one has a "Screen N shows" choice ("Same as main",
+   each preset, "Nothing"). When `canSpan` there is also "Span one scene across all screens". A
+   selected screen that is unplugged gives way to Screen 2. Every change calls its route and then
+   reads `GET /api/app` again; a refused change is
    put back with a short note. The presets are read when the page is shown.
 
 9. Number (1.3.0): `POST /api/app/screen/<0 to 7>/number` shows that screen's number (its index
@@ -162,7 +164,7 @@ attach and the monitor reads are not unit-tested; the Windows code compiles with
   choice, and two identical monitors are told apart by their order only.
 - Span is Windows only. On macOS each screen has its own window.
 - The list is empty in window mode, so the group is hidden there; switch to background mode to set
-  it up.
+  it up. It is also hidden with only one screen.
 - A rebuild recreates the main window when the number of drawn windows changes (its address
   carries the count), so the main wallpaper restarts then.
 - A preset window that loses its preset keeps showing the same look as the main screen until the

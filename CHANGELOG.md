@@ -8,6 +8,16 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.3.1] - 2026-12-28
+
+### Changed
+
+- The Screens section is hidden when only one monitor is connected.
+
+### Fixed
+
+- The picture no longer flashes black when the quality level changes or the window is resized.
+
 ## [1.3.0] - 2026-12-28
 
 ### Added

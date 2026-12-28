@@ -175,7 +175,9 @@ Auto from system CPU:
   Unknown counts as not mains.
 
 Render scale is separate from device pixel ratio, so a level change does not cause a resize every
-frame. At a given motion setting, real-time animation speed is the same at every level.
+frame. At a given motion setting, real-time animation speed is the same at every level. A level
+change or window resize clears the canvas, so it takes the new size only at the start of the frame
+that draws it, never showing an empty one.
 
 Low holds motion speeds: while the level in use is Low, the effective speed of each layer is the
 lesser of the saved speed and 2. The saved value is untouched and applies again when the level

@@ -7,7 +7,7 @@ export interface DesktopStub {
   readonly posts: string[];
 }
 
-const screen = (index: number, x: number): Record<string, unknown> => ({
+export const screen = (index: number, x: number): Record<string, unknown> => ({
   index,
   primary: index === 0,
   x,

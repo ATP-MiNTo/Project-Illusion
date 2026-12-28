@@ -46,8 +46,8 @@ Alt or Cmd, or an F-key.
    without Ctrl, Alt or Cmd says what to add; a refusal (409) says the shortcut is not available and
    the old one stays; a taken one says "Saved.". Escape, a lost focus, 30 s, a change of page and
    closing all end it and give the old shortcut back. Reset and Turn off change it directly.
-6. A screen card on the Background mode page selects that screen and asks the app to show its number
-   on it.
+6. A screen card on the Background mode page (the Screens section, shown only with two or more
+   monitors) selects that screen and asks the app to show its number on it.
 7. A segmented control follows a drag after 5 px, in both directions for a grid, snaps and applies on
    release. Click and the arrow keys work as well.
 
@@ -69,7 +69,8 @@ Alt or Cmd, or an F-key.
 
 [settings-overlay.spec.ts](../../e2e/settings-overlay.spec.ts) with a stubbed desktop app
 ([desktop-stub.ts](../../e2e/desktop-stub.ts)): the page list in both modes, the Escape order, the
-recorder's messages, header drag and close, the screen number, a preset of every setting and the
+recorder's messages, header drag and close, the Screens section with one and two monitors, the
+screen number, a preset of every setting and the
 number page. [shortcut.test.ts](../../packages/schema/src/shortcut.test.ts) covers the key rules.
 
 ## Known gaps and decisions

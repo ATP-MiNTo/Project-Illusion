@@ -1,4 +1,4 @@
-import { stubDesktop } from './desktop-stub.ts';
+import { screen, stubDesktop } from './desktop-stub.ts';
 import { expect, seedSettings, test } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
@@ -122,6 +122,32 @@ test('a screen card shows its number on that screen', async ({ page }) => {
   await cards.nth(1).click();
   await expect(page.getByRole('group', { name: 'Screen 2 shows' })).toBeVisible();
   await expect.poll(() => app.count('/api/app/screen/1/number')).toBe(1);
+});
+
+test('the Screens section shows only with a second monitor', async ({ page }) => {
+  const one = [screen(0, 0)];
+  const app = await open(page, { screens: one, canSpan: false });
+  const heading = page.getByRole('heading', { name: 'Screens' });
+  const switches = page.locator('#page-background').getByRole('switch');
+  // The page reads the app again each time it opens.
+  const reopen = async (): Promise<void> => {
+    await nav(page, 'general').click();
+    await nav(page, 'background').click();
+  };
+
+  await nav(page, 'background').click();
+  await expect(switches).toHaveCount(3);
+  await expect(heading).toBeHidden();
+
+  app.state.screens = [...one, screen(1, 1920)];
+  await reopen();
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Screen 2 shows' })).toBeVisible();
+
+  app.state.screens = one;
+  await reopen();
+  await expect(heading).toBeHidden();
+  await expect(switches).toHaveCount(3);
 });
 
 test('using a preset of every setting sends the app one change', async ({ page }) => {

@@ -69,7 +69,8 @@ already on that port when not in CI), in one Chromium project with software WebG
 SwiftShader), reduced motion and one retry in CI. Each spec seeds `localStorage` with an init
 script and fails on any console or page error. The specs: `app-shell` (canvas, burger, close, page
 toggle), `pickers` (object tile, saved across a reload, Swivel only for the cube, Wheel only for the triangle, square and pentagon), `effects` (White
-dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settings), `settings-window`
+dwarf and Gravity on every object), `welcome` (fresh profile, Skip, saved settings), `quality-switch` (no empty canvas on a
+quality change or a resize, see [quality.md](quality.md)), `settings-window`
 (nav, `aria-current`, desktop-only pages hidden), `helper-guard` (the guard's status codes, with
 the request fixture and no page) `rich-scenes` (Enchant and the finishes, see [rich-effects.md](rich-effects.md)) and `fake-helper` (`page.route` on `/api/media` for the music
 bubble, and on `/api/system` for the greyed Max on battery).

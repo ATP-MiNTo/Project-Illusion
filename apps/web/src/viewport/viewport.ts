@@ -3,7 +3,6 @@ import {
   ColorManagement,
   OrthographicCamera,
   Scene,
-  Vector2,
   WebGLRenderer,
 } from 'three';
 import { LEVELS } from '@pi/quality';
@@ -50,7 +49,8 @@ export class Viewport {
   private levelParams: LevelParams = LEVELS.high;
   /** The multisampled object path (Max and Ultra): set only while the level asks for it. */
   private layer: ObjectLayer | null = null;
-  private readonly bufferSize = new Vector2();
+  /** The canvas has yet to take the new size and colour space: done in the next `render`. */
+  private bufferDue = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -81,13 +81,14 @@ export class Viewport {
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.contextLost = false;
-      // A new context starts in sRGB: ask for the wide colour again.
-      this.applyGamut();
+      // A new context starts in sRGB, so the wide colour is asked for again.
       this.applySize();
+      this.applyBuffer();
       this.events.onContextRestored();
     });
     window.addEventListener('resize', this.onWindowResize);
     this.applySize();
+    this.applyBuffer();
   }
 
   private readonly onWindowResize = (): void => {
@@ -98,7 +99,6 @@ export class Viewport {
   /** Applies frame cap independent settings: pixel ratio and render scale. */
   setLevel(params: LevelParams): void {
     this.levelParams = params;
-    this.applyGamut();
     this.applyLayer();
     this.applySize();
   }
@@ -125,16 +125,13 @@ export class Viewport {
         this.layer.dispose();
         this.layer = null;
       }
-      if (!this.layer) {
-        this.renderer.getDrawingBufferSize(this.bufferSize);
-        this.layer = new ObjectLayer(
-          this.renderer,
-          samples,
-          this.bufferSize.x,
-          this.bufferSize.y,
-          params.bloom,
-        );
-      }
+      this.layer ??= new ObjectLayer(
+        this.renderer,
+        samples,
+        this.drawWidth,
+        this.drawHeight,
+        params.bloom,
+      );
       this.layer.setDither(params.dither || this.finish);
       this.layer.setBloom(params.bloom || this.finish);
       this.layer.setFinishGlow(this.finish);
@@ -181,6 +178,10 @@ export class Viewport {
     return this.layer?.settling ?? false;
   }
 
+  /**
+   * Works out the sizes at once, for placement and the targets. The canvas itself changes later in
+   * `applyBuffer`: changing it clears it, so a frame must be drawn in the same task.
+   */
   private applySize(): void {
     const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -190,18 +191,24 @@ export class Viewport {
     this.width = w;
     this.height = h;
     this.pixelRatio = ratio;
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w, h, false);
     const cam = this.objectCamera;
     cam.left = -w / 2;
     cam.right = w / 2;
     cam.top = h / 2;
     cam.bottom = -h / 2;
     cam.updateProjectionMatrix();
-    this.renderer.getDrawingBufferSize(this.bufferSize);
-    this.drawWidth = this.bufferSize.x;
-    this.drawHeight = this.bufferSize.y;
+    // The same rounding as three uses for the canvas.
+    this.drawWidth = Math.floor(w * ratio);
+    this.drawHeight = Math.floor(h * ratio);
     this.layer?.resize(this.drawWidth, this.drawHeight);
+    this.bufferDue = true;
+  }
+
+  /** Gives the canvas its colour space, size and viewport. This clears it. The style is untouched. */
+  private applyBuffer(): void {
+    this.bufferDue = false;
+    this.applyGamut();
+    this.renderer.setDrawingBufferSize(this.width, this.height, this.pixelRatio);
   }
 
   /**
@@ -210,6 +217,7 @@ export class Viewport {
    */
   render(drawObject: boolean, box: PixelBox): void {
     if (this.contextLost) return;
+    if (this.bufferDue) this.applyBuffer();
     const r = this.renderer;
     r.setRenderTarget(null);
     r.clear();

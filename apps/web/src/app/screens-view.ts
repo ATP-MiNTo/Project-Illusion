@@ -26,7 +26,7 @@ function optionsFor(
 }
 
 /**
- * The "Screens" group of the Background mode page (desktop app, when the app lists screens): a box
+ * The "Screens" group of the Background mode page (desktop app, with two or more screens): a box
  * for each screen, "Screen 1" the main one. A click selects a screen and shows its number on that
  * monitor; a selected screen other than the main one has a choice below (the same look as the main
  * screen, a preset's look, or nothing). On Windows with several screens there is also one scene
@@ -35,7 +35,7 @@ function optionsFor(
  */
 export function createScreensGroup(refresh: () => Promise<void>): {
   readonly root: HTMLElement;
-  /** Shows what the app says. The group hides when there are no screens to show. */
+  /** Shows what the app says. The group hides with fewer than two screens. */
   show(startup: AppStartup): void;
 } {
   const note = el('p', { class: 'note', attrs: { role: 'status' } });
@@ -125,8 +125,9 @@ export function createScreensGroup(refresh: () => Promise<void>): {
     root,
     show: (startup) => {
       screens = startup.screens;
-      root.hidden = screens.length === 0;
-      if (selected >= screens.length) selected = Math.min(1, screens.length - 1);
+      root.hidden = screens.length < 2;
+      // A screen that was unplugged: back to the second one.
+      if (selected >= screens.length) selected = 1;
       looks = loadLooks();
       span.root.hidden = !startup.canSpan;
       span.input.checked = startup.span;
