@@ -37,7 +37,8 @@ Alt or Cmd, or an F-key.
    where the app has none, Notifications until HomeBase answers. An open one gives way to General.
 3. General, in order: Settings shortcut (desktop app), App mode, Auto-hide menu button, Check for
    updates daily, Start on sign in (desktop app), Settings window opacity (background mode), the
-   Settings file row, the Music bubble section (window mode), the project link and Delete data.
+   Settings file row, the Music bubble section (window mode, with a line before it), the project link and
+   Delete data.
 4. Overlay: a primary button press on the header, not on a control, asks the app to drag the window.
    The close button asks it to close. Escape ends a recording first, then closes an open menu or
    dialog, then the overlay. The settings window has no close button and Escape does nothing there.

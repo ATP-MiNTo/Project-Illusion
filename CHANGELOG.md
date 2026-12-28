@@ -13,6 +13,7 @@ compatible) the major number.
 ### Changed
 
 - The Screens section is hidden when only one monitor is connected.
+- A line separates the Music bubble section from the settings above it.
 
 ### Fixed
 

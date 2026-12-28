@@ -32,11 +32,13 @@ test('the overlay opens on General and lists every page in background mode', asy
   ]);
   await expect(page.getByText('Settings window opacity')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Music bubble' })).toBeHidden();
+  await expect(page.locator('#page-general hr.separator:visible')).toHaveCount(1);
 });
 
 test('window mode has no Background mode page and no opacity slider', async ({ page }) => {
   await open(page, { mode: 'window' });
   await expect(page.getByRole('heading', { name: 'Music bubble' })).toBeVisible();
+  await expect(page.locator('#page-general hr.separator:visible')).toHaveCount(2);
   await expect(nav(page, 'background')).toBeHidden();
   await expect(page.locator('.window-opacity')).toBeHidden();
 });

@@ -151,6 +151,8 @@ export function createShell(ctx: ShellContext, content: ShellContent): Shell {
     attrs: { href: PROJECT_URL, target: '_blank', rel: 'noopener noreferrer' },
   });
 
+  const musicLine = el('hr', { class: 'separator' });
+
   const contents: Readonly<Record<PageId, readonly Node[]>> = {
     presets: [presets.root],
     look: content.look,
@@ -162,6 +164,7 @@ export function createShell(ctx: ShellContext, content: ShellContent): Shell {
       autostart.root,
       windowGroup.root,
       settingsData,
+      musicLine,
       content.music,
       el('hr', { class: 'separator' }),
       el(
@@ -258,7 +261,7 @@ export function createShell(ctx: ShellContext, content: ShellContent): Shell {
       screensaver: !saverAvailable,
       notifications: !s.notifyAvailable,
     };
-    content.music.hidden = s.appMode === 'background';
+    content.music.hidden = musicLine.hidden = s.appMode === 'background';
     for (const [id, b] of buttons) b.hidden = hidden[id] === true;
     if (hidden[s.page]) store.set({ page: 'general' });
   };
