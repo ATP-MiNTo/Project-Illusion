@@ -3,9 +3,6 @@ import type { PresetId } from '@pi/colour';
 import { buildTriangle } from '@pi/geometry';
 import {
   DUST_DETAIL_STEP,
-  INTERVALS,
-  LOOKS_MAX,
-  LOOK_NAME_MAX,
   QUALITY_IDS,
   SIZE_MAX,
   SIZE_MIN,
@@ -15,16 +12,17 @@ import {
   SOUND_SENSITIVITY_STEP,
   SPEEDS,
   lookKey,
-  lookOf,
+  qualityPatch,
+  effectiveRichFps,
 } from '@pi/schema';
-import type { BubblePosition, FinishId, Look, LookEntry } from '@pi/schema';
+import type { BubblePosition, FinishId, Look, LookEntry, QualityId, Spin } from '@pi/schema';
 import type { Settings } from '@pi/schema';
 import { richMode } from '@pi/quality';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import { wantsSound } from '../sound/sound-controller.ts';
-import type { AppState, AppStore, ColourLayer, StudioSection } from '../store/state.ts';
+import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
 import {
   LOW_SPEED_CAP,
   effectiveBackgroundSpeed,
@@ -36,18 +34,14 @@ import type { AppMode } from './app-client.ts';
 import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import type { IconName } from './dom.ts';
 import { askConfirm } from './confirm-dialog.ts';
-import {
-  applyLook,
-  createLookVersion,
-  currentLookId,
-  deleteLook,
-  listLooks,
-  saveLook,
-} from './looks.ts';
+import { applyLook, createLookVersion, currentLookId, deleteLook, listLooks } from './looks.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
-import { createPositionPicker } from './position-picker.ts';
+import { POSITION_LABELS } from './preset-summary.ts';
 import { createSegmented } from './segmented.ts';
+import { createShell } from './shell.ts';
+import type { Shell, ShellHost } from './shell.ts';
+import { watchLooks } from '../persistence/storage.ts';
 import { createSlider } from './sliders.ts';
 import { createUpdateDialog, createWhatsNewDialog, percentOf } from './update-dialog.ts';
 import type { UpdateActions } from '../update/update-controller.ts';
@@ -75,8 +69,8 @@ export interface PanelContext {
   readonly thumbs: PanelThumbs;
   /** Where the app-mode controls go; null in the browser build. */
   readonly app: AppControl | null;
-  /** True in the settings window: the Menu group is titled General. */
-  readonly settingsWindow: boolean;
+  /** Where the menu is shown. Only the panel has a scene, a Home view and a button to open it. */
+  readonly host: ShellHost;
   readonly version: string;
   /** Sets state and saves it. For buttons, and for sliders at the end of a drag. */
   commit(patch: Partial<Settings>): void;
@@ -90,28 +84,12 @@ export interface PanelContext {
   readonly updates: UpdateActions;
 }
 
-/** The panel's parts, so the settings window can lay them out as pages. */
-export interface PanelSections {
-  /** Object and Background groups: the shapes and colour page. */
-  readonly look: readonly HTMLElement[];
-  /** Object motion, Background motion and Reactions. */
-  readonly motion: readonly HTMLElement[];
-  readonly music: HTMLElement;
-  /** The section and its separator; both stay hidden until notices are available. */
-  readonly notifications: readonly HTMLElement[];
-  readonly performance: HTMLElement;
-  /** App mode (when available), All settings (panel only), auto-hide and the daily check. */
-  readonly menu: HTMLElement;
-  /** The three background mode switches. */
-  readonly background: HTMLElement;
-  /** Screen awake, the update pill and the version. */
-  readonly footer: HTMLElement;
-  /** The update dialogs, which the page that shows the pill must hold too. */
-  readonly dialogs: readonly HTMLElement[];
-}
-
 export interface PanelHandle {
-  readonly sections: PanelSections;
+  /** The menu's side list and pages: the panel's Customise view, or a whole window. */
+  readonly shell: Shell;
+  /** The footer and the update dialogs, which the window that shows the shell must hold too. */
+  readonly footer: HTMLElement;
+  readonly dialogs: readonly HTMLElement[];
   readonly menu: HTMLElement;
   readonly burger: HTMLButtonElement;
   readonly panel: HTMLElement;
@@ -195,15 +173,6 @@ function layerAfterRainbow(current: 'object' | 'background', s: Readonly<AppStat
 function settleColour(ctx: PanelContext, layer: ColourLayer): void {
   ctx.colourSettled(layer);
 }
-
-const BUBBLE_POSITION_LABELS: Readonly<Record<BubblePosition, string>> = {
-  topLeft: 'Top left',
-  topCentre: 'Top centre',
-  topRight: 'Top right',
-  bottomLeft: 'Bottom left',
-  bottomCentre: 'Bottom centre',
-  bottomRight: 'Bottom right',
-};
 
 /**
  * The Sound sensitivity track runs 0 to 100 with 1x in the middle: the lower half covers 0.25 to
@@ -458,6 +427,7 @@ interface SpeedKeys {
 /** Builds the burger button and the panel, in the exact order of the product requirements. */
 export function createPanel(ctx: PanelContext): PanelHandle {
   const { store } = ctx;
+  const sceneless = ctx.host !== 'panel';
   const state = store.get();
 
   type SwitchKey =
@@ -487,7 +457,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'breatheObject'
     | 'breatheBackground'
     | 'rainbowObject'
-    | 'rainbowBackground';
+    | 'rainbowBackground'
+    | 'hidden';
 
   function createSwitch(
     id: string,
@@ -566,7 +537,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   }
 
   function startTry(tile: EffectTile): void {
-    if (ctx.settingsWindow || tile.key.startsWith('sound') || tile.input.disabled) return;
+    if (sceneless || tile.key.startsWith('sound') || tile.input.disabled) return;
     if (trying?.tile === tile) return;
     endTry(true);
     const saved = store.get()[tile.key];
@@ -730,64 +701,18 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     return root;
   }
 
-  // 1. Header row. One row for the three views: close and the name on Home (with the eye,
-  // fullscreen and the app button), a back button and close in the other two.
+  // 1. Header row of Home: close, the name and fullscreen. Customise has the shell's own.
   const closeButton = iconButton('Close menu', 'close', 'close-btn');
   const fullscreenButton = iconButton('Enter fullscreen', 'fullscreen');
-  const backButton = el('button', {
-    class: 'back-btn',
-    attrs: { type: 'button', 'aria-label': 'Back to presets' },
-    text: 'Back',
-  });
-  // The title of the Customise header (plain text, not a button).
-  const studioTitle = el('h2', { class: 'studio-title', text: 'Customise' });
-  studioTitle.hidden = true;
-  // The eye button lives in the Shape section (heading row), in the studio and the settings window.
-  const visibilityButtons: HTMLButtonElement[] = [];
-  const createVisibilityButton = (): HTMLButtonElement => {
-    const b = iconButton('Hide object', 'eye-off');
-    b.addEventListener('click', () => {
-      ctx.commit({ hidden: !store.get().hidden });
-    });
-    visibilityButtons.push(b);
-    return b;
-  };
   const headerActions = el('div', { class: 'header-actions' }, fullscreenButton);
-  // "Save as new preset" sits at the right of the Customise header (compact on narrow screens).
-  const saveOpenButton = el(
-    'button',
-    {
-      class: 'save-look-btn',
-      attrs: { type: 'button', 'aria-expanded': 'false', 'aria-label': 'Save as new preset' },
-    },
-    el('span', { class: 'save-long', text: 'Save as new preset' }),
-    el('span', { class: 'save-short', text: 'Save' }),
-  );
-  saveOpenButton.hidden = true;
   const brand = el(
     'div',
     { class: 'brand' },
     createLogo(),
     el('span', { class: 'brand-name', text: 'Project Illusion' }),
   );
-  const header = el(
-    'div',
-    { class: 'panel-header' },
-    closeButton,
-    brand,
-    studioTitle,
-    headerActions,
-    backButton,
-    saveOpenButton,
-  );
+  const header = el('div', { class: 'panel-header' }, closeButton, brand, headerActions);
 
-  // 3. "Object" heading with the show or hide button (the Shape section's head).
-  const objectHead = el(
-    'div',
-    { class: 'section-head' },
-    el('h3', { class: 'section-title', text: 'Shape', attrs: { id: 'shape-heading' } }),
-    createVisibilityButton(),
-  );
   // 4. Object picker.
   const objectPicker = createObjectPicker(ctx.thumbs, (id) => {
     ctx.commit({ object: id });
@@ -810,33 +735,20 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
 
   // 6. Colour: presets, hue, strength.
-  const presetButtons = new Map<PresetId, HTMLButtonElement>();
-  const presets = el('div', {
-    class: 'presets',
-    attrs: { role: 'group', 'aria-label': 'Colour presets' },
-  });
-  for (const id of PRESET_IDS) {
-    const p = PRESETS[id];
-    const swatch = el('span', { class: 'swatch' });
-    swatch.style.setProperty('--sw-h', String(p.hue));
-    swatch.style.setProperty('--sw-s', `${String(Math.round(p.strength * 0.8))}%`);
-    const b = el(
-      'button',
-      { class: 'preset', attrs: { type: 'button', 'aria-pressed': 'false' } },
-      swatch,
-      el('span', { text: p.label }),
-    );
-    b.addEventListener('click', () => {
+  const presets = createSegmented<PresetId>({
+    label: 'Colour presets',
+    items: PRESET_IDS.map((id) => ({ id, label: PRESETS[id].label })),
+    value: null,
+    onChange: (id) => {
+      const p = PRESETS[id];
       const layer = store.get().colourLayer;
       ctx.commit({
         ...layerPatch(layer, { preset: id, hue: p.hue, strength: p.strength }),
         ...rainbowOffPatch(layer, store.get()),
       });
       settleColour(ctx, layer);
-    });
-    presetButtons.set(id, b);
-    presets.append(b);
-  }
+    },
+  });
   // The Rainbows a drag has already turned off: the preview changed the state, so the commit at
   // the release has to remember them to save them.
   let customiseRainbowOff: Partial<Settings> = {};
@@ -1029,79 +941,60 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'div',
     { class: 'colour-controls' },
     colourLayer.root,
-    presets,
+    presets.root,
     hue.root,
     strength.root,
   );
 
-  // 8. Direction button. It sits in the Motion page, Object half.
-  // Its name follows the object: "Swivel" for the cube, "Wheel" for the shapes.
-  const rotationText = el('span', { text: 'Clockwise' });
-  const rotationLabel = el('span', { class: 'wide-btn-label', text: 'Wheel' });
-  const rotation = el(
-    'button',
-    { class: 'wide-btn', attrs: { type: 'button', id: 'spin-direction' } },
-    icon('rotate'),
-    rotationLabel,
-    rotationText,
-  );
-  rotation.addEventListener('click', () => {
-    ctx.commit({ spin: store.get().spin === 'cw' ? 'ccw' : 'cw' });
+  // 8. The direction of the object's turn, on the Motion page. Its name and its two ends follow
+  // the object: "Swivel" for the cube, "Wheel" for the shapes.
+  const rotation = createSegmented<Spin>({
+    label: 'Wheel',
+    items: [
+      { id: 'cw', label: 'Clockwise' },
+      { id: 'ccw', label: 'Counter-clockwise' },
+    ],
+    value: state.spin,
+    onChange: (spin) => {
+      ctx.commit({ spin });
+    },
   });
+  rotation.root.id = 'spin-direction';
 
   // 10. Background picker.
   const backgroundPicker = createBackgroundPicker(ctx.thumbs, (id) => {
     ctx.commit({ background: id });
   });
 
-  // Direction button. Its label comes from the active background.
-  const directionLabel = el('span', { class: 'wide-btn-label', text: 'Direction' });
-  const directionText = el('span');
-  const direction = el(
-    'button',
-    { class: 'wide-btn', attrs: { type: 'button' } },
-    icon('direction'),
-    directionLabel,
-    directionText,
-  );
-  direction.addEventListener('click', () => {
-    ctx.commit({
-      backgroundDirection: store.get().backgroundDirection === 'forward' ? 'reverse' : 'forward',
-    });
+  // The background's direction. Its two ends come from the active background.
+  const direction = createSegmented<'forward' | 'reverse'>({
+    label: 'Direction',
+    items: [
+      { id: 'forward', label: 'Forward' },
+      { id: 'reverse', label: 'Reverse' },
+    ],
+    value: state.backgroundDirection,
+    onChange: (backgroundDirection) => {
+      ctx.commit({ backgroundDirection });
+    },
   });
+  direction.root.id = 'background-direction';
 
-  // 13. Performance: quality and update interval.
-  let lastQualityIndex = QUALITY_IDS.indexOf(state.quality);
-  // Ultra and Max sit next to each other and both need mains power: they grey out together.
-  const blockedFirst = Math.min(QUALITY_IDS.indexOf('ultra'), QUALITY_IDS.indexOf('max'));
-  const blockedLast = Math.max(QUALITY_IDS.indexOf('ultra'), QUALITY_IDS.indexOf('max'));
-  const qualityStopBlocked = (index: number): boolean =>
-    index >= blockedFirst && index <= blockedLast && !store.get().maxAllowed;
-  const quality = createSlider({
+  // 13. Performance: quality and the frame rate of the rich effects.
+  const quality = createSegmented<QualityId>({
     label: 'Quality',
-    className: 'slider-stops',
-    min: 0,
-    max: QUALITY_IDS.length - 1,
-    step: 1,
-    value: lastQualityIndex,
-    stops: QUALITY_IDS.map((q) => QUALITY_LABELS[q] ?? q),
-    format: () => '',
-    onInput: (v) => {
-      let index = v;
-      if (qualityStopBlocked(index)) {
-        // The slider passes over a greyed Ultra and Max together, in the direction of travel.
-        index = lastQualityIndex < index ? blockedLast + 1 : blockedFirst - 1;
-        quality.setValue(index);
-      }
-      lastQualityIndex = index;
-      ctx.preview({ quality: QUALITY_IDS[index] ?? 'auto' });
-    },
-    onChange: (v) => {
-      const index = qualityStopBlocked(v) ? lastQualityIndex : v;
-      ctx.commit({ quality: QUALITY_IDS[index] ?? 'auto' });
+    items: QUALITY_IDS.map((id) =>
+      id === 'ultra'
+        ? { id, label: 'Ultra', content: glitchText('Ultra') }
+        : { id, label: QUALITY_LABELS[id] ?? id },
+    ),
+    value: state.quality,
+    onChange: (id) => {
+      ctx.commit(qualityPatch(store.get().quality, id));
     },
   });
-  quality.stopLabels[QUALITY_IDS.indexOf('ultra')]?.replaceChildren(glitchText('Ultra'));
+  // What Auto runs now; only the scene knows.
+  const autoNote = el('p', { class: 'note' });
   const qualityNote = el('p', { class: 'note', attrs: { role: 'status' } });
   qualityNote.hidden = true;
   const richFpsInput = el('input', {
@@ -1121,22 +1014,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   richFpsInput.addEventListener('change', () => {
     ctx.commit({ richFps: richFpsInput.checked ? 60 : 30 });
   });
-  const richFpsNote = el('p', { class: 'note', text: 'Needs Max or Ultra.' });
-  const interval = createSlider({
-    label: 'Update interval',
-    className: 'slider-stops',
-    min: 0,
-    max: INTERVALS.length - 1,
-    step: 1,
-    value: INTERVALS.indexOf(state.interval),
-    stops: INTERVALS.map(String),
-    format: () => '',
-    onInput: () => {
-      // The interval only matters once chosen.
-    },
-    onChange: (v) => {
-      ctx.commit({ interval: INTERVALS[v] ?? 15 });
-    },
+  const richFpsNote = el('p', {
+    class: 'note',
+    text: 'Needs Max or Ultra, where it is on by default.',
   });
 
   // 14. Bottom: figures, switches, footer.
@@ -1154,6 +1034,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
   );
   const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
+  const hideRow = createSwitch('hide-object', 'Hide the object', 'hidden');
   const cursorRow = createTile('cursor-reactions', 'Cursor', 'cursorReactions', 'cursor');
   const keyboardRow = createTile('keyboard-reactions', 'Keyboard', 'keyboardReactions', 'keyboard');
   const soundLevelRow = createTile('sound-level', 'Sound level', 'soundLevel', 'sound-level');
@@ -1264,15 +1145,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'bubbleAutoHide',
   );
   const mediaStatus = el('p', {
-    class: 'note live-status position-status',
+    class: 'note live-status',
     attrs: { role: 'status' },
   });
-  const bubblePosition = createPositionPicker({
+  const bubblePosition = createSegmented<BubblePosition>({
     label: 'Position',
-    aside: mediaStatus,
-    items: (Object.keys(BUBBLE_POSITION_LABELS) as BubblePosition[]).map((id) => ({
+    columns: 3,
+    items: (Object.keys(POSITION_LABELS) as BubblePosition[]).map((id) => ({
       id,
-      label: BUBBLE_POSITION_LABELS[id],
+      label: POSITION_LABELS[id],
     })),
     value: state.bubblePosition,
     onChange: (id) => {
@@ -1286,10 +1167,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'notifications',
     'Show notifications',
   );
-  notificationsRow.root.classList.add('switch-head');
   const notificationReactionsRow = createSwitch(
     'notification-reactions',
-    'Notification reactions',
+    'Picture reacts to notifications',
     'notificationReactions',
   );
   const notifyStatus = el('p', { class: 'note live-status', attrs: { role: 'status' } });
@@ -1298,31 +1178,24 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { class: 'collapse' },
     el('div', { class: 'collapse-inner' }, notificationReactionsRow.root, notifyStatus),
   );
-  // The Notifications section and its separator stay hidden until GET /api/notify says
-  // available.
+  // Notices have their page only once GET /api/notify says available.
   const notificationsSection = el(
     'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'notifications-heading' } },
-    el(
-      'div',
-      { class: 'section-head' },
-      el('h3', {
-        class: 'section-title',
-        text: 'Notifications',
-        attrs: { id: 'notifications-heading' },
-      }),
-      notificationsRow.root,
-    ),
+    { class: 'section', attrs: { 'aria-label': 'Notifications' } },
+    notificationsRow.root,
     notifyCollapse,
   );
-  const notificationsSeparator = el('hr', { class: 'separator' });
-  notificationsSection.hidden = true;
-  notificationsSeparator.hidden = true;
   // The rest of the Music group collapses while the bubble is off.
   const musicCollapse = el(
     'div',
     { class: 'collapse' },
-    el('div', { class: 'collapse-inner' }, bubbleAutoHideRow.root, bubblePosition.root),
+    el(
+      'div',
+      { class: 'collapse-inner' },
+      bubbleAutoHideRow.root,
+      bubblePosition.root,
+      mediaStatus,
+    ),
   );
   // Updates (the desktop app only): a pill by the version, two dialogs and the switch for the
   // daily check. The pill's manual check works whatever the switch says.
@@ -1343,7 +1216,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   appModeRow.root.hidden = !state.appAvailable;
   const openSettings = ctx.app?.openSettings ?? null;
   const allSettingsButton = el('button', {
-    class: 'wide-btn',
+    class: 'btn all-settings-btn',
     text: 'All settings',
     attrs: { type: 'button' },
   });
@@ -1362,6 +1235,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     'bg-slow-covered',
     'Slow down when windows cover the desktop',
     'bgSlowCovered',
+  );
+  const backgroundModeGroup = el(
+    'section',
+    { class: 'section', attrs: { 'aria-label': 'Background mode' } },
+    bgPauseFullscreenRow.root,
+    bgPauseBatteryRow.root,
+    bgSlowCoveredRow.root,
   );
   const updatePillLabel = el('span', { class: 'update-pill-label' });
   const updatePill = el(
@@ -1420,17 +1300,16 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     updateNotice,
   );
 
+  /** A section with a heading, or (where the page's title says it) only a name. */
   const group = (title: string, headingId: string, ...children: Node[]): HTMLElement =>
     el(
       'section',
       { class: 'section', attrs: { 'aria-labelledby': headingId } },
-      el(
-        'div',
-        { class: 'section-head' },
-        el('h3', { class: 'section-title', text: title, attrs: { id: headingId } }),
-      ),
+      el('h2', { class: 'section-title', text: title, attrs: { id: headingId } }),
       ...children,
     );
+  const plain = (label: string, ...children: Node[]): HTMLElement =>
+    el('section', { class: 'section', attrs: { 'aria-label': label } }, ...children);
   const effectGrid = (label: string, columns: 2 | 3, ...tiles: EffectTile[]): HTMLElement =>
     el(
       'div',
@@ -1441,45 +1320,49 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       ...tiles.map((t) => t.root),
     );
   const half = (target: 'object' | 'background', ...children: Node[]): HTMLElement =>
-    el(
-      'div',
-      { class: `half for-${target}` },
-      el('div', { class: 'group-title', text: target === 'object' ? 'Object' : 'Background' }),
-      ...children,
-    );
-
+    el('div', { class: `half for-${target}` }, ...children);
   // Shape: the object and its size. They fold away while it is hidden.
   const objectCollapse = el(
     'div',
     { class: 'collapse' },
     el('div', { class: 'collapse-inner' }, objectPicker.root, size.root),
   );
-  const objectHiddenNote = el('p', {
-    class: 'note',
-    text: 'The object is hidden. Use the eye button to show it.',
-  });
+  const objectHiddenNote = el('p', { class: 'note', text: 'The object is hidden.' });
   objectHiddenNote.hidden = true;
-  const shapeGroup = el(
-    'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'shape-heading' } },
-    objectHead,
+  const shapeGroup = group(
+    'Shape',
+    'shape-heading',
     objectCollapse,
     objectHiddenNote,
+    hideRow.root,
   );
   const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root);
   const colourGroup = group('Colour', 'colour-heading', colour);
-  // Motion holds each layer's speed and direction: Rotation (the object's spin direction) and the
-  // background Direction.
-  // Motion and Effects hold an Object half and a Background half. In the studio one switch shows
-  // one half (a class on the pane, so the halves show together once the settings window moves them).
-  const motionObjectHalf = half('object', objectMotion, rotation, objectColourMotion);
-  const motionBackgroundHalf = half(
-    'background',
-    backgroundMotion,
-    direction,
-    backgroundColourMotion,
+  // Motion and Effects hold an Object half and a Background half; "Settings for" shows one, on
+  // both pages alike.
+  type Target = 'object' | 'background';
+  let target: Target = 'object';
+  const createTargetSwitch = () =>
+    createSegmented<Target>({
+      label: 'Settings for',
+      items: [
+        { id: 'object', label: 'Object' },
+        { id: 'background', label: 'Background' },
+      ],
+      value: target,
+      onChange: (next) => {
+        setTarget(next);
+      },
+    });
+  const motionTarget = createTargetSwitch();
+  const effectsTarget = createTargetSwitch();
+  const motionPage = plain(
+    'Motion',
+    motionTarget.root,
+    half('object', objectMotion, rotation.root, objectColourMotion),
+    half('background', backgroundMotion, direction.root, backgroundColourMotion),
   );
-  const motionGroup = group('Motion', 'motion-heading', motionObjectHalf, motionBackgroundHalf);
+  const motionObjectHalf = motionPage.querySelector('.for-object') as HTMLElement;
   const effectsObjectHalf = half(
     'object',
     effectGrid(
@@ -1502,26 +1385,34 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     dustNote,
     soundSensitivityObject.root,
   );
-  const effectsBackgroundHalf = half(
-    'background',
-    effectGrid(
-      'Background effects',
-      3,
-      enchantRow,
-      breatheBackgroundRow,
-      rainbowBackgroundRow,
-      soundPulseBackgroundRow,
-      soundHueBackgroundRow,
-    ),
-    enchantNote,
-    soundSensitivityBackground.root,
-  );
-  const effectsGroup = group(
+  const effectsPage = plain(
     'Effects',
-    'effects-heading',
+    effectsTarget.root,
     effectsObjectHalf,
-    effectsBackgroundHalf,
+    half(
+      'background',
+      effectGrid(
+        'Background effects',
+        3,
+        enchantRow,
+        breatheBackgroundRow,
+        rainbowBackgroundRow,
+        soundPulseBackgroundRow,
+        soundHueBackgroundRow,
+      ),
+      enchantNote,
+      soundSensitivityBackground.root,
+    ),
   );
+  function setTarget(next: Target): void {
+    if (next !== target) endTry(true);
+    target = next;
+    motionPage.dataset.target = next;
+    effectsPage.dataset.target = next;
+    motionTarget.setValue(next);
+    effectsTarget.setValue(next);
+  }
+  setTarget(target);
   const reactionsGroup = group(
     'Reactions',
     'reactions-heading',
@@ -1529,268 +1420,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     soundSensitivity.root,
     soundStatus,
   );
-  const musicSection = el(
-    'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'music-heading' } },
-    el(
-      'div',
-      { class: 'section-head' },
-      el('h3', { class: 'section-title', text: 'Music', attrs: { id: 'music-heading' } }),
-    ),
-    showBubbleRow.root,
-    musicCollapse,
-  );
-  const performanceGroup = group(
-    'Performance',
-    'performance-heading',
-    quality.root,
-    qualityNote,
-    richFps.root,
-    richFpsNote,
-    interval.root,
-    figures,
-  );
-  const menuGroup = group(
-    ctx.settingsWindow ? 'General' : 'Menu',
-    'menu-heading',
-    autoHideRow.root,
-    appModeRow.root,
-    updateCheckRow.root,
-    allSettingsButton,
-  );
-  const backgroundModeGroup = group(
-    'Background mode',
-    'background-mode-heading',
-    bgPauseFullscreenRow.root,
-    bgPauseBatteryRow.root,
-    bgSlowCoveredRow.root,
-  );
-
-  // The studio: a side list of sections and one pane at a time. Each pane holds the group (or
-  // groups) the settings window also shows; the target switch of Motion and Effects belongs to the
-  // pane only.
-  const STUDIO: readonly {
-    readonly id: StudioSection;
-    readonly label: string;
-    readonly about: string;
-  }[] = [
-    { id: 'shape', label: 'Shape', about: '' },
-    { id: 'scene', label: 'Scene', about: 'Choose what stands behind the object.' },
-    { id: 'colour', label: 'Colour', about: 'Set the colours of the object and the background.' },
-    {
-      id: 'motion',
-      label: 'Motion',
-      about: 'How fast the object, the background and their colours move.',
-    },
-    {
-      id: 'effects',
-      label: 'Effects',
-      about: 'Effects for the object or the background.',
-    },
-    {
-      id: 'reactions',
-      label: 'Reactions',
-      about: 'What the picture reacts to.',
-    },
-    { id: 'sound', label: 'Music bubble', about: 'The music bubble.' },
-    { id: 'advanced', label: 'Advanced', about: 'The app, performance and notifications.' },
-  ];
-  const panes = new Map<StudioSection, HTMLElement>();
-  const makePane = (id: StudioSection, ...children: Node[]): HTMLElement => {
-    const about = STUDIO.find((x) => x.id === id)?.about ?? '';
-    const pane = el(
-      'div',
-      { class: 'studio-pane', attrs: { id: `studio-${id}`, 'data-section': id } },
-      ...(about === '' ? [] : [el('p', { class: 'studio-about', text: about })]),
-      ...children,
-    );
-    pane.hidden = true;
-    panes.set(id, pane);
-    return pane;
-  };
-  type Target = 'object' | 'background';
-  /** The Object | Background switch of a pane. One half shows; the other waits behind a class. */
-  const createTargetSwitch = (
-    label: string,
-    pane: HTMLElement,
-  ): { readonly root: HTMLElement; setObjectOff(off: boolean): void } => {
-    let current: Target = 'object';
-    pane.dataset.target = current;
-    const set = (next: Target): void => {
-      if (next === current) return;
-      endTry(true);
-      current = next;
-      pane.dataset.target = next;
-      seg.setValue(next);
-    };
-    const seg = createSegmented<Target>({
-      label,
-      items: [
-        { id: 'object', label: 'Object' },
-        { id: 'background', label: 'Background' },
-      ],
-      value: current,
-      onChange: set,
-    });
-    return {
-      root: seg.root,
-      setObjectOff: (off) => {
-        seg.setDisabled('object', off, 'The object is hidden');
-        if (off) set('background');
-      },
-    };
-  };
-  const motionPane = makePane('motion');
-  const motionTarget = createTargetSwitch('Motion for', motionPane);
-  motionPane.append(motionTarget.root, motionGroup);
-  const effectsPane = makePane('effects');
-  const effectsTarget = createTargetSwitch('Effects for', effectsPane);
-  effectsPane.append(effectsTarget.root, effectsGroup);
-  let homeEntries: LookEntry[] = [];
-  // Save as new preset: the last row of every Customise section. It only adds a preset from the
-  // settings as they are now (they are saved as they change); it applies nothing.
-  const nameInput = el('input', {
-    class: 'text-input',
-    attrs: {
-      type: 'text',
-      id: 'look-name',
-      'aria-label': 'Preset name',
-      maxlength: String(LOOK_NAME_MAX),
-      autocomplete: 'off',
-      placeholder: 'Name this preset',
-    },
-  });
-  const nameSaveButton = el('button', {
-    class: 'wide-btn look-save-btn',
-    text: 'Save',
-    attrs: { type: 'button' },
-  });
-  const saveRow = el('div', { class: 'look-save' }, nameInput, nameSaveButton);
-  saveRow.hidden = true;
-  const saveStatus = el('p', { class: 'note save-status', attrs: { role: 'status' } });
-  // The row under the header shows while the field is open or a status line has text.
-  const syncSaveRow = (): void => {
-    savePresetRow.hidden = saveRow.hidden && saveStatus.textContent === '';
-  };
-  const setSaveStatus = (text: string): void => {
-    saveStatus.textContent = text;
-    syncSaveRow();
-  };
-  const closeSave = (focusOpen: boolean, clearStatus = true): void => {
-    saveRow.hidden = true;
-    nameInput.value = '';
-    saveOpenButton.setAttribute('aria-expanded', 'false');
-    if (clearStatus) saveStatus.textContent = '';
-    syncSaveRow();
-    if (focusOpen) saveOpenButton.focus({ preventScroll: true });
-  };
-  // "Save as new preset" is off while the settings equal a saved preset. It follows the look
-  // selector and the list reloads (markHomeActive), with no extra storage reads.
-  function syncSaveAllowed(active: string | null): void {
-    const entry = active === null ? undefined : homeEntries.find((e) => e.id === active);
-    const saved = active !== null;
-    saveOpenButton.disabled = saved;
-    if (saved) {
-      saveOpenButton.title = `This look is already saved as ${entry?.name ?? 'a preset'}`;
-      if (!saveRow.hidden) closeSave(false);
-    } else {
-      saveOpenButton.removeAttribute('title');
-    }
-  }
-  const fullText = `You can keep ${String(LOOKS_MAX)} presets. Delete one to save another.`;
-  saveOpenButton.addEventListener('click', () => {
-    // A second click while the name field is open closes it.
-    if (!saveRow.hidden) {
-      closeSave(true);
-      return;
-    }
-    // The list is read again: another window may have changed it.
-    homeEntries = listLooks();
-    markHomeActive();
-    if (saveOpenButton.disabled) return;
-    if (homeEntries.length >= LOOKS_MAX) {
-      setSaveStatus(fullText);
-      return;
-    }
-    saveStatus.textContent = '';
-    saveRow.hidden = false;
-    syncSaveRow();
-    saveOpenButton.setAttribute('aria-expanded', 'true');
-    nameInput.focus({ preventScroll: true });
-  });
-  const saveCurrentLook = (): void => {
-    const out = saveLook(homeEntries, nameInput.value, lookOf(store.get()));
-    switch (out.status) {
-      case 'saved':
-        // The Home grid is drawn from the list the next time Home shows.
-        homeEntries = out.entries;
-        markHomeActive();
-        closeSave(true, false);
-        setSaveStatus(`Saved as ${out.entry.name}.`);
-        break;
-      case 'name':
-        setSaveStatus('Type a name first.');
-        break;
-      case 'full':
-        setSaveStatus(fullText);
-        break;
-      case 'failed':
-        setSaveStatus("The preset couldn't be saved.");
-        break;
-    }
-  };
-  nameSaveButton.addEventListener('click', saveCurrentLook);
-  nameInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      saveCurrentLook();
-    } else if (e.key === 'Escape') {
-      // Cancels the name, not the menu.
-      e.preventDefault();
-      e.stopPropagation();
-      closeSave(true);
-    }
-  });
-  // The name row sits directly under the header, above the studio content.
-  const savePresetRow = el('div', { class: 'save-preset' }, saveRow, saveStatus);
-  savePresetRow.hidden = true;
-
-  const studioContent = el(
-    'div',
-    { class: 'studio-content' },
-    makePane('shape', shapeGroup),
-    makePane('scene', sceneGroup),
-    makePane('colour', colourGroup),
-    motionPane,
-    effectsPane,
-    makePane('reactions', reactionsGroup),
-    makePane('sound', musicSection),
-    makePane('advanced', menuGroup, performanceGroup, notificationsSection),
-    tryNote,
-  );
-  const navButtons = new Map<StudioSection, HTMLButtonElement>();
-  const studioNav = el('nav', { class: 'studio-nav', attrs: { 'aria-label': 'Customise' } });
-  for (const item of STUDIO) {
-    const b = el('button', {
-      class: 'studio-nav-item',
-      text: item.label,
-      attrs: { type: 'button', 'data-section': item.id },
-    });
-    b.addEventListener('click', () => {
-      ctx.preview({ studioSection: item.id });
-    });
-    navButtons.set(item.id, b);
-    studioNav.append(b);
-  }
-  const studioView = el(
-    'section',
-    { class: 'view view-studio', attrs: { id: 'view-studio', 'aria-label': 'Customise' } },
-    savePresetRow,
-    el('div', { class: 'studio' }, studioNav, studioContent),
-  );
-  studioView.hidden = true;
+  const musicSection = group('Music bubble', 'music-heading', showBubbleRow.root, musicCollapse);
 
   // Home: the saved presets, Random, three quick sliders and Customise.
+  let homeEntries: LookEntry[] = [];
   let homeSignature = '';
   interface HomeCard {
     readonly card: HTMLElement;
@@ -1810,12 +1443,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   };
   /** Thumbnails only for the cards that show. A card that shows these fields already stays as it is. */
   const requestHomeLooks = (): void => {
-    if (ctx.settingsWindow || !homeVisible()) return;
+    if (sceneless || !homeVisible()) return;
     for (const entry of homeEntries) ctx.thumbs.requestLook(entry.id, entry.look);
   };
   const markHomeActive = (): void => {
     const active = currentLookId(homeEntries, store.get());
-    syncSaveAllowed(active);
     for (const [id, c] of homeCards) {
       const on = id === active;
       c.card.classList.toggle('is-active', on);
@@ -1839,7 +1471,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const startHomeLive = (entry: LookEntry): void => {
     const c = homeCards.get(entry.id);
     if (!c || liveCard === c) return;
-    if (ctx.settingsWindow || store.get().reducedMotion || reduceMotionQuery?.matches === true) {
+    if (sceneless || store.get().reducedMotion || reduceMotionQuery?.matches === true) {
       return;
     }
     stopHomeLive();
@@ -1965,9 +1597,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     text: 'Customise…',
     attrs: { type: 'button' },
   });
-  // A small gear at the left of "Customise…" opens the studio on Advanced (not in the settings window).
-  const advancedButton = iconButton('Advanced settings', 'settings', 'advanced-btn');
-  advancedButton.hidden = ctx.settingsWindow;
+  // A small gear at the left of "Customise…" opens Customise on General.
+  const advancedButton = iconButton('General settings', 'settings', 'advanced-btn');
   let enteredByGear = false;
   const homeView = el(
     'section',
@@ -2000,17 +1631,81 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     el('div', { class: 'customise-row' }, advancedButton, customiseButton),
   );
 
+  const shell = createShell(
+    {
+      store,
+      host: ctx.host,
+      commit: (patch) => {
+        ctx.commit(patch);
+        // A preset changes colours and shape: the picker tiles are due again.
+        settleColour(ctx, 'both');
+      },
+      // The Presets page has its own canvases: the Home cards keep theirs.
+      thumbs: {
+        lookCanvas: (id) => ctx.thumbs.canvasFor('look', `page:${id}`),
+        requestLook: (id, look) => {
+          ctx.thumbs.requestLook(`page:${id}`, look);
+        },
+        forgetLook: (id) => {
+          ctx.thumbs.forgetLook(`page:${id}`);
+        },
+      },
+      back: () => {
+        ctx.preview({ view: 'home' });
+      },
+      close: () => {
+        ctx.setPanelOpen(false);
+      },
+      replaced: () => {
+        settleColour(ctx, 'both');
+      },
+      looksReplaced: () => {
+        renderLooks(listLooks());
+      },
+    },
+    {
+      look: [shapeGroup, sceneGroup, colourGroup],
+      motion: [motionPage],
+      effects: [effectsPage, el('hr', { class: 'separator' }), reactionsGroup],
+      general: [appModeRow.root, autoHideRow.root, updateCheckRow.root],
+      music: musicSection,
+      allSettings: openSettings ? allSettingsButton : null,
+      background: [backgroundModeGroup],
+      performance: [
+        plain(
+          'Performance',
+          quality.root,
+          autoNote,
+          qualityNote,
+          richFps.root,
+          richFpsNote,
+          figures,
+        ),
+      ],
+      notifications: [notificationsSection],
+      tail: tryNote,
+    },
+  );
+  const studioView = el(
+    'section',
+    { class: 'view view-studio', attrs: { id: 'view-studio', 'aria-label': 'Customise' } },
+    shell.root,
+  );
+  studioView.hidden = true;
+
+  const bottom = el('div', { class: 'panel-bottom' }, fullscreenNote, footer);
   const panelScroll = el(
     'div',
     { class: 'panel-scroll' },
     el('div', { class: 'views' }, homeView, studioView),
-    el('div', { class: 'panel-bottom' }, fullscreenNote, footer),
+    bottom,
   );
+  const headerLine = el('hr', { class: 'separator' });
   const panel = el(
     'aside',
     { class: 'panel', attrs: { id: 'panel', 'aria-label': 'Menu', inert: '' } },
     header,
-    el('hr', { class: 'separator' }),
+    headerLine,
     panelScroll,
   );
 
@@ -2042,32 +1737,21 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
   advancedButton.addEventListener('click', () => {
     enteredByGear = true;
-    ctx.preview({ studioSection: 'advanced', view: 'studio' });
-  });
-  backButton.addEventListener('click', () => {
-    ctx.preview({ view: 'home' });
+    ctx.preview({ page: 'general', view: 'studio' });
   });
 
   // Images for the two pickers are asked for when their section shows, not when the menu opens.
   let objectImagesStale = false;
   let backgroundImagesStale = false;
-  /** Brings the studio to the section in the state: the pane, the nav and what the pane needs. */
-  const showSection = (): void => {
+  /** Draws the picker tiles when the Look page shows: not before. */
+  const showPage = (): void => {
     const s = store.get();
-    for (const [id, pane] of panes) pane.hidden = id !== s.studioSection;
-    for (const [id, b] of navButtons) {
-      if (id === s.studioSection) b.setAttribute('aria-current', 'page');
-      else b.removeAttribute('aria-current');
+    if (s.page !== 'look' || s.view !== 'studio' || !s.panelOpen) return;
+    if (objectImagesStale) {
+      objectImagesStale = false;
+      objectPicker.refreshImages();
     }
-    if (s.view !== 'studio') return;
-    if (s.studioSection === 'shape') {
-      // The picker measures its arrows, which needs the pane to be visible.
-      objectPicker.layout();
-      if (objectImagesStale && s.panelOpen) {
-        objectImagesStale = false;
-        objectPicker.refreshImages();
-      }
-    } else if (s.studioSection === 'scene' && backgroundImagesStale && s.panelOpen) {
+    if (backgroundImagesStale) {
       backgroundImagesStale = false;
       backgroundPicker.refreshImages();
     }
@@ -2085,9 +1769,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       burger.setAttribute('aria-expanded', String(open));
       if (open) {
         // Opening always lands on Home, with the saved looks read once for this visit.
-        closeSave(false);
         stopHomeLive();
-        if (!ctx.settingsWindow) renderLooks(listLooks());
+        if (!sceneless) renderLooks(listLooks());
         focusOnViewChange = false;
         ctx.preview({ view: 'home' });
         focusOnViewChange = true;
@@ -2096,51 +1779,49 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         // A try that is still open goes back to the saved value.
         endTry(true);
       }
+      if (!sceneless) shell.setActive(open && store.get().view === 'studio');
     },
   );
   store.subscribe(
     (s) => s.view,
     (view, previous) => {
       endTry(true);
-      panel.classList.toggle('is-studio', view === 'studio');
-      panel.classList.toggle('is-sub', view !== 'home');
-      homeView.hidden = view !== 'home';
-      studioView.hidden = view !== 'studio';
-      brand.hidden = view !== 'home';
-      studioTitle.hidden = view === 'home';
-      headerActions.hidden = view !== 'home';
-      saveOpenButton.hidden = view !== 'studio';
-      // The save field closes and its status clears when the view changes.
-      if (view !== 'studio') closeSave(false);
-      backButton.hidden = view === 'home';
-      showSection();
+      const studio = view === 'studio';
+      panel.classList.toggle('is-studio', studio);
+      homeView.hidden = studio;
+      studioView.hidden = !studio;
+      header.hidden = studio;
+      headerLine.hidden = studio;
+      // The footer stands under the side list in Customise, and under Home otherwise.
+      if (!sceneless) (studio ? shell.foot : bottom).append(footer);
+      showPage();
       // A preset saved in Customise shows its card when Home shows again (nothing changes if not).
-      if (view === 'home' && !ctx.settingsWindow) renderLooks(homeEntries);
+      if (view === 'home' && previous === 'studio' && !sceneless) renderLooks(listLooks());
       requestHomeLooks();
       if (view === previous) return;
+      if (!sceneless) shell.setActive(studio && store.get().panelOpen);
       panelScroll.scrollTop = 0;
       // The control that was pressed has gone: the focus goes to the one that took its place.
       if (focusOnViewChange && store.get().panelOpen) {
-        const target =
-          view === 'studio'
-            ? navButtons.get(store.get().studioSection)
-            : enteredByGear && !advancedButton.hidden
-              ? advancedButton
-              : customiseButton;
-        target?.focus({ preventScroll: true });
+        if (studio) shell.focusNav();
+        else {
+          (enteredByGear ? advancedButton : customiseButton).focus({ preventScroll: true });
+        }
       }
     },
     { immediate: true },
   );
   store.subscribe(
-    (s) => s.studioSection,
+    (s) => s.page,
     () => {
       endTry(true);
-      showSection();
-      panelScroll.scrollTop = 0;
+      showPage();
     },
-    { immediate: true },
   );
+  // Another window saved, renamed or deleted a preset while the menu shows.
+  watchLooks((looks) => {
+    if (store.get().panelOpen) renderLooks(looks);
+  });
   // The saved looks: the card of the look the settings hold shows as pressed. The selector
   // compares the look's fields and builds no text, so other changes cost a short loop.
   store.subscribe(createLookVersion(), markHomeActive);
@@ -2165,8 +1846,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       const s = store.get();
       const entry = OBJECTS.find((o) => o.id === s.object);
       const spins = entry ? canSpin(entry, s) : false;
-      rotation.disabled = !spins;
-      rotation.title = spins ? 'Switch the direction' : 'This object does not turn';
+      rotation.root.hidden = !entry?.turn;
+      for (const id of ['cw', 'ccw'] as const) {
+        rotation.setDisabled(id, !spins, 'This object does not turn');
+      }
     },
     { immediate: true },
   );
@@ -2227,7 +1910,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.notifyAvailable,
     (available) => {
       notificationsSection.hidden = !available;
-      notificationsSeparator.hidden = !available;
     },
     { immediate: true },
   );
@@ -2339,20 +2021,16 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   store.subscribe(
     (s) => s.hidden,
     (hidden) => {
-      const label = hidden ? 'Show object' : 'Hide object';
-      for (const b of visibilityButtons) {
-        b.setAttribute('aria-label', label);
-        b.title = label;
-        setIcon(b, hidden ? 'eye' : 'eye-off');
-      }
       // Hidden controls leave the tab order; the collapse itself is a CSS transition.
       objectCollapse.classList.toggle('is-collapsed', hidden);
       objectCollapse.toggleAttribute('inert', hidden);
       objectHiddenNote.hidden = !hidden;
       motionObjectHalf.hidden = hidden;
       effectsObjectHalf.hidden = hidden;
-      motionTarget.setObjectOff(hidden);
-      effectsTarget.setObjectOff(hidden);
+      for (const seg of [motionTarget, effectsTarget]) {
+        seg.setDisabled('object', hidden, 'The object is hidden');
+      }
+      if (hidden) setTarget('background');
     },
     { immediate: true },
   );
@@ -2440,15 +2118,16 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       hue.setValueText(`${String(Math.round(v.hue))}°`);
       strength.setValue(v.strength);
       strength.setValueText(`${String(Math.round(v.strength))}%`);
-      for (const [id, b] of presetButtons) {
+      const match = PRESET_IDS.find((id) => {
         const p = PRESETS[id];
-        const pressed =
+        return (
           p.hue === v.hue &&
           p.strength === v.strength &&
           (s.colourLayer !== 'both' ||
-            (p.hue === s.backgroundHue && p.strength === s.backgroundStrength));
-        b.setAttribute('aria-pressed', String(pressed));
-      }
+            (p.hue === s.backgroundHue && p.strength === s.backgroundStrength))
+        );
+      });
+      presets.setValue(match ?? null);
     },
     { immediate: true },
   );
@@ -2457,17 +2136,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     () => {
       const s = store.get();
       const labels = findBackground(s.background).direction;
-      direction.disabled = !labels;
-      direction.title = labels ? 'Switch the direction' : 'This background has no direction';
-      directionText.textContent = labels ? labels[s.backgroundDirection] : '';
-      direction.setAttribute(
-        'aria-label',
-        labels ? `Direction: ${labels[s.backgroundDirection]}` : 'Direction',
-      );
-      direction.classList.toggle(
-        'is-ccw',
-        labels !== undefined && s.backgroundDirection === 'reverse',
-      );
+      const ids = ['forward', 'reverse'] as const;
+      if (labels) direction.setItems(ids.map((id) => ({ id, label: labels[id] })));
+      for (const id of ids) {
+        direction.setDisabled(id, !labels, 'This background has no direction');
+      }
+      direction.setValue(s.backgroundDirection);
     },
     { immediate: true },
   );
@@ -2476,13 +2150,17 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     () => {
       const s = store.get();
       const entry = OBJECTS.find((o) => o.id === s.object) ?? OBJECTS[0];
-      const labels = entry?.spinLabels;
-      const name = entry?.spinName ?? 'Wheel';
-      const value = (s.spin === 'cw' ? labels?.[0] : labels?.[1]) ?? '';
-      rotationLabel.textContent = name;
-      rotationText.textContent = value;
-      rotation.setAttribute('aria-label', `${name}: ${value}`);
-      rotation.classList.toggle('is-ccw', s.spin === 'ccw');
+      if (!entry) return;
+      rotation.setName(entry.spinName);
+      rotation.setItems([
+        { id: 'cw', label: entry.spinLabels[0] },
+        { id: 'ccw', label: entry.spinLabels[1] },
+      ]);
+      const spins = canSpin(entry, s);
+      for (const id of ['cw', 'ccw'] as const) {
+        rotation.setDisabled(id, !spins, 'This object does not turn');
+      }
+      rotation.setValue(s.spin);
     },
     { immediate: true },
   );
@@ -2490,21 +2168,12 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => `${s.quality}|${s.level}|${String(s.maxAllowed)}|${String(s.maxDegraded)}`,
     () => {
       const s = store.get();
-      const index = QUALITY_IDS.indexOf(s.quality);
-      lastQualityIndex = index;
-      quality.setValue(index);
-      const levelLabel = QUALITY_LABELS[s.level] ?? s.level;
-      quality.setValueText(
-        s.quality === 'auto' ? `Auto (${levelLabel})` : (QUALITY_LABELS[s.quality] ?? s.quality),
-      );
-      if (s.quality === 'ultra') quality.valueText.replaceChildren(glitchText('Ultra'));
+      quality.setValue(s.quality);
       for (const id of ['ultra', 'max'] as const) {
-        const stop = quality.stopLabels[QUALITY_IDS.indexOf(id)];
-        stop?.classList.toggle('is-disabled', !s.maxAllowed);
-        if (stop) {
-          stop.title = s.maxAllowed ? '' : `${QUALITY_LABELS[id] ?? id} needs mains power`;
-        }
+        quality.setDisabled(id, !s.maxAllowed, `${QUALITY_LABELS[id] ?? id} needs mains power`);
       }
+      autoNote.hidden = sceneless || s.quality !== 'auto';
+      autoNote.textContent = `Auto is running ${QUALITY_LABELS[s.level] ?? s.level}.`;
       qualityNote.hidden = !s.maxDegraded;
       const asked = QUALITY_LABELS[s.quality] ?? s.quality;
       qualityNote.textContent = s.maxDegraded
@@ -2533,7 +2202,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     () => {
       const s = store.get();
       const shown = s.finish === 'stardust';
-      const ultra = ctx.settingsWindow ? s.quality === 'ultra' : s.level === 'ultra';
+      const ultra = sceneless ? s.quality === 'ultra' : s.level === 'ultra';
       dust.setHidden(!shown);
       dustNote.hidden = !shown || ultra;
       dust.setDisabled(!ultra);
@@ -2546,15 +2215,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
-  // 60 frames for Enchant and the finishes: only Max and Ultra draw the full version.
+  // 60 frames for Enchant and the finishes: only a chosen Max or Ultra has the switch.
   store.subscribe(
-    (s) => `${String(s.richFps)}|${s.quality}|${s.level}`,
+    (s) => `${String(s.richFps)}|${s.quality}`,
     () => {
       const s = store.get();
-      const can = ctx.settingsWindow
-        ? s.quality === 'auto' || s.quality === 'max' || s.quality === 'ultra'
-        : richMode(s.level) === 'full';
-      richFps.input.checked = s.richFps === 60;
+      const can = s.quality === 'max' || s.quality === 'ultra';
+      richFps.input.checked = effectiveRichFps(s) === 60;
       richFps.input.disabled = !can;
       richFps.root.classList.toggle('is-disabled', !can);
       richFpsNote.hidden = can;
@@ -2579,22 +2246,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       enchantRow.root.title = off ? enchantOnlyText : '';
       // A try left open on a tile that just greyed out (the tray changed the background).
       if (off && trying?.tile === enchantRow) endTry(true);
-    },
-    { immediate: true },
-  );
-  store.subscribe(
-    (s) => s.interval,
-    (v) => {
-      interval.setValue(INTERVALS.indexOf(v));
-      interval.setValueText(`${String(v)} s`);
-    },
-    { immediate: true },
-  );
-  // The interval controls show only in Auto. The saved interval still applies in manual modes.
-  store.subscribe(
-    (s) => s.quality === 'auto',
-    (auto) => {
-      interval.setHidden(!auto);
     },
     { immediate: true },
   );
@@ -2826,33 +2477,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
   );
 
-  const separator = (): HTMLElement => el('hr', { class: 'separator' });
   return {
-    sections: {
-      look: [shapeGroup, separator(), sceneGroup, separator(), colourGroup],
-      motion: [motionGroup, separator(), effectsGroup, separator(), reactionsGroup],
-      music: musicSection,
-      notifications: [notificationsSection, notificationsSeparator],
-      performance: performanceGroup,
-      menu: menuGroup,
-      background: backgroundModeGroup,
-      footer,
-      dialogs: [updateDialog.root, whatsNewDialog.root],
-    },
+    shell,
+    footer,
+    dialogs: [updateDialog.root, whatsNewDialog.root],
     menu,
     burger,
     panel,
     closeButton,
     refreshThumbnails() {
-      if (ctx.settingsWindow) {
+      if (sceneless) {
         objectPicker.refreshImages();
         backgroundPicker.refreshImages();
-        objectPicker.layout();
         return;
       }
       objectImagesStale = true;
       backgroundImagesStale = true;
-      showSection();
+      showPage();
     },
   };
 }

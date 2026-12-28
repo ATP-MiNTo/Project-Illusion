@@ -1,8 +1,10 @@
 //! The desktop app's windows and tray: the main window in either app mode (in background mode one
-//! wallpaper window for each screen that shows something), the settings window, the tray (menu
-//! bar) icon, the Ctrl+Alt+I shortcut and, in background mode only, the one polling thread that
-//! reads the full-screen, locked and covered states and notices when the monitors change. The
-//! screensaver has its own thread, running only while it is on or previewing (see `saver.rs`). Everything here runs in
+//! wallpaper window for each screen that shows something), the tray (menu bar) icon and, in
+//! background mode only, the one polling thread that reads the full-screen, locked and covered
+//! states and notices when the monitors change. The settings window, the settings overlay, the
+//! screen number label and the global shortcut are run by one thread of their own (`panels.rs`).
+//! The screensaver has its own thread, running only while it is on or previewing (see
+//! `saver.rs`). Everything here runs in
 //! Rust; the page has no Tauri IPC and reaches it only through the guarded `/api/app` routes.
 //!
 //! The start at sign-in is registered with the system from here (Windows and macOS only), and the
@@ -18,25 +20,26 @@ pub mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
 mod outside;
+mod panels;
 #[cfg(windows)]
 mod win32;
 
 use crate::appmode::{self, AppActions, AppService, Command, Detected, Mode};
 use crate::saver::{self, Action, OpenInfo};
 use crate::screens::{self, Choice, Planned, RawMonitor, Screen};
+use crate::shortcut;
 use crate::update::UpdateService;
 use crate::wake::{Platform, WakeHold};
 use layout::Rect;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const SETTINGS_SHORTCUT: &str = "ctrl+alt+i";
 /// How often the wallpaper reads the desktop state.
 const POLL_EVERY: Duration = Duration::from_secs(2);
 /// The longest a mode switch waits for the old window to go before it builds the new one.
@@ -222,7 +225,7 @@ struct Wall {
 }
 
 struct TrayItems {
-    /// "Show Project Illusion": the window mode's main window (it may be hidden by the hidden start).
+    /// "Show Project Illusion": the window mode's main window.
     show: MenuItem<Wry>,
     pause: MenuItem<Wry>,
     mode: Option<MenuItem<Wry>>,
@@ -256,6 +259,11 @@ pub struct Desktop {
     hide_secondary: AtomicBool,
     /// The fingerprint of the monitors the windows were last put right for.
     screens_sig: AtomicU64,
+    /// To the thread of the settings window, the overlay, the number label and the shortcut.
+    /// Sending never waits, so the event loop's thread may do it.
+    panels: mpsc::Sender<panels::Msg>,
+    /// The overlay is showing.
+    overlay_shown: AtomicBool,
 }
 
 /// Marks a window rebuild as running for as long as it lives.
@@ -274,9 +282,13 @@ impl Drop for Rebuilding<'_> {
     }
 }
 
-/// The window's label is one of the wallpaper's (`main` or `screen-<n>`).
+/// The window's label is one of the wallpaper's (`main` or `screen-<n>`). The number label's
+/// (`screen-number`) is not.
 fn is_wall_label(label: &str) -> bool {
-    label == "main" || label.starts_with("screen-")
+    label == "main"
+        || label
+            .strip_prefix("screen-")
+            .is_some_and(|n| n.parse::<u8>().is_ok())
 }
 
 /// The one rectangle to use when the monitors cannot be listed.
@@ -320,6 +332,7 @@ impl Desktop {
         wake: Arc<WakeHold<Platform>>,
         data_dir: Option<PathBuf>,
     ) -> Arc<Self> {
+        let (panels, inbox) = mpsc::channel();
         let desktop = Arc::new(Self {
             handle,
             port,
@@ -339,8 +352,11 @@ impl Desktop {
             reconcile_queued: AtomicBool::new(false),
             hide_secondary: AtomicBool::new(false),
             screens_sig: AtomicU64::new(0),
+            panels,
+            overlay_shown: AtomicBool::new(false),
         });
         desktop.app.set_actions(Arc::new(Arc::clone(&desktop)));
+        panels::start(Arc::clone(&desktop), inbox);
         desktop
     }
 
@@ -391,12 +407,12 @@ impl Desktop {
 
     /// The main window for `mode`. In background mode (Windows and macOS) this builds the
     /// wallpaper: one hidden window for each screen that shows something, each shown once it is
-    /// behind the icons. `visible` is false only for the hidden start (window mode started by the
-    /// system at sign-in): the window exists but stays hidden until the tray or a second launch
-    /// shows it.
-    pub fn build_main(self: &Arc<Self>, mode: Mode, visible: bool) -> tauri::Result<()> {
+    /// behind the icons.
+    pub fn build_main(self: &Arc<Self>, mode: Mode) -> tauri::Result<()> {
         if mode == Mode::Background {
             self.wake.sync(false);
+            self.wake
+                .sync_wallpaper(!self.app.snapshot().detected.locked);
             return self.reconcile();
         }
         let url = self
@@ -408,7 +424,6 @@ impl Desktop {
             .on_download(Self::download_hook(self.port))
             .inner_size(1280.0, 800.0)
             .resizable(true)
-            .visible(visible)
             .build()?;
         // Closing the window quits the whole app (Windows WM_CLOSE, macOS red button).
         let quit = self.handle.clone();
@@ -877,47 +892,12 @@ impl Desktop {
         true
     }
 
-    /// Shows the settings window, building it the first time.
-    pub fn show_settings(self: &Arc<Self>) {
-        if let Some(window) = self.handle.get_webview_window("settings") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-            return;
-        }
-        let this = Arc::clone(self);
-        // Built off the event loop's thread: creating a window there can deadlock on Windows.
-        std::thread::spawn(move || {
-            let Some(url) = this.url("?view=settings") else {
-                return;
-            };
-            let built =
-                WebviewWindowBuilder::new(&this.handle, "settings", WebviewUrl::External(url))
-                    .title("Project Illusion settings")
-                    .inner_size(980.0, 680.0)
-                    .min_inner_size(760.0, 520.0)
-                    .theme(Some(tauri::Theme::Dark))
-                    // Clear, so the page can show the desktop through it (background mode, see
-                    // "See-through"). The page paints it opaque at 0. No blur or acrylic.
-                    .transparent(cfg!(any(windows, target_os = "macos")))
-                    .on_navigation(Self::guard_navigation(this.port))
-                    .on_download(Self::download_hook(this.port))
-                    .build();
-            if let Ok(window) = built {
-                // Closing only hides it: the tray opens it again.
-                let target = window.clone();
-                window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = target.hide();
-                    }
-                });
-                let _ = window.set_focus();
-            }
-        });
+    /// Shows the settings window (and hides the overlay), building it the first time.
+    pub fn show_settings(&self) {
+        let _ = self.panels.send(panels::Msg::OpenSettings);
     }
 
-    /// Shows the window mode's main window (also when the hidden start left it hidden).
+    /// Shows the window mode's main window.
     fn show_main(&self) {
         if let Some(window) = self.handle.get_webview_window("main") {
             let _ = window.unminimize();
@@ -954,8 +934,10 @@ impl Desktop {
                 this.destroy_main_windows();
                 this.app.set_mode(mode);
             }
-            let _ = this.build_main(mode, true);
+            let _ = this.build_main(mode);
             this.refresh_tray();
+            // The overlay stays open; give it the front again.
+            let _ = this.panels.send(panels::Msg::ModeSwitched);
             this.switching.store(false, Ordering::SeqCst);
         });
         true
@@ -1076,19 +1058,6 @@ impl Desktop {
         Ok(())
     }
 
-    /// Ctrl+Alt+I opens settings. When the system refuses the shortcut, carry on without it.
-    pub fn register_shortcut(self: &Arc<Self>) {
-        let this = Arc::clone(self);
-        let _ = self.handle.global_shortcut().on_shortcut(
-            SETTINGS_SHORTCUT,
-            move |_app, _shortcut, event| {
-                if event.state == ShortcutState::Pressed {
-                    this.show_settings();
-                }
-            },
-        );
-    }
-
     /// Stops the polling and the idle watcher. Called when the app exits.
     pub fn dispose(&self) {
         *locked(&self.poller) = None;
@@ -1162,7 +1131,8 @@ impl Desktop {
             let target = this
                 .handle
                 .get_webview_window("main")
-                .or_else(|| this.handle.get_webview_window("settings"));
+                .or_else(|| this.handle.get_webview_window("settings"))
+                .or_else(|| this.handle.get_webview_window("overlay"));
             if let Some(window) = target {
                 let _ = window.clear_all_browsing_data();
             }
@@ -1180,6 +1150,31 @@ impl AppActions for Arc<Desktop> {
 
     fn open_settings(&self) {
         self.show_settings();
+    }
+
+    fn shortcut(&self, request: shortcut::Request) -> bool {
+        panels::request(&self.panels, request)
+    }
+
+    fn close_overlay(&self) -> bool {
+        let shown = self.overlay_shown.swap(false, Ordering::SeqCst);
+        shown && self.panels.send(panels::Msg::CloseOverlay).is_ok()
+    }
+
+    fn drag_overlay(&self) -> bool {
+        self.overlay_shown.load(Ordering::SeqCst)
+            && self
+                .handle
+                .get_webview_window("overlay")
+                .is_some_and(|window| window.start_dragging().is_ok())
+    }
+
+    fn show_number(&self, index: u8, rect: Rect) {
+        let _ = self.panels.send(panels::Msg::Number(index, rect));
+    }
+
+    fn wallpaper_awake(&self, on: bool) {
+        self.wake.sync_wallpaper(on);
     }
 
     fn autostart_enabled(&self) -> Option<bool> {
@@ -1209,5 +1204,27 @@ impl AppActions for Arc<Desktop> {
 
     fn saver_preview(&self) -> bool {
         self.start_preview()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_wallpaper_labels_are_the_wallpapers() {
+        for label in ["main", "screen-1", "screen-7"] {
+            assert!(is_wall_label(label), "{label}");
+        }
+        for label in [
+            "screen-number",
+            "screen-",
+            "settings",
+            "overlay",
+            "saver",
+            "mains",
+        ] {
+            assert!(!is_wall_label(label), "{label}");
+        }
     }
 }

@@ -1,6 +1,7 @@
 import { LEVELS, QualityGovernor, frameCapFor, richActive } from '@pi/quality';
 import type { Level, PressureState } from '@pi/quality';
 import type { Power } from '@pi/quality';
+import { effectiveRichFps } from '@pi/schema';
 import { drawsEnchanted } from '../backgrounds/registry.ts';
 import type { AppStore } from '../store/state.ts';
 import type { FrameLoop } from '../viewport/loop.ts';
@@ -51,7 +52,7 @@ export class QualityController {
     // Enchant and the finishes have their own frame cap, and the governor's budget follows it.
     this.store.subscribe(
       (s) =>
-        `${s.background}|${String(s.enchant)}|${s.finish}|${String(s.hidden)}|${String(s.richFps)}`,
+        `${s.background}|${String(s.enchant)}|${s.finish}|${String(s.hidden)}|${String(effectiveRichFps(s))}`,
       () => {
         this.apply();
       },
@@ -87,7 +88,8 @@ export class QualityController {
     const richChanged = rich !== this.rich;
     this.rich = rich;
     g.setRichActive(rich);
-    g.setRichFps(s.richFps);
+    const fps = effectiveRichFps(s);
+    g.setRichFps(fps);
     const levelChanged = s.level !== g.level;
     this.store.set({ level: g.level, maxAllowed: g.maxAllowed, maxDegraded: g.maxDegraded });
     if (levelChanged || !this.applied) {
@@ -102,7 +104,7 @@ export class QualityController {
       // A new scene compiles and settles: its first frames are no sample.
       g.disturb(nowMs);
     }
-    const cap = frameCapFor(g.level, rich, s.richFps);
+    const cap = frameCapFor(g.level, rich, fps);
     if (cap !== this.frameCap) {
       this.frameCap = cap;
       this.loop?.setFrameCap(cap);

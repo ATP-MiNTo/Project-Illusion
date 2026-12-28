@@ -25,7 +25,7 @@ test('the music bubble shows the title and artist of a playing track', async ({ 
   await expect(bubble.locator('.bubble-artist')).toContainText('Test Artist');
 });
 
-test('on battery the Ultra and Max quality stops are greyed', async ({ page }) => {
+test('on battery the Ultra and Max quality choices are greyed', async ({ page }) => {
   await seedSettings(page);
   await page.route('**/api/system', (route) =>
     route.fulfill({
@@ -36,8 +36,10 @@ test('on battery the Ultra and Max quality stops are greyed', async ({ page }) =
   await page.goto('/');
   await page.locator('button.burger').click();
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=advanced]').click();
-  const max = page.locator('.stop', { hasText: /^Max$/ });
-  await expect(max).toHaveClass(/is-disabled/, { timeout: 15_000 });
+  await page.locator('.shell-nav-item[data-page=performance]').click();
+  const max = page
+    .getByRole('group', { name: 'Quality' })
+    .getByRole('button', { name: 'Max', exact: true });
+  await expect(max).toBeDisabled({ timeout: 15_000 });
   await expect(max).toHaveAttribute('title', 'Max needs mains power');
 });

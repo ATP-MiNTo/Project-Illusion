@@ -1,17 +1,20 @@
 //! The app mode (window or background), what the desktop code detects while the wallpaper is
 //! showing, the tray's pause toggle, and the page's side of it: `GET /api/app`, the one
-//! `GET /api/app/stream`, the two mode switches, the settings opener, the start-up choices
-//! (start at sign-in, where the app starts, the hidden start) and the delete-data request. The
-//! mode, the two start choices and the screen choices are kept in `<app data>/app.json`
-//! (`{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,
+//! `GET /api/app/stream`, the two mode switches, the settings opener, the overlay, the shortcut,
+//! the start at sign-in, the screen and screensaver choices and the delete-data request. The
+//! mode, the shortcut and those choices are kept in `<app data>/app.json`
+//! (`{"mode":"window"|"background","shortcut":"<combo>"|"off",
 //! "screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,
-//! "saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`): read once at start, written
-//! atomically, never logged. Nothing here reads the operating system.
+//! "saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`): read once at
+//! start, written atomically, never logged. Fields of older versions (`startIn`, `startHidden`)
+//! are ignored. Nothing here reads the operating system.
 
+use crate::desktop::layout::Rect;
 use crate::http::{ndjson_response, stream, Body, Overflow, StreamWriter};
 use crate::notify::HEARTBEAT_LINE;
 use crate::saver::{SaverPref, SaverPrefs};
 use crate::screens::{self, Choice, Choices, Screen};
+use crate::shortcut::{self, Saved};
 use crate::update::store::write_atomic;
 use crate::util::Clock;
 use bytes::Bytes;
@@ -29,10 +32,21 @@ pub const HEARTBEAT_MS: u64 = 25_000;
 const MAX_PENDING_LINES: usize = 20;
 /// One mode switch in any 2 s.
 const SWITCH_GAP_MS: u64 = 2000;
-/// One change in any 1 s, for each of the three start-up choices.
+/// One change in any 1 s, for each kind of choice.
 const PREF_GAP_MS: u64 = 1000;
 /// The least time between two screensaver previews.
 const PREVIEW_GAP_MS: u64 = 2000;
+/// The least time between two screen number labels.
+const NUMBER_GAP_MS: u64 = 300;
+/// The least time between two overlay drags.
+const DRAG_GAP_MS: u64 = 100;
+/// The least time between two shortcut requests (all share it; ending a recording is never
+/// refused).
+const SHORTCUT_GAP_MS: u64 = 200;
+/// The rate limit groups that are not a `Pref`, after `Pref::group`'s.
+const DRAG_GROUP: usize = 8;
+const SHORTCUT_GROUP: usize = 9;
+const GROUPS: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -58,42 +72,12 @@ impl Mode {
     }
 }
 
-/// Where the app starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum StartIn {
-    /// The mode it was last in.
-    #[default]
-    Last,
-    Window,
-    Background,
-}
-
-impl StartIn {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Last => "last",
-            Self::Window => "window",
-            Self::Background => "background",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "last" => Some(Self::Last),
-            "window" => Some(Self::Window),
-            "background" => Some(Self::Background),
-            _ => None,
-        }
-    }
-}
-
 /// Everything `app.json` holds. Each field is read on its own with its own default.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Prefs {
     pub mode: Mode,
-    pub start_in: StartIn,
-    /// Window mode only, and only when Windows or macOS started the app at sign-in.
-    pub start_hidden: bool,
+    /// The shortcut that opens the settings overlay.
+    pub shortcut: Saved,
     /// What each screen other than the main one shows (background mode), by the screen's key.
     pub screens: Choices,
     /// Background mode on Windows: one scene across all the screens.
@@ -135,15 +119,7 @@ pub fn read_prefs(dir: &Path) -> Prefs {
                 .and_then(|v| v.as_str())
                 .and_then(Mode::parse)
                 .unwrap_or_default(),
-            start_in: object
-                .get("startIn")
-                .and_then(|v| v.as_str())
-                .and_then(StartIn::parse)
-                .unwrap_or_default(),
-            start_hidden: object
-                .get("startHidden")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false),
+            shortcut: Saved::read(object.get("shortcut").and_then(|v| v.as_str())),
             screens: Choices::from_json(object.get("screens")),
             span: object
                 .get("span")
@@ -164,10 +140,9 @@ pub fn read_prefs(dir: &Path) -> Prefs {
 /// The whole file's text.
 fn render(prefs: &Prefs) -> String {
     format!(
-        "{{\"mode\":\"{}\",\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"saver\":{},\"seeThrough\":{}}}",
+        "{{\"mode\":\"{}\",\"shortcut\":\"{}\",\"screens\":{},\"span\":{},\"saver\":{},\"seeThrough\":{}}}",
         prefs.mode.name(),
-        prefs.start_in.name(),
-        prefs.start_hidden,
+        prefs.shortcut.name(),
         prefs.screens.to_json(),
         prefs.span,
         prefs.saver.to_json(),
@@ -198,36 +173,12 @@ pub fn update_prefs(dir: &Path, change: impl FnOnce(&mut Prefs)) -> Option<Prefs
     write_prefs(dir, &prefs).then_some(prefs)
 }
 
-/// What a start does: the mode to build and whether its window shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Start {
-    pub mode: Mode,
-    pub visible: bool,
-}
-
-/// The start decision. Any start follows `start_in` (`Last` is the saved mode); background mode
-/// falls back to the window where it is not supported. The hidden start applies only to the window
-/// mode and only to a start by the system at sign-in.
-pub fn decide_start(
-    saved: Mode,
-    start_in: StartIn,
-    start_hidden: bool,
-    launched_by_autostart: bool,
-    background_supported: bool,
-) -> Start {
-    let wanted = match start_in {
-        StartIn::Last => saved,
-        StartIn::Window => Mode::Window,
-        StartIn::Background => Mode::Background,
-    };
-    let mode = if wanted == Mode::Background && !background_supported {
-        Mode::Window
+/// The mode to start in: the saved one, or the window where background mode is not supported.
+pub fn decide_start(saved: Mode, background_supported: bool) -> Mode {
+    if background_supported {
+        saved
     } else {
-        wanted
-    };
-    Start {
-        mode,
-        visible: !(start_hidden && launched_by_autostart && mode == Mode::Window),
+        Mode::Window
     }
 }
 
@@ -294,6 +245,12 @@ fn hides_secondary(s: &Snapshot) -> bool {
             && (s.paused || s.detected.locked || s.detected.fullscreen_app))
 }
 
+/// Whether the wallpaper keeps the display awake: background mode while the session is not
+/// locked.
+fn wallpaper_awake(s: &Snapshot) -> bool {
+    s.mode == Mode::Background && !s.detected.locked
+}
+
 /// The `screens` array of `GET /api/app`.
 fn screens_json(list: &[Screen], choices: &Choices) -> String {
     let mut out = String::from("[");
@@ -336,6 +293,17 @@ pub trait AppActions: Send + Sync {
     fn switch_mode(&self, mode: Mode) -> bool;
     /// Shows the settings window.
     fn open_settings(&self);
+    /// One shortcut request; the answer waits for the system's. False when it was refused.
+    fn shortcut(&self, request: shortcut::Request) -> bool;
+    /// Hides the overlay. False when it is not showing.
+    fn close_overlay(&self) -> bool;
+    /// Starts the system's window drag on the overlay. False when it is not showing.
+    fn drag_overlay(&self) -> bool;
+    /// Shows screen `index`'s number (counted from 0) in the middle of `rect`, for a moment.
+    fn show_number(&self, index: u8, rect: Rect);
+    /// Whether the wallpaper keeps the display awake. Called with the service's lock held, so
+    /// that two changes arrive in order: it must not wait on anything that could call back.
+    fn wallpaper_awake(&self, on: bool);
     /// Whether the system starts the app at sign-in (read from the system, never kept). `None`
     /// when this system has no such setting.
     fn autostart_enabled(&self) -> Option<bool>;
@@ -357,7 +325,7 @@ pub trait AppActions: Send + Sync {
     fn saver_preview(&self) -> bool;
 }
 
-/// What a start-up choice or the delete-data request did.
+/// What a choice, an overlay or shortcut request or the delete-data request did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Done,
@@ -366,12 +334,10 @@ pub enum Change {
     Unavailable,
 }
 
-/// The start-up choices and the screen choices, each kind with its own rate limit.
+/// The choices the page changes, each kind with its own rate limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pref {
     Autostart(bool),
-    StartIn(StartIn),
-    StartHidden(bool),
     /// What screen `n` (1 to 7, its place in the list `GET /api/app` gives) shows.
     Screen(u8, Choice),
     /// One scene across all the screens (Windows).
@@ -382,6 +348,10 @@ pub enum Pref {
     SaverPreview,
     /// How see-through the settings window is, in percent (0 to 75, step 5; its own rate limit).
     SeeThrough(u8),
+    /// Show screen `n`'s number (0 is the main one), background mode only.
+    Number(u8),
+    /// The screensaver choices and the see-through in one write (a preset that holds them).
+    Apply(SaverPrefs, u8),
 }
 
 impl Pref {
@@ -389,6 +359,7 @@ impl Pref {
     const fn gap_ms(self) -> u64 {
         match self {
             Self::SaverPreview => PREVIEW_GAP_MS,
+            Self::Number(_) => NUMBER_GAP_MS,
             _ => PREF_GAP_MS,
         }
     }
@@ -396,13 +367,13 @@ impl Pref {
     const fn group(self) -> usize {
         match self {
             Self::Autostart(_) => 0,
-            Self::StartIn(_) => 1,
-            Self::StartHidden(_) => 2,
-            Self::Screen(..) => 3,
-            Self::Span(_) => 4,
-            Self::Saver(_) => 5,
-            Self::SaverPreview => 6,
-            Self::SeeThrough(_) => 7,
+            Self::Screen(..) => 1,
+            Self::Span(_) => 2,
+            Self::Saver(_) => 3,
+            Self::SaverPreview => 4,
+            Self::SeeThrough(_) => 5,
+            Self::Number(_) => 6,
+            Self::Apply(..) => 7,
         }
     }
 }
@@ -422,7 +393,10 @@ struct Inner {
     stream: Option<StreamWriter>,
     last_switch: Option<u64>,
     prefs: Prefs,
-    last_pref: [Option<u64>; 8],
+    /// When each rate limit group last let a request through.
+    last: [Option<u64>; GROUPS],
+    /// Whether the system holds the shortcut (false when it refused it).
+    shortcut_active: bool,
     /// The connected screens, as the desktop code last read them (background mode only).
     screens: Vec<Screen>,
     can_span: bool,
@@ -485,7 +459,8 @@ impl AppService {
                 stream: None,
                 last_switch: None,
                 prefs,
-                last_pref: [None; 8],
+                last: [None; GROUPS],
+                shortcut_active: false,
                 screens: Vec::new(),
                 can_span: false,
             }),
@@ -525,7 +500,7 @@ impl AppService {
         inner.can_span = can_span;
     }
 
-    /// The body of `GET /api/app`: the state fields, then the start-up choices and the screens
+    /// The body of `GET /api/app`: the state fields, then the choices, the shortcut and the screens
     /// (only in background mode, the one mode that reads them). The start at sign-in is read from
     /// the system on each request (never kept here).
     pub fn body(&self) -> String {
@@ -537,10 +512,14 @@ impl AppService {
         let inner = self.lock();
         let background = inner.snap.mode == Mode::Background;
         format!(
-            "{{{},\"autostart\":{autostart},\"startIn\":\"{}\",\"startHidden\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"saverAvailable\":{},\"saverOn\":{},\"saverAfter\":{},\"saverLook\":\"{}\",\"seeThrough\":{},\"desktop\":true}}",
+            "{{{},\"autostart\":{autostart},\"shortcut\":{},\"shortcutActive\":{},\"screens\":{},\"span\":{},\"canSpan\":{},\"saverAvailable\":{},\"saverOn\":{},\"saverAfter\":{},\"saverLook\":\"{}\",\"seeThrough\":{},\"desktop\":true}}",
             fields(self.available, &inner.snap),
-            inner.prefs.start_in.name(),
-            inner.prefs.start_hidden,
+            inner
+                .prefs
+                .shortcut
+                .0
+                .map_or_else(|| "null".to_string(), |c| format!("\"{}\"", c.name())),
+            inner.shortcut_active,
             if background {
                 screens_json(&inner.screens, &inner.prefs.screens)
             } else {
@@ -574,6 +553,12 @@ impl AppService {
             if inner.snap != before {
                 if let Some(w) = &inner.stream {
                     w.push(self.state_line(&inner.snap));
+                }
+            }
+            let awake = wallpaper_awake(&inner.snap);
+            if wallpaper_awake(&before) != awake {
+                if let Some(actions) = self.actions.get() {
+                    actions.wallpaper_awake(awake);
                 }
             }
             (hides_secondary(&before) != hides_secondary(&inner.snap))
@@ -651,9 +636,18 @@ impl AppService {
         }
     }
 
-    /// `POST /api/app/autostart/...`, `/start-in/...` and `/start-hidden/...`. Unavailable where
-    /// the app has no start-up choices (not Windows or macOS), when the choice cannot be saved,
-    /// and for the background start where background mode is not supported.
+    /// Whether the group may act now; if so it is used up. Returns what to give back.
+    fn pass(&self, group: usize, gap_ms: u64) -> Option<Option<u64>> {
+        let mut inner = self.lock();
+        let now = (self.clock)();
+        if inner.last[group].is_some_and(|at| now.saturating_sub(at) < gap_ms) {
+            return None;
+        }
+        Some(inner.last[group].replace(now))
+    }
+
+    /// The choice routes (`Pref`). Unavailable where the app has no background mode (not Windows
+    /// or macOS) or when the choice cannot be saved.
     pub fn set_pref(&self, pref: Pref) -> Change {
         let Some(actions) = self.actions.get() else {
             return Change::Unavailable;
@@ -662,18 +656,11 @@ impl AppService {
             return Change::Unavailable;
         }
         let group = pref.group();
-        let before = {
-            let mut inner = self.lock();
-            let now = (self.clock)();
-            if inner.last_pref[group].is_some_and(|at| now.saturating_sub(at) < pref.gap_ms()) {
-                return Change::TooSoon;
-            }
-            inner.last_pref[group].replace(now)
+        let Some(before) = self.pass(group, pref.gap_ms()) else {
+            return Change::TooSoon;
         };
         let done = match pref {
             Pref::Autostart(on) => actions.set_autostart(on),
-            Pref::StartIn(start_in) => self.save(|p| p.start_in = start_in),
-            Pref::StartHidden(hidden) => self.save(|p| p.start_hidden = hidden),
             Pref::Screen(index, choice) => self.set_screen(index, choice),
             Pref::Span(on) => self.set_span(on),
             Pref::Saver(change) => self.save(|p| match change {
@@ -686,11 +673,19 @@ impl AppService {
                 self.save(|p| p.see_through = percent)
             }
             Pref::SeeThrough(_) => false,
+            Pref::Number(index) => self.show_number(index, actions.as_ref()),
+            Pref::Apply(saver, percent) => {
+                valid_see_through(percent)
+                    && self.save(|p| {
+                        p.saver = saver;
+                        p.see_through = percent;
+                    })
+            }
         };
         if done && matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
             actions.screens_changed();
         }
-        if done && matches!(pref, Pref::Saver(_)) {
+        if done && matches!(pref, Pref::Saver(_) | Pref::Apply(..)) {
             actions.saver_changed();
         }
         if done {
@@ -698,10 +693,74 @@ impl AppService {
         } else {
             // A refused screen choice does not use up the gap.
             if matches!(pref, Pref::Screen(..) | Pref::Span(_)) {
-                self.lock().last_pref[group] = before;
+                self.lock().last[group] = before;
             }
             Change::Unavailable
         }
+    }
+
+    /// The number label of a connected screen, in background mode.
+    fn show_number(&self, index: u8, actions: &dyn AppActions) -> bool {
+        let rect = {
+            let inner = self.lock();
+            (inner.snap.mode == Mode::Background)
+                .then(|| inner.screens.get(usize::from(index)).map(|s| s.rect))
+                .flatten()
+        };
+        if let Some(rect) = rect {
+            actions.show_number(index, rect);
+        }
+        rect.is_some()
+    }
+
+    /// `POST /api/app/shortcut/...`. The shortcut works wherever the desktop app runs.
+    pub fn shortcut(&self, request: shortcut::Request) -> Change {
+        let Some(actions) = self.actions.get() else {
+            return Change::Unavailable;
+        };
+        if request != shortcut::Request::RecordOff
+            && self.pass(SHORTCUT_GROUP, SHORTCUT_GAP_MS).is_none()
+        {
+            return Change::TooSoon;
+        }
+        if actions.shortcut(request) {
+            Change::Done
+        } else {
+            Change::Unavailable
+        }
+    }
+
+    /// `POST /api/app/overlay/close`.
+    pub fn close_overlay(&self) -> Change {
+        match self.actions.get() {
+            Some(actions) if actions.close_overlay() => Change::Done,
+            _ => Change::Unavailable,
+        }
+    }
+
+    /// `POST /api/app/overlay/drag`.
+    pub fn drag_overlay(&self) -> Change {
+        let Some(actions) = self.actions.get() else {
+            return Change::Unavailable;
+        };
+        if self.pass(DRAG_GROUP, DRAG_GAP_MS).is_none() {
+            return Change::TooSoon;
+        }
+        if actions.drag_overlay() {
+            Change::Done
+        } else {
+            Change::Unavailable
+        }
+    }
+
+    /// Saves the shortcut the system took. False when it cannot be written.
+    pub fn save_shortcut(&self, saved: Saved) -> bool {
+        self.save(|p| p.shortcut = saved)
+    }
+
+    /// Whether the system holds the shortcut, for `GET /api/app`.
+    pub fn set_shortcut_active(&self, active: bool) {
+        self.lock().shortcut_active = active;
     }
 
     /// Writes `app.json` with the change and keeps the new values for `GET /api/app`.
@@ -830,8 +889,7 @@ mod tests {
         assert_eq!(read_prefs(&dir), Prefs::default(), "missing");
         let all = Prefs {
             mode: Mode::Background,
-            start_in: StartIn::Window,
-            start_hidden: true,
+            shortcut: Saved(None),
             screens: Choices::default(),
             span: true,
             saver: SaverPrefs::default(),
@@ -840,7 +898,7 @@ mod tests {
         assert!(write_prefs(&dir, &all));
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
-            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"screens\":{},\"span\":true,\"saver\":{\"on\":false,\"after\":10,\"look\":\"same\"},\"seeThrough\":35}"
+            "{\"mode\":\"background\",\"shortcut\":\"off\",\"screens\":{},\"span\":true,\"saver\":{\"on\":false,\"after\":10,\"look\":\"same\"},\"seeThrough\":35}"
         );
         assert_eq!(read_prefs(&dir), all);
         assert!(!dir.join("app.json.tmp").exists(), "no temp file left");
@@ -853,20 +911,39 @@ mod tests {
                 ..Prefs::default()
             }
         );
+        // A 1.2 file: the fields that are gone are ignored and the shortcut takes its default.
+        fs::write(
+            dir.join("app.json"),
+            "{\"mode\":\"background\",\"startIn\":\"window\",\"startHidden\":true,\"seeThrough\":20}",
+        )
+        .unwrap();
+        let old = read_prefs(&dir);
+        assert_eq!(
+            old,
+            Prefs {
+                mode: Mode::Background,
+                see_through: 20,
+                ..Prefs::default()
+            }
+        );
+        assert_eq!(old.shortcut.name(), "ctrl-alt-i");
         // Each field has its own default; a bad one does not spoil the others.
         fs::write(
             dir.join("app.json"),
-            "{\"mode\":3,\"startIn\":\"background\",\"startHidden\":\"yes\",\"extra\":1}",
+            "{\"mode\":3,\"shortcut\":\"f8\",\"extra\":1}",
         )
         .unwrap();
         assert_eq!(
             read_prefs(&dir),
             Prefs {
-                mode: Mode::Window,
-                start_in: StartIn::Background,
+                shortcut: Saved::read(Some("f8")),
                 ..Prefs::default()
             }
         );
+        for bad in ["{\"shortcut\":3}", "{\"shortcut\":\"i\"}"] {
+            fs::write(dir.join("app.json"), bad).unwrap();
+            assert_eq!(read_prefs(&dir).shortcut, Saved::default(), "{bad}");
+        }
         for bad in [
             "",
             "nope",
@@ -888,53 +965,29 @@ mod tests {
     #[test]
     fn update_prefs_changes_one_field_and_keeps_the_rest() {
         let dir = temp_dir("update");
-        let got = update_prefs(&dir, |p| p.start_hidden = true).unwrap();
-        assert!(got.start_hidden);
+        let got = update_prefs(&dir, |p| p.span = true).unwrap();
+        assert!(got.span);
         let got = update_prefs(&dir, |p| p.mode = Mode::Background).unwrap();
         assert_eq!(
             got,
             Prefs {
                 mode: Mode::Background,
-                start_hidden: true,
+                span: true,
                 ..Prefs::default()
             }
         );
         assert_eq!(read_prefs(&dir), got);
         // A "folder" that is a file cannot be written into.
         let blocked = dir.join("app.json");
-        assert!(update_prefs(&blocked, |p| p.start_hidden = true).is_none());
+        assert!(update_prefs(&blocked, |p| p.span = true).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn the_start_decision_table() {
-        use Mode::{Background as B, Window as W};
-        use StartIn::{Background as SB, Last, Window as SW};
-        // (saved, start_in, hidden, by autostart, background supported) -> (mode, visible)
-        let table = [
-            (W, Last, false, false, true, W, true),
-            (B, Last, false, false, true, B, true),
-            (B, Last, false, true, true, B, true),
-            (B, SW, false, false, true, W, true),
-            (W, SB, false, false, true, B, true),
-            (W, SB, false, true, true, B, true),
-            // Background is not supported: always the window.
-            (B, Last, false, false, false, W, true),
-            (W, SB, false, false, false, W, true),
-            // The hidden start: window mode and a start by the system only.
-            (W, Last, true, true, true, W, false),
-            (W, Last, true, false, true, W, true),
-            (B, SW, true, true, true, W, false),
-            (B, Last, true, true, true, B, true),
-            (W, SB, true, true, true, B, true),
-            (W, SB, true, true, false, W, false),
-        ];
-        for (saved, start_in, hidden, auto, supported, mode, visible) in table {
-            assert_eq!(
-                decide_start(saved, start_in, hidden, auto, supported),
-                Start { mode, visible },
-                "{saved:?} {start_in:?} hidden={hidden} auto={auto} supported={supported}"
-            );
+    fn a_start_is_in_the_saved_mode_where_it_is_supported() {
+        for saved in [Mode::Window, Mode::Background] {
+            assert_eq!(decide_start(saved, true), saved);
+            assert_eq!(decide_start(saved, false), Mode::Window);
         }
     }
 
@@ -971,6 +1024,11 @@ mod tests {
         saver_changes: AtomicUsize,
         previews: AtomicUsize,
         hidden: Mutex<Vec<bool>>,
+        awake: Mutex<Vec<bool>>,
+        shortcuts: Mutex<Vec<shortcut::Request>>,
+        dragged: AtomicUsize,
+        closed: AtomicUsize,
+        numbers: Mutex<Vec<(u8, Rect)>>,
         ok: bool,
     }
     impl AppActions for Fake {
@@ -980,6 +1038,24 @@ mod tests {
         }
         fn open_settings(&self) {
             self.opened.fetch_add(1, Ordering::SeqCst);
+        }
+        fn shortcut(&self, request: shortcut::Request) -> bool {
+            self.shortcuts.lock().unwrap().push(request);
+            self.ok
+        }
+        fn close_overlay(&self) -> bool {
+            self.closed.fetch_add(1, Ordering::SeqCst);
+            self.ok
+        }
+        fn drag_overlay(&self) -> bool {
+            self.dragged.fetch_add(1, Ordering::SeqCst);
+            self.ok
+        }
+        fn show_number(&self, index: u8, rect: Rect) {
+            self.numbers.lock().unwrap().push((index, rect));
+        }
+        fn wallpaper_awake(&self, on: bool) {
+            self.awake.lock().unwrap().push(on);
         }
         fn autostart_enabled(&self) -> Option<bool> {
             Some(self.autostart.load(Ordering::SeqCst))
@@ -1017,6 +1093,11 @@ mod tests {
             saver_changes: AtomicUsize::new(0),
             previews: AtomicUsize::new(0),
             hidden: Mutex::new(Vec::new()),
+            awake: Mutex::new(Vec::new()),
+            shortcuts: Mutex::new(Vec::new()),
+            dragged: AtomicUsize::new(0),
+            closed: AtomicUsize::new(0),
+            numbers: Mutex::new(Vec::new()),
             ok,
         })
     }
@@ -1038,7 +1119,7 @@ mod tests {
         let s = service(true, Arc::new(AtomicU64::new(0)));
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"window\",\"fullscreenApp\":false,\"locked\":false,\"covered\":false,\"paused\":false,\"saver\":false,\"autostart\":false,\"shortcut\":\"ctrl-alt-i\",\"shortcutActive\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         );
         s.set_mode(Mode::Background);
         s.set_detected(Detected {
@@ -1049,7 +1130,7 @@ mod tests {
         assert!(s.toggle_paused());
         assert_eq!(
             s.body(),
-            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"saver\":false,\"autostart\":false,\"startIn\":\"last\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
+            "{\"available\":true,\"mode\":\"background\",\"fullscreenApp\":true,\"locked\":false,\"covered\":true,\"paused\":true,\"saver\":false,\"autostart\":false,\"shortcut\":\"ctrl-alt-i\",\"shortcutActive\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"
         );
         // Leaving background mode clears what only the wallpaper uses.
         s.set_mode(Mode::Window);
@@ -1102,9 +1183,7 @@ mod tests {
             Arc::new(move || now.load(Ordering::SeqCst))
         };
         let prefs = Prefs {
-            mode: Mode::Window,
-            start_in: StartIn::Background,
-            start_hidden: true,
+            shortcut: Saved(None),
             ..Prefs::default()
         };
         let s = AppService::with_storage(clock, true, Mode::Window, prefs, Some(dir.clone()));
@@ -1112,32 +1191,123 @@ mod tests {
         s.set_actions(a.clone());
         assert!(s
             .body()
-            .ends_with(",\"autostart\":false,\"startIn\":\"background\",\"startHidden\":true,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"));
+            .contains(",\"autostart\":false,\"shortcut\":null,\"shortcutActive\":false,"));
         // Autostart goes to the system and is read back from it; no file holds it.
         assert_eq!(s.set_pref(Pref::Autostart(true)), Change::Done);
         assert!(a.autostart.load(Ordering::SeqCst));
         assert!(s.body().contains("\"autostart\":true"));
         assert!(!dir.join("app.json").exists());
-        // The other two are saved, each with its own gap.
-        assert_eq!(s.set_pref(Pref::StartIn(StartIn::Window)), Change::Done);
-        assert_eq!(s.set_pref(Pref::StartHidden(false)), Change::Done);
-        assert!(s
-            .body()
-            .ends_with("\"startIn\":\"window\",\"startHidden\":false,\"screens\":[],\"span\":false,\"canSpan\":false,\"saverAvailable\":true,\"saverOn\":false,\"saverAfter\":10,\"saverLook\":\"same\",\"seeThrough\":0,\"desktop\":true}"));
-        assert_eq!(read_prefs(&dir).start_in, StartIn::Window);
-        assert!(!read_prefs(&dir).start_hidden);
-        assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::TooSoon);
-        assert_eq!(s.set_pref(Pref::StartHidden(true)), Change::TooSoon);
         assert_eq!(s.set_pref(Pref::Autostart(false)), Change::TooSoon);
         now.store(10_999, Ordering::SeqCst);
-        assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::TooSoon);
+        assert_eq!(s.set_pref(Pref::Autostart(false)), Change::TooSoon);
         now.store(11_000, Ordering::SeqCst);
-        assert_eq!(s.set_pref(Pref::StartIn(StartIn::Last)), Change::Done);
         assert_eq!(s.set_pref(Pref::Autostart(false)), Change::Done);
         assert!(!a.autostart.load(Ordering::SeqCst));
-        // The mode already in the file is kept.
-        assert_eq!(read_prefs(&dir).mode, Mode::Window);
+        // The shortcut the system took is saved and reported.
+        assert!(s.save_shortcut(Saved::read(Some("f8"))));
+        s.set_shortcut_active(true);
+        assert!(s
+            .body()
+            .contains("\"shortcut\":\"f8\",\"shortcutActive\":true,"));
+        assert_eq!(read_prefs(&dir).shortcut.name(), "f8");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shortcut_and_drag_requests_have_their_own_small_gaps() {
+        use shortcut::Request::{Off, RecordOff, RecordOn};
+        let now = Arc::new(AtomicU64::new(10_000));
+        let s = service(false, now.clone());
+        assert_eq!(s.shortcut(Off), Change::Unavailable, "no actions yet");
+        assert_eq!(s.drag_overlay(), Change::Unavailable);
+        assert_eq!(s.close_overlay(), Change::Unavailable);
+        let a = fake(true);
+        s.set_actions(a.clone());
+        // One gap for all shortcut requests; ending a recording is never refused.
+        assert_eq!(s.shortcut(RecordOn), Change::Done);
+        assert_eq!(s.shortcut(Off), Change::TooSoon);
+        assert_eq!(s.shortcut(RecordOff), Change::Done);
+        assert_eq!(s.shortcut(RecordOff), Change::Done);
+        now.store(10_199, Ordering::SeqCst);
+        assert_eq!(s.shortcut(Off), Change::TooSoon);
+        now.store(10_200, Ordering::SeqCst);
+        assert_eq!(s.shortcut(Off), Change::Done);
+        assert_eq!(
+            *a.shortcuts.lock().unwrap(),
+            [RecordOn, RecordOff, RecordOff, Off]
+        );
+        assert_eq!(s.drag_overlay(), Change::Done);
+        assert_eq!(s.drag_overlay(), Change::TooSoon);
+        now.store(10_300, Ordering::SeqCst);
+        assert_eq!(s.drag_overlay(), Change::Done);
+        assert_eq!(s.close_overlay(), Change::Done);
+        assert_eq!(s.close_overlay(), Change::Done);
+        assert_eq!(a.dragged.load(Ordering::SeqCst), 2);
+        assert_eq!(a.closed.load(Ordering::SeqCst), 2);
+        let refused = service(true, now);
+        refused.set_actions(fake(false));
+        assert_eq!(refused.shortcut(Off), Change::Unavailable);
+        assert_eq!(refused.drag_overlay(), Change::Unavailable);
+        assert_eq!(refused.close_overlay(), Change::Unavailable);
+    }
+
+    #[test]
+    fn a_number_label_needs_background_mode_and_a_connected_screen() {
+        let now = Arc::new(AtomicU64::new(10_000));
+        let (s, a) = screen_service(None, now.clone());
+        assert_eq!(s.set_pref(Pref::Number(0)), Change::Done);
+        assert_eq!(s.set_pref(Pref::Number(1)), Change::TooSoon);
+        now.store(10_300, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Number(1)), Change::Done);
+        now.store(10_600, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Number(2)), Change::Unavailable);
+        let screens = two_screens();
+        assert_eq!(
+            *a.numbers.lock().unwrap(),
+            [(0, screens[0].rect), (1, screens[1].rect)]
+        );
+        s.set_mode(Mode::Window);
+        now.store(11_000, Ordering::SeqCst);
+        assert_eq!(s.set_pref(Pref::Number(0)), Change::Unavailable);
+    }
+
+    #[test]
+    fn apply_writes_the_saver_and_the_see_through_together() {
+        let dir = temp_dir("apply");
+        let now = Arc::new(AtomicU64::new(10_000));
+        let (s, a) = screen_service(Some(dir.clone()), now);
+        let saver = SaverPrefs {
+            on: true,
+            after_min: 5,
+            look: Choice::parse("look:focus").unwrap(),
+        };
+        assert_eq!(s.set_pref(Pref::Apply(saver, 40)), Change::Done);
+        assert_eq!(s.set_pref(Pref::Apply(saver, 40)), Change::TooSoon);
+        // Its own group: a single saver change still passes.
+        assert_eq!(s.set_pref(Pref::Saver(SaverPref::After(15))), Change::Done);
+        let saved = read_prefs(&dir);
+        assert_eq!((saved.saver.after_min, saved.see_through), (15, 40));
+        assert!(saved.saver.on && saved.saver.look == saver.look);
+        assert_eq!(a.saver_changes.load(Ordering::SeqCst), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_wallpaper_is_awake_in_background_mode_while_not_locked() {
+        let (s, a) = screen_service(None, Arc::new(AtomicU64::new(0)));
+        s.set_detected(Detected {
+            locked: true,
+            ..Detected::default()
+        });
+        s.set_detected(Detected {
+            covered: true,
+            ..Detected::default()
+        });
+        assert!(s.toggle_paused());
+        s.set_saver_open(true);
+        s.set_mode(Mode::Window);
+        s.set_mode(Mode::Background);
+        assert_eq!(*a.awake.lock().unwrap(), [false, true, false, true]);
     }
 
     #[test]
@@ -1147,11 +1317,7 @@ mod tests {
         let off = service(false, Arc::new(AtomicU64::new(0)));
         let a = fake(true);
         off.set_actions(a.clone());
-        for pref in [
-            Pref::Autostart(true),
-            Pref::StartIn(StartIn::Background),
-            Pref::StartHidden(true),
-        ] {
+        for pref in [Pref::Autostart(true), Pref::Number(0)] {
             assert_eq!(off.set_pref(pref), Change::Unavailable, "{pref:?}");
         }
         // Deleting the data does not need background support (Linux has it too).
@@ -1163,11 +1329,8 @@ mod tests {
         assert_eq!(none.delete_data(), Change::Unavailable);
         // No data folder: the saved choices cannot be kept.
         none.set_actions(fake(true));
-        assert_eq!(
-            none.set_pref(Pref::StartIn(StartIn::Window)),
-            Change::Unavailable
-        );
-        assert!(none.body().contains("\"startIn\":\"last\""));
+        assert_eq!(none.set_pref(Pref::SeeThrough(5)), Change::Unavailable);
+        assert!(!none.save_shortcut(Saved(None)));
         // The system refused the registration.
         let refused = AppService::with_storage(clock, true, Mode::Window, Prefs::default(), None);
         refused.set_actions(fake(false));
@@ -1215,7 +1378,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.join("app.json")).unwrap(),
             format!(
-                "{{\"mode\":\"window\",\"startIn\":\"last\",\"startHidden\":false,\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true,\"saver\":{{\"on\":false,\"after\":10,\"look\":\"same\"}},\"seeThrough\":0}}"
+                "{{\"mode\":\"window\",\"shortcut\":\"ctrl-alt-i\",\"screens\":{{\"{key}\":\"look:night-calm\"}},\"span\":true,\"saver\":{{\"on\":false,\"after\":10,\"look\":\"same\"}},\"seeThrough\":0}}"
             )
         );
         assert_eq!(read_prefs(&dir), prefs);
@@ -1299,7 +1462,7 @@ mod tests {
         assert_eq!(s.prefs().screens.get(&key), Choice::Nothing);
         // The gap is one second for the screen choices, apart from the others.
         assert_eq!(s.set_pref(Pref::Screen(1, Choice::Same)), Change::TooSoon);
-        assert_eq!(s.set_pref(Pref::StartHidden(true)), Change::Done);
+        assert_eq!(s.set_pref(Pref::Autostart(true)), Change::Done);
         now.store(11_000, Ordering::SeqCst);
         assert_eq!(s.set_pref(Pref::Screen(1, Choice::Same)), Change::Done);
         assert_eq!(read_prefs(&dir).screens, Choices::default());
@@ -1423,8 +1586,7 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_str(&format!("{{{}}}", entries.join(","))).unwrap();
         let prefs = Prefs {
-            start_in: StartIn::Background,
-            start_hidden: true,
+            shortcut: Saved::read(Some("ctrl-alt-shift-bracketright")),
             screens: Choices::from_json(Some(&value)),
             span: true,
             saver: SaverPrefs {

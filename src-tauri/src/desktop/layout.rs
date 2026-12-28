@@ -129,6 +129,56 @@ pub fn mostly_covers(window: Rect, display: Rect) -> bool {
     shown > 0 && window.overlap(&display) * 100 >= shown * 85
 }
 
+/// The overlay's size, and the least room left around it, in logical pixels.
+const OVERLAY: (f64, f64) = (980.0, 700.0);
+const OVERLAY_MARGIN: f64 = 16.0;
+
+/// `physical` pixels of a monitor in the units its windows are placed in, and how many of those
+/// units one logical pixel is. macOS places windows in points (one space for monitors of any
+/// scale), the others in physical pixels.
+fn units(physical: Rect, scale: f64, points: bool) -> (Rect, f64) {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    if !points {
+        return (physical, scale);
+    }
+    let to = |v: i32| (f64::from(v) / scale).round() as i32;
+    let rect = Rect::new(
+        to(physical.left),
+        to(physical.top),
+        to(physical.right),
+        to(physical.bottom),
+    );
+    (rect, 1.0)
+}
+
+fn centre_in(area: Rect, width: i32, height: i32) -> Rect {
+    let left = area.left + (area.width() - width) / 2;
+    let top = area.top + (area.height() - height) / 2;
+    Rect::new(left, top, left + width, top + height)
+}
+
+/// Where the overlay goes on a monitor: its own size, never more than the work area less the
+/// margin, in the middle of it. `work` is in physical pixels; the answer is in placement units.
+pub fn overlay_rect(work: Rect, scale: f64, points: bool) -> Rect {
+    let (work, unit) = units(work, scale, points);
+    let px = |v: f64| (v * unit).round() as i32;
+    let margin = px(OVERLAY_MARGIN);
+    let width = px(OVERLAY.0).min(work.width() - 2 * margin).max(1);
+    let height = px(OVERLAY.1).min(work.height() - 2 * margin).max(1);
+    centre_in(work, width, height)
+}
+
+/// A square of `side` logical pixels in the middle of a monitor, in placement units.
+pub fn square_rect(monitor: Rect, side: f64, scale: f64, points: bool) -> Rect {
+    let (monitor, unit) = units(monitor, scale, points);
+    let side = (side * unit).round() as i32;
+    centre_in(monitor, side, side)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +237,49 @@ mod tests {
         };
         assert_eq!(decide_attach(&half), Attach::Missing);
         assert_eq!(decide_attach(&DesktopWindows::default()), Attach::Missing);
+    }
+
+    #[test]
+    fn the_overlay_is_centred_and_clamped_to_the_work_area() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        assert_eq!(
+            overlay_rect(work, 1.0, false),
+            Rect::new(470, 170, 1450, 870)
+        );
+        // A monitor left of the primary one, at 150 %: physical units.
+        let left = overlay_rect(Rect::new(-2560, 0, 0, 1400), 1.5, false);
+        assert_eq!(left, Rect::new(-2015, 175, -545, 1225));
+        // Too small: the work area less the margin on each side.
+        let small = overlay_rect(Rect::new(0, 0, 800, 600), 1.0, false);
+        assert_eq!(small, Rect::new(16, 16, 784, 584));
+        let scaled = overlay_rect(Rect::new(0, 0, 1280, 720), 2.0, false);
+        assert_eq!(scaled, Rect::new(32, 32, 1248, 688));
+        // Points (macOS): the physical work area is divided by the scale.
+        let retina = overlay_rect(Rect::new(3840, 76, 6720, 1800), 2.0, true);
+        assert_eq!(retina, Rect::new(2150, 119, 3130, 819));
+        // A nonsense scale counts as 1.
+        assert_eq!(
+            overlay_rect(work, 0.0, false),
+            overlay_rect(work, 1.0, false)
+        );
+        assert!(overlay_rect(Rect::new(0, 0, 10, 10), 1.0, false).width() >= 1);
+    }
+
+    #[test]
+    fn the_number_label_sits_in_the_middle_of_its_monitor() {
+        let second = Rect::new(1920, -200, 4480, 1240);
+        assert_eq!(
+            square_rect(second, 190.0, 1.0, false),
+            Rect::new(3105, 425, 3295, 615)
+        );
+        assert_eq!(
+            square_rect(second, 190.0, 2.0, false),
+            Rect::new(3010, 330, 3390, 710)
+        );
+        assert_eq!(
+            square_rect(second, 190.0, 2.0, true),
+            Rect::new(1505, 165, 1695, 355)
+        );
     }
 
     #[test]

@@ -38,7 +38,8 @@ Runtime status: `wake` (`pending`, `on`, `off`, `refused`, `unsupported`) with a
    the page is visible, the page asks `GET /api/wake` once (header `X-Illusion-Client: 1`,
    `cache: 'no-store'`, `credentials: 'omit'`, 2 s timeout, no body). Only a body that is exactly
    `{"held":true}` counts: the pill reads "Screen awake" with the title "kept by the app", because the
-   desktop app holds a macOS power assertion while its window shows. Anything else keeps the
+   desktop app holds a macOS power assertion while its window shows (or, in background mode, a
+   hold on either system). Anything else keeps the
    refused or unavailable status. It asks again on each return to the page, never on a timer, and
    never overlaps (the same `requesting` flag).
 3. Telling the desktop app: on a change of `screenAwake`, and once at start when it is off, the page
@@ -69,7 +70,7 @@ it.
 `cargo test` in `src-tauri`, in [wake.rs](../../src-tauri/src/wake.rs): `one_assertion_follows_the_window`
 (the assertion follows the window), `the_page_can_turn_the_assertion_off_and_on` (`WakeHold` with
 `set_wanted`: off releases at once and nothing is taken while off; on takes it again with the last
-window state), and `a_refused_assertion_is_reported_as_not_held`. The two routes are in
+window state), `the_wallpaper_holds_on_its_own_while_wanted`, and `a_refused_assertion_is_reported_as_not_held`. The two routes are in
 [server.rs](../../src-tauri/src/server.rs): `wake_reports_the_flag_and_is_guarded_like_media` and
 `wake_on_and_off_pass_the_setting_on_and_answer_with_the_flag`. Planned for the page: unit with a
 fake API, including both speeds at 0; manual check past the OS sleep timeout on both systems, and on
@@ -78,6 +79,11 @@ a Mac (see [desktop-app.md](desktop-app.md)). Tests are not written yet (deferre
 ## Known gaps and decisions
 
 The system may release the lock on low battery or power saving.
+
+In the desktop app's background mode (Windows and macOS) the wallpaper window is behind the icons,
+so the app holds the display itself while the setting is on and the session is not locked: a macOS
+power assertion or a Windows display power request (`sync_wallpaper` in
+[wake.rs](../../src-tauri/src/wake.rs)). `GET /api/wake` answers `{"held":true}` then, on both.
 - After restoring a minimised window, the page may ask `/api/wake` before the app has taken the
   assertion again, so the footer can show "refused" until the next return to the page; the display
   is still kept awake.

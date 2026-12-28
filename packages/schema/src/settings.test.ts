@@ -4,11 +4,12 @@ import {
   BACKGROUND_IDS,
   DEFAULT_SETTINGS,
   FINISH_IDS,
-  INTERVALS,
   OBJECT_IDS,
   QUALITY_IDS,
   SPEEDS,
   parseSettings,
+  qualityPatch,
+  effectiveRichFps,
 } from './settings.ts';
 import type { Settings } from './settings.ts';
 
@@ -33,7 +34,6 @@ describe('parseSettings', () => {
       objectSpeed: 4,
       spin: 'ccw',
       quality: 'ultra',
-      interval: 100,
       bubblePosition: 'topLeft',
       size: 1.25,
     };
@@ -66,14 +66,12 @@ describe('parseSettings', () => {
     expect(parsed.cursorReactions).toBe(true);
   });
 
-  it('accepts every listed id, speed and interval and rejects others', () => {
+  it('accepts every listed id and speed and rejects others', () => {
     for (const object of OBJECT_IDS) expect(parseSettings({ object }).object).toBe(object);
     for (const background of BACKGROUND_IDS) {
       expect(parseSettings({ background }).background).toBe(background);
     }
     for (const quality of QUALITY_IDS) expect(parseSettings({ quality }).quality).toBe(quality);
-    for (const interval of INTERVALS) expect(parseSettings({ interval }).interval).toBe(interval);
-    expect(parseSettings({ interval: 10 }).interval).toBe(DEFAULT_SETTINGS.interval);
     for (const objectSpeed of SPEEDS) {
       expect(parseSettings({ objectSpeed }).objectSpeed).toBe(objectSpeed);
     }
@@ -200,5 +198,48 @@ describe('the dust slider and the rich frame rate', () => {
     expect(parseSettings({}).richFps).toBe(30);
     expect(parseSettings({ richFps: 60 }).richFps).toBe(60);
     expect(parseSettings({ richFps: 45 }).richFps).toBe(30);
+  });
+});
+
+describe('the retired interval', () => {
+  it('is ignored in a stored value, whatever it is', () => {
+    for (const interval of [5, 100, 'x', null]) {
+      expect(parseSettings({ interval, object: 'cube' })).toEqual({
+        ...DEFAULT_SETTINGS,
+        object: 'cube',
+      });
+    }
+  });
+});
+
+describe('qualityPatch', () => {
+  it('turns 60 fps on when Max or Ultra is reached from below', () => {
+    for (const from of ['auto', 'high', 'medium', 'low'] as const) {
+      expect(qualityPatch(from, 'max')).toEqual({ quality: 'max', richFps: 60 });
+      expect(qualityPatch(from, 'ultra')).toEqual({ quality: 'ultra', richFps: 60 });
+    }
+  });
+
+  it('keeps the choice between Max and Ultra', () => {
+    expect(qualityPatch('max', 'ultra')).toEqual({ quality: 'ultra' });
+    expect(qualityPatch('ultra', 'max')).toEqual({ quality: 'max' });
+    expect(qualityPatch('max', 'max')).toEqual({ quality: 'max' });
+  });
+
+  it('turns it off below Max', () => {
+    for (const to of ['auto', 'high', 'medium', 'low'] as const) {
+      expect(qualityPatch('ultra', to)).toEqual({ quality: to, richFps: 30 });
+    }
+  });
+});
+
+describe('effectiveRichFps', () => {
+  it('is 60 only with Max or Ultra chosen and the switch on', () => {
+    expect(effectiveRichFps({ quality: 'max', richFps: 60 })).toBe(60);
+    expect(effectiveRichFps({ quality: 'ultra', richFps: 60 })).toBe(60);
+    expect(effectiveRichFps({ quality: 'max', richFps: 30 })).toBe(30);
+    for (const quality of ['auto', 'high', 'medium', 'low'] as const) {
+      expect(effectiveRichFps({ quality, richFps: 60 })).toBe(30);
+    }
   });
 });

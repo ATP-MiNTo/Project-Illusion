@@ -24,6 +24,9 @@ export function parseSystem(data: unknown): SystemSample {
   return { cpu: percent(d.cpu), memory: percent(d.memory), power };
 }
 
+/** The time from one reading to the next. */
+const INTERVAL_MS = 15_000;
+
 /**
  * One reading per interval, chained after the last one finishes so two never overlap. It does
  * not run while the tab is hidden. Battery events ask for a reading through the same chain.
@@ -33,7 +36,6 @@ export class SystemPoller {
   private inFlight = false;
   private again = false;
   private running = false;
-  private intervalMs = 15_000;
   /** When the last reading finished, in `performance.now()` time. */
   private lastDone = -Infinity;
 
@@ -41,9 +43,8 @@ export class SystemPoller {
 
   private watching = false;
 
-  start(intervalSeconds: number): void {
+  start(): void {
     this.running = true;
-    this.intervalMs = intervalSeconds * 1000;
     // The listeners are added once, however often it is started and stopped.
     if (!this.watching) {
       this.watching = true;
@@ -67,12 +68,6 @@ export class SystemPoller {
     this.running = false;
     this.again = false;
     window.clearTimeout(this.timer);
-  }
-
-  /** The saved interval changed: the next reading waits the new time. */
-  setInterval(seconds: number): void {
-    this.intervalMs = seconds * 1000;
-    if (!this.inFlight && document.visibilityState === 'visible') this.schedule();
   }
 
   /** Asks for a reading now. When one is already running, one more follows it. */
@@ -123,7 +118,7 @@ export class SystemPoller {
     // a slow read cannot queue a second read right behind it.
     if (!this.running || this.inFlight || document.visibilityState !== 'visible') return;
     // The wait counts from the end of the last reading, so a quick tab switch adds none.
-    const wait = Math.max(0, this.lastDone + this.intervalMs - performance.now());
+    const wait = Math.max(0, this.lastDone + INTERVAL_MS - performance.now());
     this.timer = window.setTimeout(() => {
       this.requestReading();
     }, wait);

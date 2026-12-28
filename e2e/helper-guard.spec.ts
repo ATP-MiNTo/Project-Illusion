@@ -21,6 +21,35 @@ test('an unknown /api/app path is not found', async ({ request }) => {
   expect((await request.get('/api/app/nothing-here', { headers: CLIENT })).status()).toBe(404);
 });
 
+test('the overlay and shortcut routes are checked first and absent without the desktop app', async ({
+  request,
+  baseURL,
+}) => {
+  const page = { ...CLIENT, Origin: new URL(baseURL ?? '').origin };
+  for (const path of [
+    'overlay/close',
+    'overlay/drag',
+    'shortcut/set/ctrl-alt-i',
+    'shortcut/set/f8',
+    'shortcut/off',
+    'shortcut/default',
+    'shortcut/record/on',
+    'shortcut/record/off',
+    'screen/0/number',
+    'apply/on/5/same/0',
+  ]) {
+    const url = `/api/app/${path}`;
+    expect((await request.get(url, { headers: CLIENT })).status(), url).toBe(405);
+    expect((await request.post(url, { headers: CLIENT })).status(), url).toBe(403);
+    expect((await request.post(`${url}?x=1`, { headers: page })).status(), url).toBe(400);
+    expect((await request.post(url, { headers: page })).status(), url).toBe(404);
+  }
+  for (const path of ['shortcut/set/shift-i', 'start-in/last', 'start-hidden/on']) {
+    const url = `/api/app/${path}`;
+    expect((await request.post(url, { headers: page })).status(), url).toBe(404);
+  }
+});
+
 test('/api/system refuses a query and answers numbers without one', async ({ request }) => {
   expect((await request.get('/api/system?x=1')).status()).toBe(400);
 

@@ -1,9 +1,10 @@
 //! Zero-trust checks for every page request to the helper's routes, in a fixed order, failing
 //! closed. A port of `services/system-helper/src/media/guard.ts` and `handler.ts`.
 
-use crate::appmode::{self, Pref, StartIn};
-use crate::saver::{self, SaverPref};
+use crate::appmode::{self, Pref};
+use crate::saver::{self, SaverPref, SaverPrefs};
 use crate::screens::{Choice, LookId};
+use crate::shortcut::{self, Combo};
 use hyper::header::{HeaderMap, HeaderName};
 use std::collections::VecDeque;
 
@@ -29,14 +30,9 @@ pub const APP_MODE_BACKGROUND_PATH: &str = "/api/app/mode/background";
 pub const APP_SETTINGS_PATH: &str = "/api/app/settings";
 pub const APP_AUTOSTART_ON_PATH: &str = "/api/app/autostart/on";
 pub const APP_AUTOSTART_OFF_PATH: &str = "/api/app/autostart/off";
-pub const APP_START_IN_LAST_PATH: &str = "/api/app/start-in/last";
-pub const APP_START_IN_WINDOW_PATH: &str = "/api/app/start-in/window";
-pub const APP_START_IN_BACKGROUND_PATH: &str = "/api/app/start-in/background";
-pub const APP_START_HIDDEN_ON_PATH: &str = "/api/app/start-hidden/on";
-pub const APP_START_HIDDEN_OFF_PATH: &str = "/api/app/start-hidden/off";
 pub const APP_SPAN_ON_PATH: &str = "/api/app/span/on";
 pub const APP_SPAN_OFF_PATH: &str = "/api/app/span/off";
-/// `POST /api/app/screen/<n>/same`, `/nothing` and `/look/<id>`.
+/// `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`, and `/<0 to 7>/number`.
 pub const APP_SCREEN_PREFIX: &str = "/api/app/screen/";
 pub const APP_SAVER_ON_PATH: &str = "/api/app/saver/on";
 pub const APP_SAVER_OFF_PATH: &str = "/api/app/saver/off";
@@ -47,6 +43,16 @@ pub const APP_SAVER_LOOK_PREFIX: &str = "/api/app/saver/look/";
 /// `POST /api/app/see-through/<0 to 75, step 5>`.
 pub const APP_SEE_THROUGH_PREFIX: &str = "/api/app/see-through/";
 pub const APP_DELETE_DATA_PATH: &str = "/api/app/delete-data";
+pub const APP_OVERLAY_CLOSE_PATH: &str = "/api/app/overlay/close";
+pub const APP_OVERLAY_DRAG_PATH: &str = "/api/app/overlay/drag";
+pub const APP_SHORTCUT_OFF_PATH: &str = "/api/app/shortcut/off";
+pub const APP_SHORTCUT_DEFAULT_PATH: &str = "/api/app/shortcut/default";
+pub const APP_SHORTCUT_RECORD_ON_PATH: &str = "/api/app/shortcut/record/on";
+pub const APP_SHORTCUT_RECORD_OFF_PATH: &str = "/api/app/shortcut/record/off";
+/// `POST /api/app/shortcut/set/<combo>` (the grammar is in `shortcut.rs`).
+pub const APP_SHORTCUT_SET_PREFIX: &str = "/api/app/shortcut/set/";
+/// `POST /api/app/apply/<on|off>/<minutes>/<same|look id>/<see-through>`.
+pub const APP_APPLY_PREFIX: &str = "/api/app/apply/";
 pub const CLIENT_HEADER: &str = "x-illusion-client";
 
 /// The only commands the helper will ever send to a media player.
@@ -120,9 +126,15 @@ pub enum Route {
     AppModeBackground,
     /// `POST /api/app/settings`: show the settings window.
     AppSettings,
-    /// `POST /api/app/autostart/...`, `/start-in/...`, `/start-hidden/...`, `/screen/<n>/...` and
-    /// `/span/...` and `/saver/...`.
+    /// `POST /api/app/autostart/...`, `/screen/<n>/...`, `/span/...`, `/saver/...`,
+    /// `/see-through/<n>` and `/apply/...`.
     AppPref(Pref),
+    /// `POST /api/app/shortcut/...`.
+    AppShortcut(shortcut::Request),
+    /// `POST /api/app/overlay/close`.
+    AppOverlayClose,
+    /// `POST /api/app/overlay/drag`: the person drags the overlay by its header.
+    AppOverlayDrag,
     /// `POST /api/app/delete-data`: remove the app's data and quit.
     AppDeleteData,
 }
@@ -207,16 +219,19 @@ pub fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         && is_allowed_host(header_value(headers, "host").as_deref(), port)
 }
 
-/// `<n>/same`, `<n>/nothing` or `<n>/look/<id>` (the part after `/api/app/screen/`): `n` is one
-/// digit from 1 to 7 (no sign, no leading zero) and `id` matches `^[a-z0-9-]{1,40}$`. Anything
-/// else, including an empty or extra segment, is not a route.
+/// `<n>/same`, `<n>/nothing`, `<n>/look/<id>` or `<n>/number` (the part after
+/// `/api/app/screen/`): `n` is one digit (no sign, no leading zero) from 1 to 7, and also 0 (the
+/// main screen) for `number`; `id` matches `^[a-z0-9-]{1,40}$`. Anything else, including an empty
+/// or extra segment, is not a route.
 fn app_screen(rest: &str) -> Option<Pref> {
     let mut parts = rest.split('/');
     let index = match parts.next()?.as_bytes() {
-        [digit @ b'1'..=b'7'] => digit - b'0',
+        [digit @ b'0'..=b'7'] => digit - b'0',
         _ => return None,
     };
     let choice = match (parts.next()?, parts.next(), parts.next()) {
+        ("number", None, None) => return Some(Pref::Number(index)),
+        _ if index == 0 => return None,
         ("same", None, None) => Choice::Same,
         ("nothing", None, None) => Choice::Nothing,
         ("look", Some(id), None) => Choice::Look(LookId::parse(id)?),
@@ -225,18 +240,51 @@ fn app_screen(rest: &str) -> Option<Pref> {
     Some(Pref::Screen(index, choice))
 }
 
-/// `same` or a preset id (the part after `/api/app/saver/look/`). `same` is reserved: a preset
-/// with that id cannot be chosen for the screensaver.
-fn saver_look(rest: &str) -> Option<Pref> {
-    let look = if rest == "same" {
-        Choice::Same
-    } else {
-        Choice::Look(LookId::parse(rest)?)
+/// `<on|off>/<minutes>/<same|id>/<see-through>` (the part after `/api/app/apply/`), each in the
+/// form its own route takes.
+fn app_apply(rest: &str) -> Option<Pref> {
+    let mut parts = rest.split('/');
+    let on = match parts.next()? {
+        "on" => true,
+        "off" => false,
+        _ => return None,
     };
-    Some(Pref::Saver(SaverPref::Look(look)))
+    let after_min = saver::parse_after(parts.next()?)?;
+    let look = look_choice(parts.next()?)?;
+    let see_through = appmode::parse_see_through(parts.next()?)?;
+    parts.next().is_none().then_some(Pref::Apply(
+        SaverPrefs {
+            on,
+            after_min,
+            look,
+        },
+        see_through,
+    ))
 }
 
-/// The start-up, screen and screensaver choices by their exact paths.
+fn app_shortcut(path: &str) -> Option<shortcut::Request> {
+    if let Some(combo) = path.strip_prefix(APP_SHORTCUT_SET_PREFIX) {
+        return Combo::parse(combo).map(shortcut::Request::Set);
+    }
+    Some(match path {
+        APP_SHORTCUT_OFF_PATH => shortcut::Request::Off,
+        APP_SHORTCUT_DEFAULT_PATH => shortcut::Request::Default,
+        APP_SHORTCUT_RECORD_ON_PATH => shortcut::Request::RecordOn,
+        APP_SHORTCUT_RECORD_OFF_PATH => shortcut::Request::RecordOff,
+        _ => return None,
+    })
+}
+
+/// `same` or a preset id. `same` is reserved: a preset with that id cannot be chosen for the
+/// screensaver.
+fn look_choice(text: &str) -> Option<Choice> {
+    if text == "same" {
+        return Some(Choice::Same);
+    }
+    LookId::parse(text).map(Choice::Look)
+}
+
+/// The choices the page changes, by their exact paths.
 fn app_pref(path: &str) -> Option<Pref> {
     if let Some(rest) = path.strip_prefix(APP_SAVER_AFTER_PREFIX) {
         return saver::parse_after(rest).map(|m| Pref::Saver(SaverPref::After(m)));
@@ -245,7 +293,10 @@ fn app_pref(path: &str) -> Option<Pref> {
         return appmode::parse_see_through(rest).map(Pref::SeeThrough);
     }
     if let Some(rest) = path.strip_prefix(APP_SAVER_LOOK_PREFIX) {
-        return saver_look(rest);
+        return look_choice(rest).map(|look| Pref::Saver(SaverPref::Look(look)));
+    }
+    if let Some(rest) = path.strip_prefix(APP_APPLY_PREFIX) {
+        return app_apply(rest);
     }
     if let Some(rest) = path.strip_prefix(APP_SCREEN_PREFIX) {
         return app_screen(rest);
@@ -258,11 +309,6 @@ fn app_pref(path: &str) -> Option<Pref> {
         APP_SPAN_OFF_PATH => Pref::Span(false),
         APP_AUTOSTART_ON_PATH => Pref::Autostart(true),
         APP_AUTOSTART_OFF_PATH => Pref::Autostart(false),
-        APP_START_IN_LAST_PATH => Pref::StartIn(StartIn::Last),
-        APP_START_IN_WINDOW_PATH => Pref::StartIn(StartIn::Window),
-        APP_START_IN_BACKGROUND_PATH => Pref::StartIn(StartIn::Background),
-        APP_START_HIDDEN_ON_PATH => Pref::StartHidden(true),
-        APP_START_HIDDEN_OFF_PATH => Pref::StartHidden(false),
         _ => return None,
     })
 }
@@ -321,6 +367,12 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
         Route::AppPref(pref)
     } else if path == APP_DELETE_DATA_PATH {
         Route::AppDeleteData
+    } else if path == APP_OVERLAY_CLOSE_PATH {
+        Route::AppOverlayClose
+    } else if path == APP_OVERLAY_DRAG_PATH {
+        Route::AppOverlayDrag
+    } else if let Some(request) = app_shortcut(path) {
+        Route::AppShortcut(request)
     } else {
         return Err(deny(404));
     };
@@ -338,6 +390,9 @@ pub fn check_request(req: &GuardInput<'_>) -> Verdict {
             | Route::AppModeBackground
             | Route::AppSettings
             | Route::AppPref(_)
+            | Route::AppShortcut(_)
+            | Route::AppOverlayClose
+            | Route::AppOverlayDrag
             | Route::AppDeleteData
     );
 
@@ -739,7 +794,7 @@ mod tests {
         assert_eq!(run("PUT", "/api/update/install", &page_post()), post);
     }
 
-    fn posts() -> [(&'static str, Route); 36] {
+    fn posts() -> [(&'static str, Route); 42] {
         [
             (
                 "/api/app/autostart/on",
@@ -749,25 +804,53 @@ mod tests {
                 "/api/app/autostart/off",
                 Route::AppPref(Pref::Autostart(false)),
             ),
+            ("/api/app/screen/0/number", Route::AppPref(Pref::Number(0))),
+            ("/api/app/screen/7/number", Route::AppPref(Pref::Number(7))),
             (
-                "/api/app/start-in/last",
-                Route::AppPref(Pref::StartIn(StartIn::Last)),
+                "/api/app/apply/on/5/same/0",
+                Route::AppPref(Pref::Apply(
+                    SaverPrefs {
+                        on: true,
+                        after_min: 5,
+                        look: Choice::Same,
+                    },
+                    0,
+                )),
             ),
             (
-                "/api/app/start-in/window",
-                Route::AppPref(Pref::StartIn(StartIn::Window)),
+                "/api/app/apply/off/30/night-calm/75",
+                Route::AppPref(Pref::Apply(
+                    SaverPrefs {
+                        on: false,
+                        after_min: 30,
+                        look: Choice::Look(LookId::parse("night-calm").unwrap()),
+                    },
+                    75,
+                )),
+            ),
+            ("/api/app/overlay/close", Route::AppOverlayClose),
+            ("/api/app/overlay/drag", Route::AppOverlayDrag),
+            (
+                "/api/app/shortcut/set/ctrl-shift-f9",
+                Route::AppShortcut(shortcut::Request::Set(
+                    Combo::parse("ctrl-shift-f9").unwrap(),
+                )),
             ),
             (
-                "/api/app/start-in/background",
-                Route::AppPref(Pref::StartIn(StartIn::Background)),
+                "/api/app/shortcut/off",
+                Route::AppShortcut(shortcut::Request::Off),
             ),
             (
-                "/api/app/start-hidden/on",
-                Route::AppPref(Pref::StartHidden(true)),
+                "/api/app/shortcut/default",
+                Route::AppShortcut(shortcut::Request::Default),
             ),
             (
-                "/api/app/start-hidden/off",
-                Route::AppPref(Pref::StartHidden(false)),
+                "/api/app/shortcut/record/on",
+                Route::AppShortcut(shortcut::Request::RecordOn),
+            ),
+            (
+                "/api/app/shortcut/record/off",
+                Route::AppShortcut(shortcut::Request::RecordOff),
             ),
             ("/api/app/span/on", Route::AppPref(Pref::Span(true))),
             ("/api/app/span/off", Route::AppPref(Pref::Span(false))),
@@ -1127,12 +1210,44 @@ mod tests {
             "/api/app/autostart/On",
             "/api/app/autostart/on/",
             "/api/app/autostart/toggle",
-            "/api/app/start-in",
-            "/api/app/start-in/Last",
-            "/api/app/start-in/other",
-            "/api/app/start-in/window/",
-            "/api/app/start-hidden",
-            "/api/app/start-hidden/yes",
+            "/api/app/start-in/last",
+            "/api/app/start-in/window",
+            "/api/app/start-in/background",
+            "/api/app/start-hidden/on",
+            "/api/app/start-hidden/off",
+            "/api/app/overlay",
+            "/api/app/overlay/",
+            "/api/app/overlay/open",
+            "/api/app/overlay/close/",
+            "/api/app/overlay/Drag",
+            "/api/app/shortcut",
+            "/api/app/shortcut/",
+            "/api/app/shortcut/set",
+            "/api/app/shortcut/set/",
+            "/api/app/shortcut/set/i",
+            "/api/app/shortcut/set/shift-i",
+            "/api/app/shortcut/set/alt-ctrl-i",
+            "/api/app/shortcut/set/ctrl-i/",
+            "/api/app/shortcut/set/ctrl-i/x",
+            "/api/app/shortcut/set/ctrl+i",
+            "/api/app/shortcut/set/ctrl-%69",
+            "/api/app/shortcut/record",
+            "/api/app/shortcut/record/",
+            "/api/app/shortcut/record/toggle",
+            "/api/app/shortcut/off/",
+            "/api/app/screen/8/number",
+            "/api/app/screen/00/number",
+            "/api/app/screen/1/number/",
+            "/api/app/apply",
+            "/api/app/apply/on/5/same",
+            "/api/app/apply/on/5/same/0/",
+            "/api/app/apply/On/5/same/0",
+            "/api/app/apply/on/2/same/0",
+            "/api/app/apply/on/05/same/0",
+            "/api/app/apply/on/5/Bad/0",
+            "/api/app/apply/on/5//0",
+            "/api/app/apply/on/5/same/76",
+            "/api/app/apply/on/5/same/05",
             "/api/app/delete-data/",
             "/api/app/delete",
             "/api/app/delete-data/now",

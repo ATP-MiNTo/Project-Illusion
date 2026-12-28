@@ -13,9 +13,17 @@ import { Store } from './store.ts';
 /** The two panel views. Runtime only; opening the menu always lands on Home. */
 export type PanelView = 'home' | 'studio';
 
-/** The sections of the Customise studio. Runtime only; Customise opens on the last one used. */
-export type StudioSection =
-  'shape' | 'scene' | 'colour' | 'motion' | 'effects' | 'reactions' | 'sound' | 'advanced';
+/** The pages of the menu. Runtime only; Customise opens on the last one used. */
+export type PageId =
+  | 'presets'
+  | 'look'
+  | 'motion'
+  | 'effects'
+  | 'general'
+  | 'background'
+  | 'screensaver'
+  | 'performance'
+  | 'notifications';
 
 /** Which layer the colour controls on the first page edit. Runtime only; starts on both. */
 export type ColourLayer = 'object' | 'background' | 'both';
@@ -29,7 +37,7 @@ export type WakeStatus = 'pending' | 'on' | 'off' | 'refused' | 'unsupported';
 export interface AppState extends Settings {
   panelOpen: boolean;
   view: PanelView;
-  studioSection: StudioSection;
+  page: PageId;
   colourLayer: ColourLayer;
   /** Reduced motion stops a layer for the session without touching its saved speed. */
   reducedMotion: boolean;
@@ -96,6 +104,8 @@ export interface AppState extends Settings {
   updateDialogOpen: boolean;
   /** Desktop app only: whether background mode can run here (GET /api/app). */
   appAvailable: boolean;
+  /** The page runs in the desktop app, so its app routes exist. */
+  appDesktop: boolean;
   appMode: AppMode;
   /** What the app reports while the wallpaper shows; all false elsewhere. */
   appFullscreenApp: boolean;
@@ -116,7 +126,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     ...settings,
     panelOpen: false,
     view: 'home',
-    studioSection: 'shape',
+    page: 'look',
     colourLayer: 'both',
     reducedMotion,
     objectHeld: reducedMotion,
@@ -163,6 +173,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     updateWhatsNew: null,
     updateDialogOpen: false,
     appAvailable: false,
+    appDesktop: false,
     appMode: 'window',
     appFullscreenApp: false,
     appLocked: false,

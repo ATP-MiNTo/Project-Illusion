@@ -1,5 +1,7 @@
-import { SEE_THROUGH_CHOICES, setSeeThrough } from './app-client.ts';
-import type { AppMode, AppStartup, SeeThrough } from './app-client.ts';
+import { SEE_THROUGH_CHOICES } from '@pi/schema';
+import type { SeeThrough } from '@pi/schema';
+import { setSeeThrough } from './app-client.ts';
+import type { AppMode, AppStartup } from './app-client.ts';
 import { el } from './dom.ts';
 import { createSlider } from './sliders.ts';
 
@@ -16,7 +18,7 @@ const READABLE_FROM = 85;
 const SEND_GAP_MS = 1100;
 
 /**
- * The "Window" group of the General page (desktop app, background mode only): the window's
+ * "Settings window opacity" on the General page (desktop app, background mode only): the window's
  * opacity (25 to 100%, right end solid). It is kept and sent as see-through (100 minus the
  * opacity), so the app's route and `app.json` are unchanged. A change of mode or of the saved
  * value fades in CSS (`.settings` transitions its colour); while dragging the window follows at
@@ -82,7 +84,7 @@ export function createWindowGroup(refresh: () => Promise<void>): {
   };
 
   const slider = createSlider({
-    label: 'Opacity',
+    label: 'Settings window opacity',
     className: 'opacity',
     min: 25,
     max: 100,
@@ -124,17 +126,7 @@ export function createWindowGroup(refresh: () => Promise<void>): {
     },
   });
 
-  const root = el(
-    'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'window-heading' } },
-    el(
-      'div',
-      { class: 'section-head' },
-      el('h3', { class: 'section-title', text: 'Window', attrs: { id: 'window-heading' } }),
-    ),
-    slider.root,
-    warning,
-  );
+  const root = el('div', { class: 'window-opacity' }, slider.root, warning);
   root.hidden = true;
 
   const showValue = (seeThrough: number): void => {

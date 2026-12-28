@@ -22,6 +22,7 @@ mod notify;
 mod saver;
 mod screens;
 mod server;
+mod shortcut;
 mod system;
 mod text;
 mod update;
@@ -34,7 +35,9 @@ use tauri::{Manager, RunEvent};
 use tokio::sync::watch;
 
 const DEFAULT_PORT: u16 = 5173;
-/// What the start at sign-in adds to the command line.
+/// What the start at sign-in adds to the command line. Nothing reads it any more (the app always
+/// opens visibly, in the mode last used); the entry keeps it so that old and new ones are alike.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const AUTOSTART_ARG: &str = "--autostart";
 /// The Windows Run value name, and the macOS launch agent's. It must be exactly the product name:
 /// the NSIS uninstaller deletes the Run value `${PRODUCTNAME}` by that name.
@@ -59,12 +62,6 @@ fn parse_port(args: &[String]) -> Result<u16, String> {
             .ok_or_else(|| "--port needs a whole number from 1 to 65535.".to_string())?;
     }
     Ok(port)
-}
-
-/// The system starts the app at sign-in with `--autostart` (see `AUTOSTART_ARG`). Read here like
-/// the other arguments; nothing forwards it.
-fn launched_by_autostart(args: &[String]) -> bool {
-    args.iter().skip(1).any(|a| a == AUTOSTART_ARG)
 }
 
 /// `HOMEBASE` is on only when it is exactly "1".
@@ -212,7 +209,6 @@ pub fn run() {
     // the release build overlay carries. Without one (or with the placeholder key) it is not
     // registered and the update routes report "not supported".
     let updater = update::updater_config_enabled(context.config().plugins.0.get("updater"));
-    let launched_by_system = launched_by_autostart(&args);
     let mut builder = tauri::Builder::default()
         // Registered first: a second launch hands over to the running copy and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -220,8 +216,8 @@ pub fn run() {
                 desktop.second_launch();
             }
         }))
-        // Ctrl+Alt+I opens the settings window. Registered and handled here only: there is no
-        // capability file, so the page cannot reach the plugin.
+        // The shortcut that opens the settings overlay. Registered and handled in Rust only: there
+        // is no capability file, so the page cannot reach the plugin.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     // Start at sign-in: registered here and used in Rust only (no capability, so the page cannot
     // reach it). The Windows Run value is named like the product so the uninstaller removes it. On
@@ -260,19 +256,12 @@ pub fn run() {
             // A deferred update and the what's-new marker live in `<app data>/update`.
             let data_dir = app.path().app_data_dir().ok();
             let update_dir = data_dir.as_ref().map(|d| d.join("update"));
-            // The saved choices are read before any window exists. Where the app starts follows
-            // `startIn`; without background support (Linux) it is always the window.
+            // The saved choices are read before any window exists. The app starts in the mode
+            // last used; without background support (Linux) it is always the window.
             let prefs = data_dir
                 .as_deref()
                 .map_or_else(appmode::Prefs::default, appmode::read_prefs);
-            let start = appmode::decide_start(
-                prefs.mode,
-                prefs.start_in,
-                prefs.start_hidden,
-                launched_by_system,
-                desktop::background_supported(),
-            );
-            let mode = start.mode;
+            let mode = appmode::decide_start(prefs.mode, desktop::background_supported());
             let app_service = appmode::AppService::with_storage(
                 Arc::clone(&clock),
                 desktop::background_supported(),
@@ -325,11 +314,11 @@ pub fn run() {
                 data_dir,
             );
             app.manage(Arc::clone(&desktop));
-            desktop.build_main(mode, start.visible)?;
+            desktop.build_main(mode)?;
             desktop.sync_saver();
-            // The tray and the shortcut are extras: the app runs without them.
+            // The tray and the shortcut are extras: the app runs without them. The shortcut is
+            // registered by the panels' own thread, started with the desktop.
             let _ = desktop.build_tray();
-            desktop.register_shortcut();
             Ok(())
         })
         .build(context)
@@ -484,21 +473,11 @@ mod tests {
     }
 
     #[test]
-    fn the_autostart_flag_is_read_from_the_arguments_after_the_program() {
-        assert!(launched_by_autostart(&args(&["--autostart"])));
-        assert!(launched_by_autostart(&args(&[
-            "--port",
-            "1",
-            "--autostart"
-        ])));
-        assert!(!launched_by_autostart(&args(&[])));
-        assert!(!launched_by_autostart(&args(&[
-            "--Autostart",
-            "--autostart=1"
-        ])));
-        assert!(
-            !launched_by_autostart(&["--autostart".to_string()]),
-            "the program name"
+    fn an_old_start_at_sign_in_entry_starts_normally() {
+        assert_eq!(parse_port(&args(&[AUTOSTART_ARG])), Ok(5173));
+        assert_eq!(
+            parse_port(&args(&[AUTOSTART_ARG, "--port", "8080"])),
+            Ok(8080)
         );
     }
 

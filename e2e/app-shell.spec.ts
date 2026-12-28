@@ -40,29 +40,46 @@ test('opening the menu lands on Home with the presets, and Customise reaches Adv
   await expect(page.locator('#panel')).toHaveClass(/is-studio/);
   await expect(page.locator('button.back-btn')).toHaveAttribute('aria-label', 'Back to presets');
   await expect(page.locator('button.back-btn')).toHaveText('Back');
-  await expect(page.locator('.studio-title')).toHaveText('Customise');
+  await expect(page.locator('#view-studio .shell-title')).toHaveText('Look');
 
   await page.locator('button.back-btn').click();
   await expect(home).toBeVisible();
   await expect(page.locator('#panel')).not.toHaveClass(/is-studio/);
 
-  // The small gear beside Customise… opens the studio straight on Advanced.
+  // The small gear beside Customise… opens the menu straight on General.
   await page.locator('button.advanced-btn').click();
-  await expect(page.locator('#studio-advanced')).toBeVisible();
-  await expect(page.locator('.studio-nav-item[data-section=advanced]')).toHaveAttribute(
+  await expect(page.locator('#page-general')).toBeVisible();
+  await expect(page.locator('.shell-nav-item[data-page=general]')).toHaveAttribute(
     'aria-current',
     'page',
   );
   await page.locator('button.back-btn').click();
 
-  // The gear is gone: the app settings are the last Customise section.
-  await expect(page.locator('button.app-btn')).toHaveCount(0);
+  // One list of pages in this order; the desktop-only ones are not offered in the browser.
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=advanced]').click();
-  const advanced = page.locator('#studio-advanced');
-  await expect(advanced).toBeVisible();
-  await expect(advanced.getByRole('heading', { name: 'Menu' })).toBeVisible();
-  await expect(advanced.getByRole('heading', { name: 'Performance' })).toBeVisible();
+  await expect(page.locator('.shell-nav-item')).toHaveText([
+    'Presets',
+    'Look',
+    'Motion',
+    'Effects',
+    'General',
+    'Background mode',
+    'Screensaver',
+    'Performance',
+    'Notifications',
+  ]);
+  await expect(page.locator('.shell-nav-item:visible')).toHaveText([
+    'Presets',
+    'Look',
+    'Motion',
+    'Effects',
+    'General',
+    'Performance',
+  ]);
+  await page.locator('.shell-nav-item[data-page=performance]').click();
+  await expect(page.getByRole('group', { name: 'Quality' })).toBeVisible();
+  await expect(page.getByText('Update interval')).toHaveCount(0);
+  await page.locator('.shell-nav-item[data-page=general]').click();
   await expect(page.locator('#update-note')).toHaveCount(0);
   // The update pill stays in the browser build: a click explains how to update, no backend call.
   const pill = page.locator('.panel-footer .update-pill');
@@ -99,32 +116,28 @@ test('opening the menu lands on Home with the presets, and Customise reaches Adv
   await expect(home).toBeVisible();
 });
 
-test('the eye lives in Shape, Reactions and Effects follow the new rules, Sound is the Music bubble', async ({
-  page,
-}) => {
+test('the object is hidden from Look, and Effects holds the reactions', async ({ page }) => {
   await page.locator('button.burger').click();
   // Home header: close, brand and fullscreen; no eye.
   await expect(page.locator('.panel-header button[aria-label$="object"]')).toHaveCount(0);
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=shape]').click();
-  const shape = page.locator('#studio-shape');
-  await expect(shape.getByRole('heading', { name: 'Shape' })).toBeVisible();
-  await expect(shape.locator('.section-head button[aria-label="Hide object"]')).toBeVisible();
-  await expect(shape.locator('.studio-about')).toHaveCount(0);
-  // Floating lives in Effects, not Shape.
-  await expect(page.locator('#studio-effects #floating')).toHaveCount(1);
-  await expect(page.locator('#studio-shape #floating')).toHaveCount(0);
+  const look = page.locator('#page-look');
+  await expect(look.getByRole('heading', { name: 'Shape' })).toBeVisible();
+  // Floating lives in Effects, not Look.
+  await expect(page.locator('#page-effects #floating')).toHaveCount(1);
+  await expect(look.locator('#floating')).toHaveCount(0);
+  await look.getByText('Hide the object').click();
+  await expect(look.getByText('The object is hidden.')).toBeVisible();
 
-  await page.locator('.studio-nav-item[data-section=effects]').click();
-  await expect(page.locator('#studio-effects .studio-about')).toHaveText(
-    'Effects for the object or the background.',
-  );
+  // The Object half is off while the object is hidden.
+  await page.locator('.shell-nav-item[data-page=effects]').click();
+  const effects = page.locator('#page-effects');
+  await expect(effects.getByRole('button', { name: 'Object', exact: true })).toBeDisabled();
+  await expect(effects.locator('#breathe-background')).toBeVisible();
 
   // The global Sound sensitivity shows only while Sound level or Sound frequency is on.
-  await page.locator('.studio-nav-item[data-section=reactions]').click();
-  const reactions = page.locator('#studio-reactions');
+  const reactions = effects.locator('section[aria-labelledby=reactions-heading]');
   await expect(reactions.getByText('Sound sensitivity')).toBeHidden();
-  await expect(page.locator('.studio-nav-item[data-section=sound]')).toHaveText('Music bubble');
 });
 
 test('the global Sound sensitivity shows while a sound reaction is on', async ({ page }) => {
@@ -137,21 +150,23 @@ test('the global Sound sensitivity shows while a sound reaction is on', async ({
   await page.reload();
   await page.locator('button.burger').click();
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=reactions]').click();
-  await expect(page.locator('#studio-reactions').getByText('Sound sensitivity')).toBeVisible();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
+  await expect(
+    page.locator('section[aria-labelledby=reactions-heading]').getByText('Sound sensitivity'),
+  ).toBeVisible();
 });
 
 test('closing the menu and opening it again lands on Home', async ({ page }) => {
   await page.locator('button.burger').click();
   await page.locator('button.customise-btn').click();
-  await page.locator('.studio-nav-item[data-section=effects]').click();
-  await page.locator('button.close-btn').click();
+  await page.locator('.shell-nav-item[data-page=effects]').click();
+  await page.locator('#view-studio').getByRole('button', { name: 'Close menu' }).click();
   await page.locator('button.burger').click();
   await expect(page.locator('#view-home')).toBeVisible();
   await expect(page.locator('#view-studio')).toBeHidden();
-  // Customise opens on the section used last.
+  // Customise opens on the page used last.
   await page.locator('button.customise-btn').click();
-  await expect(page.locator('.studio-nav-item[data-section=effects]')).toHaveAttribute(
+  await expect(page.locator('.shell-nav-item[data-page=effects]')).toHaveAttribute(
     'aria-current',
     'page',
   );

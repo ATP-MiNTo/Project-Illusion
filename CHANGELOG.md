@@ -8,6 +8,38 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.3.1] - 2026-12-28
+
+### Changed
+
+- The Screens section is hidden when only one monitor is connected.
+- A line separates the Music bubble section from the settings above it.
+
+### Fixed
+
+- The picture no longer flashes black when the quality level changes or the window is resized.
+
+## [1.3.0] - 2026-12-28
+
+### Added
+
+- A floating settings overlay in the desktop app, opened by a shortcut (Ctrl+Alt+I) that can be
+  recorded, reset or turned off.
+- One menu with the same pages in Customise, the settings window and the overlay.
+- Presets can save every setting; a dialog lists what will be saved.
+- A screen's number is shown on that screen when it is picked under Background mode.
+- The screen stays awake in background mode while "Screen awake" is on.
+
+### Changed
+
+- Short choices are segmented controls that can be dragged; the object picker is a grid.
+- Choosing Max or Ultra turns 60 fps for Enchant, Liquid and Stardust on; High and below use 30.
+- The system is read every 15 s.
+
+### Removed
+
+- The update interval setting and the "Start in" and "Start hidden" options.
+
 ## [1.2.1] - 2026-12-25
 
 ### Fixed

@@ -28,9 +28,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetParent,
     GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
     SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW,
-    GWL_STYLE, HWND_TOP, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_FRAMECHANGED,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    WS_CAPTION, WS_CHILD, WS_POPUP, WS_VISIBLE,
+    GWL_STYLE, HWND_TOP, HWND_TOPMOST, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+    SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_CAPTION, WS_CHILD, WS_POPUP, WS_VISIBLE,
 };
 
 /// The parent the windows were last attached to (one for all of them), so a poll can tell it has
@@ -122,6 +122,23 @@ fn find_desktop() -> DesktopWindows {
             workerw_after_defview_host: workerw_after,
         }
     }
+}
+
+/// Shows a topmost window where it is without giving it the focus (the framework's own show
+/// would activate it).
+pub fn show_without_focus(window: isize) {
+    // SAFETY: a plain call on this app's window.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd(window),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    };
 }
 
 /// The primary monitor's rectangle. Its top-left is always the screen's origin. Only the

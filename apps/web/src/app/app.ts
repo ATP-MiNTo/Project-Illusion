@@ -204,7 +204,7 @@ export function startApp(
             void openSettingsWindow();
           },
         },
-        settingsWindow: false,
+        host: 'panel',
         commit,
         preview,
         // Object tiles stand on the background's darkest colour, so a background change redraws
@@ -243,13 +243,16 @@ export function startApp(
       panel.burger.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && store.get().panelOpen) {
+      if (e.key === 'Escape' && !e.defaultPrevented && store.get().panelOpen) {
         e.preventDefault();
         closePanel();
       }
     });
     document.addEventListener('pointerdown', (e) => {
-      if (store.get().panelOpen && e.target instanceof Node && !panel.menu.contains(e.target)) {
+      const t = e.target;
+      // A dialog standing over the page is part of the menu.
+      if (t instanceof Element && t.closest('dialog')) return;
+      if (store.get().panelOpen && t instanceof Node && !panel.menu.contains(t)) {
         closePanel();
       }
     });
@@ -289,8 +292,9 @@ export function startApp(
     // window also opens the app stream (the tray's Next object and Next background).
     void getAppSetup().then((setup) => {
       if (!setup) return;
-      store.set({ appAvailable: setup.info.available, appMode: setup.info.mode });
-      if (setup.startup.desktop) {
+      const { info, startup } = setup;
+      store.set({ appAvailable: info.available, appMode: info.mode, appDesktop: startup.desktop });
+      if (startup.desktop) {
         startAppLink();
       }
     });
@@ -439,14 +443,6 @@ export function startApp(
   const poller = new SystemPoller((sample) => {
     quality.reading(sample.cpu, sample.memory, sample.power, performance.now());
   });
-  if (!drawOnly) {
-    store.subscribe(
-      (s) => s.interval,
-      (v) => {
-        poller.setInterval(v);
-      },
-    );
-  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       loop.resetClock();
@@ -525,10 +521,11 @@ export function startApp(
     );
   }
   fullscreen?.start();
-  if (!wall && !saver) new WakeLockController(store).start();
+  // The main wallpaper has no lock of its own: it only tells the app what is wanted.
   if (!drawOnly) {
+    new WakeLockController(store, wall).start();
     updates.start();
-    poller.start(store.get().interval);
+    poller.start();
   }
   if (drawOnly) {
     // Another screen's window or the screensaver: the app hides the first while the main

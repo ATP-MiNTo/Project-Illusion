@@ -15,11 +15,10 @@ import {
   saveLooks,
 } from '../persistence/storage.ts';
 import type { AppStore } from '../store/state.ts';
-import { deleteAppData, setAutostart, setStartHidden, setStartIn } from './app-client.ts';
-import type { AppStartup, StartIn } from './app-client.ts';
+import { deleteAppData, setAutostart } from './app-client.ts';
+import type { AppStartup } from './app-client.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { el } from './dom.ts';
-import { createSegmented } from './segmented.ts';
 
 /** The file name the page asks for; the app saves it in Downloads (adding a number if taken). */
 const EXPORT_NAME = 'illusion-settings.json';
@@ -31,22 +30,19 @@ const IMPORT_MESSAGES: Readonly<Record<ImportFailure, string>> = {
   'too-large': "This isn't a Project Illusion settings file (it is too big).",
 };
 
-function section(title: string, headingId: string, ...children: Node[]): HTMLElement {
+/** A label at the left, its controls at the right. */
+function row(label: string, ...controls: Node[]): HTMLElement {
   return el(
-    'section',
-    { class: 'section', attrs: { 'aria-labelledby': headingId } },
-    el(
-      'div',
-      { class: 'section-head' },
-      el('h3', { class: 'section-title', text: title, attrs: { id: headingId } }),
-    ),
-    ...children,
+    'div',
+    { class: 'row' },
+    el('span', { class: 'row-label', text: label }),
+    el('span', { class: 'row-actions' }, ...controls),
   );
 }
 
 function button(text: string, danger = false): HTMLButtonElement {
   return el('button', {
-    class: danger ? 'wide-btn wide-btn-danger' : 'wide-btn',
+    class: danger ? 'btn btn-danger' : 'btn',
     text,
     attrs: { type: 'button' },
   });
@@ -61,21 +57,22 @@ export interface SettingsDataContext {
 }
 
 /**
- * The "Settings" group of the General page: Export, Import and Reset. Export builds the file in
+ * The "Settings file" row of the General page: Export, Import and Reset. Export builds the file in
  * the page and saves it with a `blob:` link (the desktop app puts it in Downloads). Import reads
- * a small `.json` file (64 KiB at most), checks all of it strictly and replaces the settings (and,
- * for a version 2 file, the saved looks) only after a confirmation. Export writes the settings and
- * the looks. Reset puts every setting back to its default after a confirmation, with a way to
- * export first and an unticked "Also delete my presets" box. The saved update check time and the welcome marker are never touched.
+ * a small `.json` file (128 KiB at most), checks all of it strictly and replaces the settings (and,
+ * for a version 2 or 3 file, the saved looks) only after a confirmation. Export writes the settings
+ * and the looks. Reset puts every setting back to its default after a confirmation, with a way to
+ * export first and an unticked "Also delete my presets" box. The saved update check time and the
+ * welcome marker are never touched.
  */
 export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   const status = el('p', { class: 'note', attrs: { role: 'status' } });
   const say = (text: string): void => {
     status.textContent = text;
   };
-  const exportButton = button('Export settings');
-  const importButton = button('Import settings…');
-  const resetButton = button('Reset settings…', true);
+  const exportButton = button('Export');
+  const importButton = button('Import…');
+  const resetButton = button('Reset', true);
   const picker = el('input', {
     attrs: { type: 'file', accept: '.json,application/json', hidden: '', tabindex: '-1' },
   });
@@ -183,18 +180,17 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
     })();
   });
 
-  return section(
-    'Settings',
-    'settings-data-heading',
-    el('div', { class: 'settings-data-pair' }, exportButton, importButton),
-    resetButton,
+  return el(
+    'div',
+    { class: 'settings-file' },
+    row('Settings file', exportButton, importButton, resetButton),
     picker,
     status,
   );
 }
 
 /**
- * The "Your data" group of the About page: "Delete data…" removes every key this app keeps in the
+ * The "Your data" row of the General page: "Delete data…" removes every key this app keeps in the
  * page, then asks the app to remove its own files and quit. The next start is like a new install.
  * Shown only when the page runs in the desktop app (the app tells it so).
  */
@@ -225,22 +221,7 @@ export function createDeleteDataGroup(): {
         : "Your settings were removed, but Project Illusion couldn't finish. Quit it from the tray.";
     })();
   });
-  // The heading at the left and the button at the right of one row; the status line is below.
-  const root = el(
-    'section',
-    { class: 'section', attrs: { 'aria-labelledby': 'delete-data-heading' } },
-    el(
-      'div',
-      { class: 'section-head' },
-      el('h3', {
-        class: 'section-title',
-        text: 'Your data',
-        attrs: { id: 'delete-data-heading' },
-      }),
-      deleteButton,
-    ),
-    status,
-  );
+  const root = el('div', {}, row('Your data', deleteButton), status);
   root.hidden = true;
   return {
     root,
@@ -249,12 +230,6 @@ export function createDeleteDataGroup(): {
     },
   };
 }
-
-const START_IN_LABELS: Readonly<Record<StartIn, string>> = {
-  last: 'Last used',
-  window: 'Window',
-  background: 'Background',
-};
 
 export function switchRow(
   id: string,
@@ -279,89 +254,32 @@ export function switchRow(
 }
 
 /**
- * The "Startup" group of the General page (desktop app on Windows and macOS): start at sign-in
- * (the system's own entry is the truth, so it is read back every time), where the app starts, and
- * whether a start at sign-in leaves the window hidden. A change the app refuses is put back.
+ * The "Start on sign in" switch of the General page (desktop app on Windows and macOS). The
+ * system's own entry is the truth, so it is read back every time; a change the app refuses is put
+ * back.
  */
 export function createStartupGroup(): {
   readonly root: HTMLElement;
-  /** Shows what the app says. `available` false hides the whole group. */
+  /** Shows what the app says. `available` false hides the switch. */
   show(available: boolean, startup: AppStartup): void;
 } {
   const note = el('p', { class: 'note', attrs: { role: 'status' } });
-  let current: AppStartup = {
-    desktop: false,
-    autostart: false,
-    startIn: 'last',
-    startHidden: false,
-    screens: [],
-    span: false,
-    canSpan: false,
-    saverAvailable: false,
-    saverOn: false,
-    saverAfter: 10,
-    saverLook: 'same',
-    seeThrough: 0,
-  };
-  const draw = (): void => {
-    autostart.input.checked = current.autostart;
-    startIn.setValue(current.startIn);
-    hidden.input.checked = current.startHidden;
-  };
-  const attempt = async (ok: Promise<boolean>, next: AppStartup): Promise<void> => {
-    if (await ok) {
-      current = next;
-      note.textContent = '';
-    } else {
-      note.textContent = "That couldn't be changed.";
-    }
-    draw();
-  };
-  const autostart = switchRow(
-    'startup-autostart',
-    'Start Project Illusion when I sign in',
-    (on) => {
-      void attempt(setAutostart(on), { ...current, autostart: on });
-    },
-  );
-  const startIn = createSegmented<StartIn>({
-    label: 'Start in',
-    items: (Object.keys(START_IN_LABELS) as StartIn[]).map((id) => ({
-      id,
-      label: START_IN_LABELS[id],
-    })),
-    value: 'last',
-    onChange: (where) => {
-      void attempt(setStartIn(where), { ...current, startIn: where });
-    },
+  let on = false;
+  const autostart = switchRow('startup-autostart', 'Start on sign in', (wanted) => {
+    void setAutostart(wanted).then((ok) => {
+      if (ok) on = wanted;
+      note.textContent = ok ? '' : "That couldn't be changed.";
+      autostart.input.checked = on;
+    });
   });
-  const hidden = switchRow(
-    'startup-hidden',
-    'Keep the window hidden when it starts at sign-in',
-    (on) => {
-      void attempt(setStartHidden(on), { ...current, startHidden: on });
-    },
-  );
-  const hiddenNote = el('p', {
-    class: 'note',
-    text: 'Window mode only. Open it from the tray icon.',
-  });
-  const root = section(
-    'Startup',
-    'startup-heading',
-    autostart.root,
-    startIn.root,
-    hidden.root,
-    hiddenNote,
-    note,
-  );
+  const root = el('div', {}, autostart.root, note);
   root.hidden = true;
   return {
     root,
     show: (available, startup) => {
       root.hidden = !available;
-      current = startup;
-      draw();
+      on = startup.autostart;
+      autostart.input.checked = on;
     },
   };
 }

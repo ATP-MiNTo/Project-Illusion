@@ -23,26 +23,43 @@ export const APP_MODE_WINDOW_PATH = '/api/app/mode/window';
 export const APP_MODE_BACKGROUND_PATH = '/api/app/mode/background';
 export const APP_SETTINGS_PATH = '/api/app/settings';
 /**
- * The other `POST /api/app/...` routes the desktop app has (start at sign-in, where it starts,
- * the hidden start, one scene across the screens, and deleting its data). Here they pass the same checks and answer 404.
+ * The other `POST /api/app/...` routes the desktop app has (start at sign-in, one scene across the
+ * screens, the screensaver switches, the overlay, the shortcut and deleting its data). Here they
+ * pass the same checks and answer 404.
  */
 export const APP_PREF_PATHS: ReadonlySet<string> = new Set([
   '/api/app/autostart/on',
   '/api/app/autostart/off',
-  '/api/app/start-in/last',
-  '/api/app/start-in/window',
-  '/api/app/start-in/background',
-  '/api/app/start-hidden/on',
-  '/api/app/start-hidden/off',
   '/api/app/span/on',
   '/api/app/span/off',
   '/api/app/saver/on',
   '/api/app/saver/off',
   '/api/app/saver/preview',
   '/api/app/delete-data',
+  '/api/app/overlay/close',
+  '/api/app/overlay/drag',
+  '/api/app/shortcut/off',
+  '/api/app/shortcut/default',
+  '/api/app/shortcut/record/on',
+  '/api/app/shortcut/record/off',
 ]);
-/** `POST /api/app/screen/<1 to 7>/same`, `/nothing` and `/look/<id>`: desktop-only, 404 here. */
-const APP_SCREEN_PATH = /^\/api\/app\/screen\/[1-7]\/(?:same|nothing|look\/[a-z0-9-]{1,40})$/;
+/**
+ * `POST /api/app/shortcut/set/<combo>`: `ctrl alt shift cmd` in that order, then one key; a key
+ * without Ctrl, Alt or Cmd is an F-key. Desktop-only, 404 here.
+ */
+const APP_SHORTCUT_PATH =
+  /^\/api\/app\/shortcut\/set\/(?:(?:ctrl-(?:alt-)?(?:shift-)?(?:cmd-)?|alt-(?:shift-)?(?:cmd-)?|(?:shift-)?cmd-)(?:[a-z0-9]|f(?:1[0-9]|2[0-4]|[1-9])|space|up|down|left|right|home|end|pageup|pagedown|insert|delete|minus|equal|bracketleft|bracketright|semicolon|quote|backquote|backslash|comma|period|slash)|(?:shift-)?f(?:1[0-9]|2[0-4]|[1-9]))$/;
+/**
+ * `POST /api/app/apply/<on|off>/<minutes>/<same|id>/<see-through>`: desktop-only, 404 here.
+ */
+const APP_APPLY_PATH =
+  /^\/api\/app\/apply\/(?:on|off)\/(?:1|5|10|15|30)\/(?:same|[a-z0-9-]{1,40})\/(?:0|5|10|15|20|25|30|35|40|45|50|55|60|65|70|75)$/;
+/**
+ * `POST /api/app/screen/<1 to 7>/same`, `/nothing`, `/look/<id>` and `/<0 to 7>/number`:
+ * desktop-only, 404 here.
+ */
+const APP_SCREEN_PATH =
+  /^\/api\/app\/screen\/(?:[1-7]\/(?:same|nothing|look\/[a-z0-9-]{1,40})|[0-7]\/number)$/;
 /** `POST /api/app/saver/after/<1|5|10|15|30>` and `/look/same|<id>`: desktop-only, 404 here. */
 const APP_SAVER_PATH =
   /^\/api\/app\/saver\/(?:after\/(?:1|5|10|15|30)|look\/(?:same|[a-z0-9-]{1,40}))$/;
@@ -210,7 +227,9 @@ export function checkRequest(req: GuardInput): Verdict {
     APP_PREF_PATHS.has(path) ||
     APP_SCREEN_PATH.test(path) ||
     APP_SAVER_PATH.test(path) ||
-    APP_SEE_THROUGH_PATH.test(path)
+    APP_SEE_THROUGH_PATH.test(path) ||
+    APP_SHORTCUT_PATH.test(path) ||
+    APP_APPLY_PATH.test(path)
   ) {
     route = { kind: 'app-pref' };
   } else {

@@ -15,6 +15,9 @@ import {
   serialiseLooks,
   starterLooks,
   uniqueLookName,
+  EVERY_KEYS,
+  everyOf,
+  presetPatch,
 } from './looks.ts';
 import type { LookEntry } from './looks.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
@@ -30,7 +33,7 @@ describe('the look fields', () => {
     expect(LOOK_KEYS).toHaveLength(36);
     expect(new Set(LOOK_KEYS).size).toBe(36);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
-    for (const global of ['quality', 'interval', 'updateCheck', 'soundSensitivity', 'autoHide']) {
+    for (const global of ['quality', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);
     }
   });
@@ -205,5 +208,60 @@ describe('dust detail and the frame rate in a look', () => {
   it('saves the dust detail and leaves the frame rate global', () => {
     expect(lookOf({ ...DEFAULT_SETTINGS, dustDetail: 80 }).dustDetail).toBe(80);
     expect('richFps' in lookOf(DEFAULT_SETTINGS)).toBe(false);
+  });
+});
+
+describe('the keys of an Every setting preset', () => {
+  it('are with the look keys every setting, each once', () => {
+    const all = [...LOOK_KEYS, ...EVERY_KEYS];
+    expect(new Set(all).size).toBe(all.length);
+    expect([...all].sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
+  });
+});
+
+describe('presets that hold every setting', () => {
+  const every = everyOf({ ...DEFAULT_SETTINGS, quality: 'max' });
+  const full = { ...entry('full'), every };
+
+  it('apply the picture and the rest, or only the picture', () => {
+    expect(presetPatch(full)).toEqual({ ...defaultLook(), ...every.settings });
+    expect(presetPatch(entry('plain'))).toEqual(defaultLook());
+  });
+
+  it('are active only while every saved value holds', () => {
+    expect(activeLookId([full], { ...DEFAULT_SETTINGS, quality: 'max' })).toBe('full');
+    expect(activeLookId([full], DEFAULT_SETTINGS)).toBeNull();
+    expect(activeLookId([entry('plain')], DEFAULT_SETTINGS)).toBe('plain');
+  });
+
+  const stored = (extra: unknown) =>
+    parseLooksStored(
+      JSON.stringify({
+        version: LOOKS_STORAGE_VERSION,
+        looks: [{ id: 'a', name: 'A', look: {}, every: extra }],
+      }),
+    )[0];
+
+  it('are kept leniently when stored', () => {
+    expect(stored(5)?.every).toBeUndefined();
+    expect(stored(undefined)?.every).toBeUndefined();
+    expect(stored({})?.every).toEqual(everyOf(DEFAULT_SETTINGS));
+    expect(stored({ settings: { quality: 'max', screenAwake: 'x' } })?.every?.settings).toEqual(
+      every.settings,
+    );
+    expect(
+      stored({ settings: {}, app: { saverOn: 'x', seeThrough: 10, odd: 1 } })?.every?.app,
+    ).toEqual({ saverOn: false, saverAfter: 10, saverLook: 'same', seeThrough: 10 });
+    const app = everyOf(DEFAULT_SETTINGS, {
+      saverOn: true,
+      saverAfter: 1,
+      saverLook: 'look:a',
+      seeThrough: 5,
+    });
+    expect(stored(app)?.every).toEqual(app);
+  });
+
+  it('never get the id "same", which the screensaver route keeps for the current look', () => {
+    expect(makeLookId('Same', [])).toBe('same-2');
   });
 });

@@ -12,16 +12,15 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Data model
 
-- `<app data>/app.json`: `{"mode":"window"|"background","startIn":"last"|"window"|"background","startHidden":bool,"screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`.
+- `<app data>/app.json`: `{"mode":"window"|"background","shortcut":"<combo>"|"off","screens":{"<key>":"same"|"nothing"|"look:<id>"},"span":bool,"saver":{"on":bool,"after":n,"look":"same"|"look:<id>"},"seeThrough":0..75}`.
   Read once at start before any window exists; a missing, unreadable, non-object or over-4 KiB file
-  means the defaults, and each field is read on its own (`mode` window, `startIn` `last`,
-  `startHidden` false, `screens` empty, `span` false), so a file from 0.22 with only `mode` keeps
-  working. `screens` and `span` are described in [screens.md](screens.md), and `saver` (0.26.0, per-field defaults) in [screensaver.md](screensaver.md). Written, as a whole file
-  in one read-modify-write under a lock (a temp file, then a rename), when the mode or a start choice
+  means the defaults, and each field is read on its own (`mode` window, `shortcut`
+  `ctrl-alt-i`, `screens` empty, `span` false), so a file from 0.22 with only `mode` keeps
+  working, and fields of older versions (`startIn`, `startHidden`) are ignored. `screens` and `span` are described in [screens.md](screens.md), and `saver` (0.26.0, per-field defaults) in [screensaver.md](screensaver.md). Written, as a whole file
+  in one read-modify-write under a lock (a temp file, then a rename), when the mode, the shortcut or a choice
   changes. Never logged. It is the fifth file the app writes (see [desktop-app.md](desktop-app.md)).
-- Start choices (0.23.0, Windows and macOS): `startIn` (where the app starts: the last mode, always
-  the window or always the background) and `startHidden` (leave the window hidden on a start at
-  sign-in). The start at sign-in itself is the system's entry, not in this file.
+- The start at sign-in (Windows and macOS) is the system's entry, not in this file. Since 1.3.0
+  every start opens visibly in the mode last used.
 - Runtime state, held in Rust and never saved: the mode, what the polling saw (`fullscreenApp`,
   `locked`, `covered`) and `paused` (the tray's Pause toggle). The page reads it with
   `GET /api/app` and the stream.
@@ -40,8 +39,9 @@ mode there (the tray, the shortcut and the settings window still work).
   `AppActions` trait the desktop code implements.
 - [desktop/mod.rs](../../src-tauri/src/desktop/mod.rs): `Desktop`: builds the main window in window
   mode, the wallpaper windows (one for each screen that shows something) in background mode, the
-  settings window, the tray and its menu, the Ctrl+Alt+I shortcut, the mode switch and the one
-  polling thread.
+  tray and its menu, the mode switch and the one polling thread.
+- [desktop/panels.rs](../../src-tauri/src/desktop/panels.rs): the settings window, the settings
+  overlay, the screen number label and the shortcut (see [desktop-app.md](desktop-app.md)).
 - [screens.rs](../../src-tauri/src/screens.rs): the pure screen logic (keys, order, choices, the
   window plan), see [screens.md](screens.md).
 - [desktop/layout.rs](../../src-tauri/src/desktop/layout.rs): the pure decisions, tested everywhere:
@@ -52,8 +52,8 @@ mode there (the tray, the shortcut and the settings window still work).
 - [desktop/macos.rs](../../src-tauri/src/desktop/macos.rs) (macOS): the window level and the three
   readings.
 - [guard.rs](../../src-tauri/src/guard.rs), [server.rs](../../src-tauri/src/server.rs): the
-  `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`, `start-in/last|window|background`,
-  `start-hidden/on|off` and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`; from 0.26.0 also `saver/...`; from 1.1.0 also `see-through/<0 to 75, step 5>`). The Node helper answers the state in
+  `/api/app` routes (the five of 0.21.0 and, from 0.23.0, `autostart/on|off`
+  and `delete-data`; from 0.25.0 also `screen/<n>/...` and `span/on|off`; from 0.26.0 also `saver/...`; from 1.1.0 also `see-through/<0 to 75, step 5>`; from 1.3.0 also `overlay/...`, `shortcut/...`, `screen/<n>/number` and `apply/...`). The Node helper answers the state in
   [app/handler.ts](../../services/system-helper/src/app/handler.ts) and 404 for the rest.
 - Page: [app-client.ts](../../apps/web/src/app/app-client.ts) (requests and the stream),
   [wallpaper.ts](../../apps/web/src/app/wallpaper.ts) (the plan, `WallpaperController`, `AppLink`),
@@ -63,17 +63,13 @@ mode there (the tray, the shortcut and the settings window still work).
 
 ## Key flows
 
-1. Start: `run()` reads `app.json` and decides the start with `decide_start(saved mode, startIn,
-   startHidden, launched with --autostart, background supported)`: any start follows `startIn`
-   (`last` is the saved mode; background falls back to the window where it is not supported);
-   `startHidden` applies only to the window mode and only when the system started the app with
-   `--autostart`, and then the window is built hidden (the tray's "Show Project Illusion", a second launch or
-   the settings window's mode switch bring it back). The decision is a pure function with a table
-   test. Then it creates the `AppService` and builds the main window for that
+1. Start: `run()` reads `app.json` and starts in the saved mode (`decide_start`; background
+   falls back to the window where it is not supported), always visibly, also when the system
+   started the app at sign-in. Then it creates the `AppService` and builds the main window for that
    mode (window: today's window, the address `http://127.0.0.1:<port>/`, closing it quits the app;
    background: the address `/?mode=background`, no decorations, off the taskbar, not resizable,
    hidden until it is behind the icons). The tray and the shortcut come next; if either fails the app
-   runs without it.
+   runs without it (`GET /api/app` then says `shortcutActive` false).
 2. Windows wallpaper: send `0x052C` to `Progman` (`SendMessageTimeoutW`, 1 s) so it makes the
    `WorkerW` layers (the technique Lively Wallpaper and weebp use). Before Windows 11 24H2 the
    top-level window that holds `SHELLDLL_DefView` is found with `EnumWindows` and the `WorkerW`
@@ -120,8 +116,9 @@ mode there (the tray, the shortcut and the settings window still work).
    the stream; the page commits the next id in registry order, wrapping, so the change is saved.
    There is no Presets submenu: presets are picked in the settings window only (see
    [presets.md](presets.md)). Check for
-   updates runs the update service's check (see [updates.md](updates.md)) and opens settings. Ctrl+Alt+I
-   also opens settings. A second launch focuses the window in window mode and opens settings in
+   updates runs the update service's check (see [updates.md](updates.md)) and opens settings. The
+   shortcut (Ctrl+Alt+I by default) toggles the settings overlay (see
+   [desktop-app.md](desktop-app.md)). A second launch focuses the window in window mode and opens settings in
    background mode.
 7. Switch: `POST /api/app/mode/<mode>` (at most one in 2 s) writes `app.json`, stops the polling,
    destroys every wallpaper or main window (`destroy` does not send a close request, so the app
@@ -150,7 +147,10 @@ tray are in-process system calls (Windows: `FindWindowW`, `SendMessageTimeoutW`,
 
 ## Rules and invariants
 
-- The page gets no Tauri IPC: no capability file. The shortcut and the tray are handled in Rust.
+- The page gets no Tauri IPC: no capability file. The shortcut, the overlay and the tray are
+  handled in Rust.
+- While the page's "Screen awake" setting is on, the display is kept awake in background mode as
+  long as the session is not locked (see [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)).
 - `/api/app` routes pass the same ordered checks as every page route, are exact paths, take no query
   and no body, and the POSTs need `Origin`. `GET /api/app/stream` is one at a time (a new one
   ends the old one), has a `{}` heartbeat every 25 s only while open and at most 20 lines waiting.
@@ -162,8 +162,8 @@ tray are in-process system calls (Windows: `FindWindowW`, `SendMessageTimeoutW`,
 ## Tests
 
 Rust: `app.json` (round trip, old file with only `mode`, each field's default, oversized, the
-read-modify-write), the start decision table, the start choices (rate limit per group, unavailable,
-no data folder), delete-data's path rule, the `--autostart` flag, the state body, the switch rules (unavailable, same
+read-modify-write), the start mode, the choices (rate limit per group, unavailable,
+no data folder), delete-data's path rule, an old start-at-sign-in entry's `--autostart`, the state body, the switch rules (unavailable, same
 mode, the 2 s gap), the stream (state first, changes only, commands, 20 lines, one at a time,
 heartbeat, dispose), the router for the `/api/app` routes, the guard (every route, methods, order,
 exact paths), and the pure layout decisions. The screens are in [screens.md](screens.md). The Windows code compiles with

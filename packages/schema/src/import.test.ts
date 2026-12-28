@@ -5,7 +5,7 @@ import {
   buildSettingsExport,
   parseSettingsImport,
 } from './import.ts';
-import { LOOKS_MAX, LOOK_NAME_MAX, defaultLook, starterLooks } from './looks.ts';
+import { LOOKS_MAX, LOOK_NAME_MAX, defaultLook, everyOf, starterLooks } from './looks.ts';
 import type { LookEntry } from './looks.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 import type { Settings } from './settings.ts';
@@ -36,14 +36,20 @@ describe('buildSettingsExport', () => {
     expect(parseSettingsImport(text)).toEqual({ ok: true, settings, looks });
   });
 
-  it('fits 24 looks with 40 character names under the 64 KiB cap', () => {
+  it('fits 24 full presets with 40 character names under the cap', () => {
     const looks: LookEntry[] = Array.from({ length: LOOKS_MAX }, (_, i) => ({
       id: `look-${String(i)}`.padEnd(40, 'x'),
       name: `${String(i)}`.padEnd(LOOK_NAME_MAX, 'N'),
       look: defaultLook(),
+      every: everyOf(DEFAULT_SETTINGS, {
+        saverOn: true,
+        saverAfter: 30,
+        saverLook: `look:${'y'.repeat(40)}`,
+        seeThrough: 75,
+      }),
     }));
     const text = buildSettingsExport({ ...DEFAULT_SETTINGS }, '2026-12-19T10:00:00.000Z', looks);
-    expect(text.length).toBeLessThan(IMPORT_MAX_BYTES);
+    expect(new TextEncoder().encode(text).length).toBeLessThan(IMPORT_MAX_BYTES);
     expect(parseSettingsImport(text)).toMatchObject({ ok: true, looks });
   });
 });
@@ -158,7 +164,6 @@ describe('parseSettingsImport', () => {
       { object: 'sphere' },
       { size: 3 },
       { size: '1' },
-      { interval: 10 },
       { cubeSpin: 'yes' },
       { wheelSpin: 'yes' },
       { objectSpeed: 3 },
@@ -168,7 +173,7 @@ describe('parseSettingsImport', () => {
     }
   });
 
-  it('refuses a file over 64 KiB before parsing it', () => {
+  it('refuses a file over the cap before parsing it', () => {
     refused(file({ exported: 'x'.repeat(IMPORT_MAX_BYTES) }), 'too-large');
   });
 
@@ -197,5 +202,65 @@ describe('the finish in an imported file', () => {
       ok: false,
       reason: 'invalid-values',
     });
+  });
+});
+
+describe('Every setting presets in a file', () => {
+  const plain: LookEntry = { id: 'a', name: 'A', look: defaultLook() };
+  const full: LookEntry = {
+    id: 'b',
+    name: 'B',
+    look: defaultLook(),
+    every: everyOf(DEFAULT_SETTINGS, {
+      saverOn: true,
+      saverAfter: 5,
+      saverLook: 'same',
+      seeThrough: 20,
+    }),
+  };
+  const text = (every: unknown, version = EXPORT_VERSION): string =>
+    file({ version, looks: [{ id: 'a', name: 'A', look: {}, every }] });
+
+  it('writes version 3 only when a preset has every, and reads it back', () => {
+    const at = '2026-12-27T00:00:00.000Z';
+    expect(buildSettingsExport(DEFAULT_SETTINGS, at, [plain])).toContain('"version": 2');
+    const made = buildSettingsExport(DEFAULT_SETTINGS, at, [plain, full]);
+    expect(made).toContain('"version": 3');
+    expect(parseSettingsImport(made)).toMatchObject({ ok: true, looks: [plain, full] });
+  });
+
+  it('drops the retired interval and reads versions 1, 2 and 3', () => {
+    for (const version of [1, 2, 3]) {
+      for (const interval of [5, 10, 'x']) {
+        const out = parseSettingsImport(file({ version, settings: { interval } }));
+        expect(out).toEqual({ ok: true, settings: { ...DEFAULT_SETTINGS }, looks: null });
+      }
+    }
+  });
+
+  it('defaults a missing field and refuses anything unknown or bad', () => {
+    expect(parseSettingsImport(text({ settings: {} }))).toMatchObject({
+      ok: true,
+      looks: [{ every: everyOf(DEFAULT_SETTINGS) }],
+    });
+    expect(parseSettingsImport(text({ settings: {}, app: { saverOn: true } }))).toMatchObject({
+      ok: true,
+      looks: [{ every: { app: { saverOn: true, saverAfter: 10, seeThrough: 0 } } }],
+    });
+    for (const every of [
+      5,
+      {},
+      { settings: {}, extra: 1 },
+      { settings: { object: 'cube' } },
+      { settings: { quality: 'best' } },
+      { settings: {}, app: 5 },
+      { settings: {}, app: { nope: 1 } },
+      { settings: {}, app: { saverAfter: 2 } },
+      { settings: {}, app: { saverLook: 'look:NO' } },
+      { settings: {}, app: { seeThrough: 80 } },
+    ]) {
+      refused(text(every), 'invalid-values');
+    }
+    refused(text({ settings: {} }, 2), 'invalid-values');
   });
 });
