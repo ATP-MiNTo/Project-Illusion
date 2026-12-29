@@ -8,6 +8,35 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.5.0] - 2026-12-29
+
+### Added
+
+- Match pace, a new tile under Customise, Effects, Reactions, off by default. Slow music moves the
+  object and the background below their slider speed and fast music above it, from 0.6x to 1.5x. It
+  works on its own or with any other sound effect, and presets save it.
+
+### Changed
+
+- In background mode, Customise, Effects, Reactions no longer shows the Cursor and Keyboard tiles,
+  as the wallpaper ignores both. Saved values and presets are unchanged.
+
+## [1.4.2] - 2026-12-29
+
+### Fixed
+
+- Turning the volume up or down no longer changes how fast the background moves.
+
+### Changed
+
+- Sound level now changes only the strength of each look. The Hypnotic tunnel's ring edges glow, Moire
+  rings brighten at the crossings, the Cafe wall gets brighter tiles and thicker mortar, Zollner
+  hatches grow and the Fraser dashes tilt more and thicken.
+- With Enchant, the Deep tunnel's rims glow, the Stardust sea's waves grow taller and brighter and the
+  Black hole brightens more. The Warped grid, Op-art waves, Scintillating grid and Gravity sheet are
+  as before.
+- The menu now grows and shrinks smoothly between Home and Customise.
+
 ## [1.4.1] - 2026-12-28
 
 ### Fixed

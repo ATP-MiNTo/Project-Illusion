@@ -2555,6 +2555,16 @@ html.settings-window #app {
   display: none;
 }
 
+/* The border on the moving edges while the panel grows or shrinks (panel-morph.ts). */
+.panel-edge {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  pointer-events: none;
+}
+
 /* A window of its own. `--settings-alpha` is 1 except in background mode with opacity below 100%. */
 .shell.is-window,
 .shell.is-overlay {

@@ -40,7 +40,7 @@ type-checked rules and import restrictions that keep `packages/*` pure.
 
 ```
 apps/web/src/{app,store,viewport,objects,backgrounds,input,quality,media,sound,notify,persistence,update}
-packages/{schema,geometry,quality,colour}     scope @pi/*
+packages/{schema,geometry,quality,colour,pace}  scope @pi/*
 services/system-helper/{src,src/media,src/audio,src/notify,src/update,src/wake,scripts}
 src-tauri/{src,src/system,src/media,src/audio,src/notify,src/update,icons}   the desktop app
 e2e/                                          planned, not in the repo yet
@@ -115,7 +115,7 @@ previews live without a storage write.
 | `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
 | `backgroundDirection` | `forward`, `reverse` | `forward` |
 | `cursorReactions`, `keyboardReactions` | boolean | true |
-| `soundLevel`, `soundFrequency` | boolean | false |
+| `soundLevel`, `soundPace`, `soundFrequency` | boolean | false |
 | `soundSensitivity`, `soundSensitivityObject`, `soundSensitivityBackground` | number 0.25 to 2, step 0.05 | 1 |
 | `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground` | boolean | false |
 | `notifications`, `notificationReactions` | boolean | true |
@@ -529,7 +529,7 @@ until stdin closes; the helper then reports the reason for 30 s and ends the str
 The page (`apps/web/src/sound`) asks `GET /api/audio` once at start-up, then keeps one stream with
 `fetch` and a stream reader (an `EventSource` cannot send the client header), with
 `X-Illusion-Client: 1`, `credentials: 'omit'` and `cache: 'no-store'`. The stream runs only while
-Sound level, Sound frequency or any of the four per-layer Sound pulse and Sound hue switches is on, the tab is visible,
+Sound level, Match pace, Sound frequency or any of the four per-layer Sound pulse and Sound hue switches is on, the tab is visible,
 the helper reports available and the governor level in use is not Low; otherwise the fetch is
 aborted. It retries after 2, 4, 8 s up to 30 s. Lines are capped at 256 characters and validated.
 One preallocated `SoundLevels` object is refilled every frame (attack 40 ms, release 250 ms; a beat
@@ -560,8 +560,9 @@ and may press the background's key reaction (see [notifications.md](features/not
   Customise. Customise is the shell of [features/settings-overlay.md](features/settings-overlay.md):
   a side list of pages and one page at a time, also used by the settings window and the overlay.
   `view` and the shell's `page` are runtime state in the store; opening the menu resets the view to
-  Home. Customise widens the panel (`.panel.is-studio`, up to 780 px, no width transition so the
-  object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
+  Home. Customise widens the panel (`.panel.is-studio`, up to 780 px, no width transition: the
+  size changes at once and a `clip-path` animation reveals it (`app/panel-morph.ts`), and `app.ts`
+  re-places the object on a view change from the panel's resting edge). A view
   change plays a short CSS rise (transform and opacity only), instant with reduced motion, and moves
   focus to the control that replaces the pressed one. Home reads the saved presets once per open
   (`app/looks.ts` holds the list, apply, save and delete rules, shared with the settings window's Presets
@@ -576,10 +577,14 @@ and may press the background's key reaction (see [notifications.md](features/not
 - `DomInputSource` has switches for the cursor and the keyboard, driven by a store subscription.
   With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
   pending ones are cleared. Backgrounds are unchanged.
+- Match pace: `packages/pace` turns the unscaled audio numbers into a factor from 0.6 to 1.5, which
+  the frame loop multiplies into the object's and the background's motion time only (see
+  [features/match-pace.md](features/match-pace.md)).
 - Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
-  is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
-  Zollner, Fraser; the enchanted Deep tunnel and Stardust sea, and Gravity sheet moves more instead) advances the pattern clock by `dt x (1 + 1.125 x sound)`, still wrapped at the
-  period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
+  is off). Loudness changes the strength of a look, never its speed: the pattern clock advances by
+  `dt` alone. Each background reads the eased loudness in its shader (`uSound`, or `uLoud` in the
+  enchanted scenes); the gains are in `backgrounds/shaders.ts`, except the Gravity sheet's heave.
+  Beats come in as
   `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
   `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
   reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,
@@ -650,7 +655,8 @@ and may press the background's key reaction (see [notifications.md](features/not
   server close, restart gap, nothing started by a rejected request), the macOS hash folder and
   ownership checks, the analyser (attack, release, freshness), the beat detector (at most 2 a
   second), Low quality and a hidden tab pausing the stream, the 2, 4, 8 to 30 s backoff, and the
-  settings fallback for `soundLevel`, `soundFrequency` and the four per-layer sound switches.
+  settings fallback for `soundLevel`, `soundPace`, `soundFrequency` and the four per-layer sound
+  switches.
   Notifications: the webhook checks in order, the signature and timestamp, the envelope, dedupe,
   the hub (ten minute rule, buffer of 20), the stream (one at a time, heartbeat, backpressure
   queue), the page line parser, the toast queue, the reaction plans and the settings fallback.

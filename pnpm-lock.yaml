@@ -53,6 +53,9 @@ importers:
       '@pi/geometry':
         specifier: workspace:*
         version: link:../../packages/geometry
+      '@pi/pace':
+        specifier: workspace:*
+        version: link:../../packages/pace
       '@pi/quality':
         specifier: workspace:*
         version: link:../../packages/quality
@@ -70,6 +73,8 @@ importers:
   packages/colour: {}
 
   packages/geometry: {}
+
+  packages/pace: {}
 
   packages/quality: {}
 

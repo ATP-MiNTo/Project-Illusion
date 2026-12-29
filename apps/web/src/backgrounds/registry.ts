@@ -63,15 +63,14 @@ const randomInt = (min: number, max: number): number =>
 export const BACKGROUNDS: readonly BackgroundEntry[] = [
   // Speed burst: the rings rush inward and ease back. At most 1.2 extra rings a second (2.4 at the
   // 2x reaction cap). Left unchanged in 0.10.1 like the Fraser spin kick, as it already sits at the
-  // flash budget. Known issue: with the idle motion at 2x and full loudness the total can exceed
-  // 3 rings a second, so it needs the manual flash check.
+  // flash budget. With the idle motion at 2x the total can reach 2.93 rings a second, under the
+  // limit of 3. Sound does not change the speed.
   enchantable(
     entry(
       'tunnel',
       'Hypnotic tunnel',
       {
         fragment: TUNNEL,
-        sound: 'time',
         period: DEFAULT_PERIOD,
         reaction: { life: 2.4, phase: { wrap: 1, rate: 1, limit: 1.2 } },
       },
@@ -83,7 +82,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   enchantable(
     entry('grid', 'Warped grid', {
       fragment: GRID,
-      sound: 'shader',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 3,
@@ -101,7 +99,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Moire rings',
     {
       fragment: MOIRE,
-      sound: 'time',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 2.2,
@@ -120,7 +117,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
       'Op-art waves',
       {
         fragment: WAVES,
-        sound: 'shader',
         period: DEFAULT_PERIOD,
         reaction: {
           life: (width) => (width + 2 * WAVES_CREST_MARGIN) / WAVES_CREST_SPEED,
@@ -139,7 +135,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Cafe wall',
     {
       fragment: CAFE,
-      sound: 'time',
       period: 120,
       reaction: {
         life: 2.4,
@@ -157,7 +152,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Scintillating grid',
     {
       fragment: SCINTILLATING,
-      sound: 'shader',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 3.5,
@@ -181,7 +175,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
     'Zollner lines',
     {
       fragment: ZOLLNER,
-      sound: 'time',
       period: DEFAULT_PERIOD,
       reaction: {
         life: 2.6,
@@ -206,7 +199,6 @@ export const BACKGROUNDS: readonly BackgroundEntry[] = [
   enchantable(
     entry('fraser', 'Fraser spiral', {
       fragment: FRASER,
-      sound: 'time',
       period: 120,
       reaction: { life: 3, phase: { wrap: TAU / 10, rate: 0.7, limit: 1.2 } },
     }),

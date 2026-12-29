@@ -7,6 +7,7 @@ import {
 } from '../store/state.ts';
 import type { ColourSettings } from './colour-fx.ts';
 import type { InputSource } from '../input/input-source.ts';
+import { wantsSound } from '../sound/sound-controller.ts';
 import type { SoundController } from '../sound/sound-controller.ts';
 import type { Placement } from './placement.ts';
 import type { Stage } from './stage.ts';
@@ -198,10 +199,13 @@ export class FrameLoop {
     fx.step(dt, c);
     this.stage.stepEffects(dt, s.hidden, s.reducedMotion);
     // Ultra glow: the mid band only while sound is fresh and motion is allowed; else the base.
-    this.viewport.stepBloom(dt, heard.fresh && !s.reducedMotion ? heard.mid : 0);
+    // The stream also runs for Match pace alone, so the glow asks for a sound effect.
+    this.viewport.stepBloom(dt, heard.fresh && wantsSound(s) && !s.reducedMotion ? heard.mid : 0);
     const spin = s.spin === 'cw' ? 1 : -1;
     const turning = objectSpeed > 0 && !s.hidden;
-    if (turning) this.stage.updateObject(dt * objectSpeed, spin, s, s.floating);
+    // Match pace moves the two motion clocks only; colour, aura and key effects keep theirs.
+    const pace = this.sound.pace;
+    if (turning) this.stage.updateObject(dt * objectSpeed * pace, spin, s, s.floating);
     this.stage.stepAura(dt, spin, turning ? objectSpeed : 0);
     if (backgroundSpeed > 0) {
       // Sound frequency: a beat starts the background's own key reaction in the middle of the
@@ -218,7 +222,7 @@ export class FrameLoop {
       // A background without direction labels always runs forward, whatever is saved.
       const sign = reversed && this.stage.backgroundReversesTime ? -1 : 1;
       this.stage.updateBackground(
-        dt * backgroundSpeed * sign,
+        dt * backgroundSpeed * pace * sign,
         dt * Math.min(backgroundSpeed, REACTION_SPEED_CAP),
         dt,
         sign,

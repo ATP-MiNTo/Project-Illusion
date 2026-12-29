@@ -1,3 +1,4 @@
+import { PaceTracker } from '@pi/pace';
 import { CLIENT_HEADERS } from '../media/media-poller.ts';
 import type { AppState, AppStore, SoundReason } from '../store/state.ts';
 import { AudioStream } from './audio-stream.ts';
@@ -7,6 +8,8 @@ const AVAILABILITY_TIMEOUT_MS = 4000;
 const RECHECK_MS = 30_000;
 const BACKOFF_START_MS = 2000;
 const BACKOFF_MAX_MS = 30_000;
+/** Eases Match pace back to 1x, and over a restart of the tracker. */
+const PACE_SWITCH_S = 0.6;
 
 /** Parses `{available, reason}` from the helper. Anything unexpected means not available. */
 export function parseAvailability(data: unknown): { available: boolean; reason: SoundReason } {
@@ -18,7 +21,7 @@ export function parseAvailability(data: unknown): { available: boolean; reason: 
   return { available: false, reason };
 }
 
-/** True when something the user turned on needs the audio numbers. */
+/** True when a sound effect that is on needs the audio numbers. */
 export function wantsSound(s: Readonly<AppState>): boolean {
   return (
     s.soundLevel ||
@@ -28,6 +31,11 @@ export function wantsSound(s: Readonly<AppState>): boolean {
     s.soundPulseBackground ||
     s.soundHueBackground
   );
+}
+
+/** True when the stream is needed: for a sound effect or for Match pace. */
+export function wantsStream(s: Readonly<AppState>): boolean {
+  return s.soundPace || wantsSound(s);
 }
 
 /**
@@ -41,6 +49,11 @@ export class SoundController {
   /** Refilled every frame by `step`. */
   readonly levels = createSoundLevels();
   private readonly analyser = new SoundAnalyser();
+  /** What the loop multiplies the two layers' motion time by. */
+  pace = 1;
+  private readonly tracker = new PaceTracker();
+  /** What is left between `pace` and the tracker after a restart. It fades out. */
+  private carry = 0;
   private readonly stream: AudioStream;
   private retryTimer = 0;
   private backoff = BACKOFF_START_MS;
@@ -51,20 +64,24 @@ export class SoundController {
     this.stream = new AudioStream({
       onFrame: (level, bass, mid, treble) => {
         // Sound sensitivity scales the numbers before anything reads them, so the beats, the
-        // loudness boost, Sound pulse and Sound hue all follow it. The store read allocates nothing.
-        const gain = this.store.get().soundSensitivity;
+        // Sound level, Sound pulse and Sound hue all follow it. The store read allocates nothing.
+        const { soundSensitivity: gain, soundPace } = this.store.get();
+        const now = performance.now();
+        // Match pace takes the numbers as they came, so sensitivity does not change it.
+        if (soundPace) this.tracker.push(level, bass, mid, treble, now);
         this.analyser.push(
           applyGain(level, gain),
           applyGain(bass, gain),
           applyGain(mid, gain),
           applyGain(treble, gain),
-          performance.now(),
+          now,
         );
         this.backoff = BACKOFF_START_MS;
         if (!this.store.get().soundListening) this.store.set({ soundListening: true });
       },
       onEnd: (gotFrames) => {
         this.analyser.reset();
+        this.forgetPace();
         this.store.set({ soundListening: false });
         if (!this.shouldRun()) return;
         // A stream that gave nothing may mean the helper cannot capture: ask again why.
@@ -77,9 +94,16 @@ export class SoundController {
   start(): void {
     this.store.subscribe(
       (s) =>
-        `${String(wantsSound(s))}|${String(s.soundAvailable)}|${s.level}|${String(s.wallPaused)}`,
+        `${String(wantsStream(s))}|${String(s.soundAvailable)}|${s.level}|${String(s.wallPaused)}`,
       () => {
         this.sync();
+      },
+    );
+    // Switched either way, the tracker starts with no history.
+    this.store.subscribe(
+      (s) => s.soundPace,
+      () => {
+        this.forgetPace();
       },
     );
     document.addEventListener('visibilitychange', () => {
@@ -99,12 +123,26 @@ export class SoundController {
   /** Smooths the latest numbers into `levels`. Called once a frame, allocates nothing. */
   step(nowMs: number, dt: number): void {
     this.analyser.step(dt, nowMs, this.levels);
+    const keep = Math.exp(-dt / PACE_SWITCH_S);
+    if (this.store.get().soundPace) {
+      this.carry *= keep;
+      this.pace = this.tracker.step(nowMs, dt) + this.carry;
+    } else {
+      this.pace = 1 + (this.pace - 1) * keep;
+      this.carry = this.pace - 1;
+    }
+  }
+
+  /** Drops the tracker's history without a jump in `pace`. */
+  private forgetPace(): void {
+    this.tracker.reset();
+    this.carry = this.pace - 1;
   }
 
   private shouldRun(): boolean {
     const s = this.store.get();
     return (
-      wantsSound(s) &&
+      wantsStream(s) &&
       s.soundAvailable &&
       s.level !== 'low' &&
       !s.wallPaused &&
@@ -123,6 +161,7 @@ export class SoundController {
     if (this.stream.running) {
       this.stream.stop();
       this.analyser.reset();
+      this.forgetPace();
       this.store.set({ soundListening: false });
     }
   }

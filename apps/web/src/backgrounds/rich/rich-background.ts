@@ -1,7 +1,7 @@
 import { Color, Vector2, Vector4 } from 'three';
 import type { WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { InputSource } from '../../input/input-source.ts';
-import { SOUND_SPEED_GAIN } from '../base.ts';
+import { SOUND_EASE } from '../base.ts';
 import { MAX_INSTANCES, ReactionStack } from '../reactions.ts';
 import type { BackgroundEnv, BackgroundFrame, BackgroundInstance } from '../types.ts';
 import { ScenePalette } from './palette.ts';
@@ -11,8 +11,6 @@ import type { RichOptions, RichScene, SceneDetail, SceneFrame } from './scene.ts
 /** The light version draws its scene at this share of the output size. */
 const LIGHT_SCALE = 0.7;
 const FULL_SAMPLES = 4;
-/** How fast the loudness the scene uses follows the smoothed level, per second. */
-const SOUND_EASE = 2;
 /** Real seconds between two key effects, so nothing pulses more than 3 times a second. */
 const REACTION_GAP = 0.34;
 
@@ -137,8 +135,7 @@ export class RichBackground implements BackgroundInstance {
   update(frame: Readonly<BackgroundFrame>, input: InputSource): void {
     const f = this.frame;
     f.sound += (frame.sound - f.sound) * (1 - Math.exp(-frame.dtReal * SOUND_EASE));
-    const boost = this.options.sound === 'time' ? 1 + SOUND_SPEED_GAIN * f.sound : 1;
-    this.setTime(f.time + frame.dt * boost);
+    this.setTime(f.time + frame.dt);
     const dt = frame.dtReact;
     const follow = 1 - Math.exp(-dt * 4);
     f.px += (input.x * 2 - 1 - f.px) * follow;

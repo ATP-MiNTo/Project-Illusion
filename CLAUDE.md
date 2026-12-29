@@ -13,6 +13,7 @@ Built in 0.2.0 (milestones M1 to M6). Unit tests: Vitest for `packages/*` (`*.te
   `objects/`, `backgrounds/`, `input/`, `quality/`, `update/`, `persistence/`, `test/`.
 - `packages/schema` - settings types and zod validation, and the notice types.
 - `packages/geometry` - impossible shape data, pure.
+- `packages/pace` - works out the Match pace factor from the audio numbers, pure.
 - `packages/quality` - quality decision logic, pure.
 - `packages/colour` - theme colour calculation, pure.
 - `services/system-helper` - Vite plugin that reads CPU, memory and power, reads and controls the

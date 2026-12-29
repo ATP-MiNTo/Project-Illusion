@@ -5,6 +5,7 @@
   "dependencies": {
     "@pi/colour": "workspace:*",
     "@pi/geometry": "workspace:*",
+    "@pi/pace": "workspace:*",
     "@pi/quality": "workspace:*",
     "@pi/schema": "workspace:*",
     "three": "0.186.1"

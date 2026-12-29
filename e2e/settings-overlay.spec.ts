@@ -193,3 +193,15 @@ test('the number page is the label alone', async ({ page }) => {
   await expect(page.locator('.screen-label')).toHaveText('2');
   await expect(page.locator('canvas')).toHaveCount(0);
 });
+
+for (const [mode, tiles] of [
+  ['background', ['Sound level', 'Match pace', 'Sound frequency']],
+  ['window', ['Cursor', 'Keyboard', 'Sound level', 'Match pace', 'Sound frequency']],
+] as const) {
+  test(`Reactions shows the tiles that work in ${mode} mode`, async ({ page }) => {
+    await open(page, { mode });
+    await nav(page, 'effects').click();
+    const names = page.getByRole('group', { name: 'Reactions' }).first();
+    await expect(names.locator('.effect-name:visible')).toHaveText([...tiles]);
+  });
+}

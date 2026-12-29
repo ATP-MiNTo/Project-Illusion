@@ -11,6 +11,7 @@ import {
 } from 'three';
 import type { IUniform, Vector3 } from 'three';
 import { MAX_INSTANCES } from '../reactions.ts';
+import { SEA_SOUND_CREST, SEA_SOUND_HEIGHT } from '../shaders.ts';
 import { PALETTE_GLSL } from './palette.ts';
 import { envelope } from './pulse.ts';
 import type { RichOptions, RichScene, SceneDetail, SceneFrame } from './scene.ts';
@@ -30,6 +31,8 @@ const rate = (cycles: number): string => ((cycles * Math.PI * 2) / PERIOD).toFix
 const VERTEX = /* glsl */ `
 attribute vec4 aData; // across, depth, height jitter, row jitter
 uniform float uTime;
+// Eased loudness: taller waves and brighter crests. It never touches the time.
+uniform float uLoud;
 uniform float uSize;
 uniform vec2 uPointer;
 uniform float uPresence;
@@ -61,9 +64,12 @@ void main() {
     ring += exp(-sq((away - uRipples[i].x) * 1.3)) * uRipples[i].y;
   }
   ring = min(ring, 1.0);
-  vec3 p = vec3(x, -1.22 + wave + (aData.z - 0.5) * 0.015 + ring * 0.2, z);
+  float tall = wave * (1.0 + ${SEA_SOUND_HEIGHT.toFixed(2)} * uLoud);
+  vec3 p = vec3(x, -1.22 + tall + (aData.z - 0.5) * 0.015 + ring * 0.2, z);
+  // The colour follows the height before loudness, so the crests keep their share of the sea.
   float crest = smoothstep(-0.1, 0.3, wave);
-  vec3 colour = (mix(uMid, uMain, crest) + uBright * pow(crest, 3.0) * 0.8) * 5.5;
+  float shine = 0.8 + ${SEA_SOUND_CREST.toFixed(2)} * uLoud;
+  vec3 colour = (mix(uMid, uMain, crest) + uBright * pow(crest, 3.0) * shine) * 5.5;
   colour += uHot * ring * 2.6;
   float alpha = 0.85 * smoothstep(-20.0, -8.0, z) * (1.0 - smoothstep(4.0, 9.0, abs(x) - depth * 9.0));
 
@@ -123,6 +129,7 @@ class SeaScene implements RichScene {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 60);
   private readonly uniforms = {
     uTime: { value: 0 },
+    uLoud: { value: 0 },
     uSize: { value: 2 },
     uPointer: { value: new Vector2() },
     uPresence: { value: 0 },
@@ -185,6 +192,7 @@ class SeaScene implements RichScene {
   update(f: Readonly<SceneFrame>): void {
     const u = this.uniforms;
     u.uTime.value = f.time;
+    u.uLoud.value = f.sound;
     u.uPointer.value.set(f.px, f.py);
     u.uPresence.value = f.presence;
     u.uObject.value.set(f.u, f.v, f.size, f.strength);
@@ -210,6 +218,5 @@ export const SEA_SCENE: RichOptions = {
   exposure: 1,
   depth: false,
   life: 3.5,
-  sound: 'time',
   create: (palette, detail) => new SeaScene(palette, detail),
 };

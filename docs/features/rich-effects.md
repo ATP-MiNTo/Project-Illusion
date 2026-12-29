@@ -44,10 +44,10 @@ Size and light per particle change with the count, so the shape keeps its bright
 
 | Enchanted version | Loop at 1x | Glow and exposure | Cursor | Key or beat | Sound level | Direction |
 | --- | --- | --- | --- | --- | --- | --- |
-| Deep tunnel | 192 s | 0.8, 0.95 | moves the view | bands of light run down the tunnel | flies faster | Inward, Outward |
+| Deep tunnel | 192 s | 0.8, 0.95 | moves the view | bands of light run down the tunnel | brighter rims and sheen | Inward, Outward |
 | Gravity sheet | 240 s | 0.7, 1 | dents the sheet | a ring runs out from the well | heaves more | none |
-| Stardust sea | 240 s | 0.8, 1 | pushes the sea aside | a ripple runs out | rolls faster | Roll forward, Roll back |
-| Black hole | 240 s | 0.35 at High, 0.32 at Very high, 0.44 at Ultra; 1 | parallax, and ripples left on the water | a space ripple leaves the hole | flows faster, the ring brightens | none |
+| Stardust sea | 240 s | 0.8, 1 | pushes the sea aside | a ripple runs out | taller waves, brighter crests | Roll forward, Roll back |
+| Black hole | 240 s | 0.35 at High, 0.32 at Very high, 0.44 at Ultra; 1 | parallax, and ripples left on the water | a space ripple leaves the hole | the ring and water brighten | none |
 
 Deep tunnel has one light, soft and light, in the far opening (the theme's main colour at 0.3 plus
 its bright colour at 0.3, no hot colour and no white core). It goes by distance alone: the walls
@@ -112,7 +112,8 @@ Four things are always on, at High and above:
 Reactions:
 
 - Speed scales the clock. At 0, and with reduced motion, the picture is frozen.
-- Sound level speeds the clock and brightens the ring. The colour settings work as on any scene.
+- Sound level brightens the ring and the water. It does not change the speed. The colour settings work
+  as on any scene.
 - A key press or a beat sends a space ripple: each lasts 3 s, they start at least 1 s apart and at most
   4 run at once.
 - The cursor moves the hole and the stars a little (parallax) and leaves its ripples. With the Cursor

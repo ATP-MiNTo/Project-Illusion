@@ -64,7 +64,7 @@ left. The enchanted Fraser spiral also reads the pointer as it is, to leave ripp
 ([rich-effects.md](rich-effects.md)). With the Keyboard switch off (`keyboardReactions` false) presses are not queued and the
 pending ones are cleared when it is turned off. The app sets both through
 `setCursorEnabled`, `setKeyboardEnabled` and `setBeatsEnabled` (Sound frequency) from store subscriptions;
-backgrounds are unchanged. The wallpaper (background mode, see [background-mode.md](background-mode.md)) passes false to the first two whatever is saved (a runtime override, never saved), so it ignores the cursor and the keyboard; the sound reactions stay.
+backgrounds are unchanged. The wallpaper (background mode, see [background-mode.md](background-mode.md)) passes false to the first two whatever is saved (a runtime override, never saved), so it ignores the cursor and the keyboard; the sound reactions stay. In that mode the menu also hides the Cursor and Keyboard tiles ([app-shell.md](app-shell.md)).
 
 `pushBeat` shares the cap of 8 pending entries and drops extras. The detector allows at most 2 beats
 a second. A null source ignores it. `pushNotice` shares the cap of 8 pending entries.

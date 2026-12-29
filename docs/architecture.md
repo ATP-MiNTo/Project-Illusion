@@ -147,13 +147,14 @@ sequenceDiagram
   participant A as Audio capture child
 
   S->>H: GET /api/audio (availability, once)
-  S->>H: GET /api/audio/stream (only while a sound option is on, tab visible, level not Low)
+  S->>H: GET /api/audio/stream (only while a sound effect or Match pace is on, tab visible, level not Low)
   H->>H: zero-trust checks, one stream at a time
   H->>A: start (second child), stdin kept open
   A-->>H: {"l","b","m","t"} about 60 a second
   H-->>S: validated lines (drops frames while the socket is full)
   L->>S: step (smooth, beat flags)
   L->>L: level to backgrounds and colour, beats to the key queue (at most 2 a second)
+  L->>L: with Match pace on, the pace factor scales the two motion clocks
   S-->>H: abort when not needed, the child stops within 2 s
 ```
 
@@ -239,6 +240,7 @@ checks runs in the CI `e2e` job (see [features/testing.md](features/testing.md))
 | System helper | [features/system-helper.md](features/system-helper.md) | Built |
 | Music bubble | [features/music-bubble.md](features/music-bubble.md) | Built |
 | Sound | [features/sound.md](features/sound.md) | Built |
+| Match pace | [features/match-pace.md](features/match-pace.md) | Built |
 | Notifications | [features/notifications.md](features/notifications.md) | Built |
 | Input | [features/input.md](features/input.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |

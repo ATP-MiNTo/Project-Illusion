@@ -1,10 +1,11 @@
 # Sound
 
-Status: Built. PRD: [5.3](../PRD.md#53-backgrounds), [5.5](../PRD.md#55-colour), [6.2](../PRD.md#62-security-and-privacy). Spec: [8](../TECH_SPEC.md#8-security), [9](../TECH_SPEC.md#9-system-helper-api). Related: [system-helper.md](system-helper.md), [backgrounds.md](backgrounds.md), [colour.md](colour.md), [input.md](input.md), [quality.md](quality.md).
+Status: Built. PRD: [5.3](../PRD.md#53-backgrounds), [5.5](../PRD.md#55-colour), [6.2](../PRD.md#62-security-and-privacy). Spec: [8](../TECH_SPEC.md#8-security), [9](../TECH_SPEC.md#9-system-helper-api). Related: [match-pace.md](match-pace.md), [system-helper.md](system-helper.md), [backgrounds.md](backgrounds.md), [colour.md](colour.md), [input.md](input.md), [quality.md](quality.md).
 
 ## Purpose
 
-Lets the backgrounds and the colour react to what the computer is playing. The helper listens to the
+Lets the backgrounds and the colour react to what the computer is playing, and feeds
+[Match pace](match-pace.md). The helper listens to the
 system output and sends the page four numbers (loudness, bass, mid, treble), about 60 times a second (0.11.0; it was
 three numbers, 30 a second). The mid band was added for the Ultra glow; it is not a full spectrum.
 Sound capture is not supported on Linux, so there the glow stays at its base strength.
@@ -12,7 +13,8 @@ The sound itself is analysed in memory and thrown away: never recorded, stored o
 
 ## Data model
 
-Saved settings: `soundLevel` and `soundFrequency` (the Reactions switches), `soundSensitivity`
+Saved settings: `soundLevel` and `soundFrequency` (the Reactions switches), `soundPace` (see
+[match-pace.md](match-pace.md)), `soundSensitivity`
 (0.25 to 2 in steps of 0.05, default 1: a gain on the three numbers), `soundSensitivityObject` and
 `soundSensitivityBackground` (0.10.0, the same range, step and default: one more gain for that
 layer's Sound pulse and Sound hue only) and the per-layer colour
@@ -34,7 +36,8 @@ numbers arrived in the last 500 ms. The detector's running mean follows with a t
 650 ms using the time between lines (it was a fixed 0.05 a line, tuned at 30 lines a second), so
 beats are the same at 60 lines a second. `mid` is smoothed like the others and drives only the
 Ultra glow (`Viewport.stepBloom`): base strength 0.6 plus up to 0.5, eased with a 0.6 s time
-constant, and held at the base with no fresh sound or with reduced motion.
+constant, and held at the base with no fresh sound, with no sound effect on (Match pace alone), or
+with reduced motion.
 
 ## Code map
 
@@ -62,8 +65,9 @@ constant, and held at the base with no fresh sound or with reduced motion.
 
 1. Start-up: one `GET /api/audio` sets `soundAvailable` and `soundReason`. It is asked again when the
    tab returns, only while unavailable and at most every 30 s, and after a stream that gave nothing.
-2. The stream runs only when all hold: Sound level, Sound frequency, or any of the four per-layer
-   Sound pulse and Sound hue switches is on; the tab is visible; the helper says available; the governor level in use is not Low
+2. The stream runs only when all hold: Sound level, Sound frequency, any of the four per-layer
+   Sound pulse and Sound hue switches, or Match pace is on (`wantsStream`; `wantsSound` is the sound
+   effects without Match pace); the tab is visible; the helper says available; the governor level in use is not Low
    (manual Low and Auto dropping to Low both count). Otherwise the fetch is aborted, which closes the
    connection, and the helper stops its child within 2 s. A failed stream retries after 2, 4, 8 s up
    to 30 s.
@@ -74,9 +78,9 @@ constant, and held at the base with no fresh sound or with reduced motion.
    when the request closes.
 4. Sound sensitivity: each frame from the stream is multiplied by `soundSensitivity` (loudness,
    bass, mid and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
-   the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
+   the Sound level strength, Sound pulse and Sound hue all follow it, and a change applies from the next
    frame. The gain is read from the store, so nothing is allocated. The helper sends the
-   unscaled numbers. The Sound sensitivity slider (Reactions section; shown only while Sound level or Sound frequency is on, with its "Off" status line, 0.28.0) has 1x in the middle of its track (see
+   unscaled numbers, and Match pace reads them unscaled. The Sound sensitivity slider (Reactions section; shown only while Sound level or Sound frequency is on, with its "Off" status line, 0.28.0) has 1x in the middle of its track (see
    [app-shell.md](app-shell.md)).
    Soft curve (0.10.0): `softCurve` in `sound-levels.ts` replaced the hard clamp at 1, which made
    loud music saturate above about 1.5x and the beats less distinct. Values up to 0.7 pass
@@ -139,10 +143,15 @@ without a shell, with fixed arguments. No network.
 
 ## Rules and invariants
 
-The enchanted versions follow the same settings and beats: Deep tunnel and Stardust sea speed up
-with Sound level, Gravity sheet heaves more, and a bass beat starts their key effect (see
-[rich-effects.md](rich-effects.md)). The Black hole flows faster and brightens with Sound level, and a
-bass beat sends a space ripple.
+Loudness changes strength, never speed. Sound level may only make a background's look stronger or
+weaker: it never changes the pattern clock, phase, scroll or drift. It may scale how far a pattern
+bends (grid wobble, wave height, sheet heave). At silence the picture is the same as with Sound level
+off. What each background does is in [backgrounds.md](backgrounds.md).
+
+The enchanted versions follow the same settings and beats: Deep tunnel's rims glow brighter, Stardust
+sea's waves grow taller and its crests brighter, Gravity sheet heaves more, and a bass beat starts
+their key effect (see [rich-effects.md](rich-effects.md)). The Black hole brightens with Sound level,
+and a bass beat sends a space ripple.
 
 - Zero trust: the audio paths get exactly the checks of a media state `GET` (path allow-list,
   single Host, `GET` only, `OPTIONS` 405, no query, `X-Illusion-Client: 1`, `Origin` when present
@@ -153,8 +162,8 @@ bass beat sends a space ripple.
   the server closes or the process exits, and restarts at most once every 30 s after a crash.
   Its stdin accepts no commands; it is only used to see that the helper is gone. Audio values are
   never logged, stored or sent beyond the page.
-- Sound level (the pattern speeds up by a factor of up to 2.125, or reacts in the shader, always from
-  the eased loudness, so nothing jumps) and Sound frequency never run at background speed 0: a frozen
+- Sound level (the shader changes the strength of the look, always from the eased loudness, so
+  nothing jumps) and Sound frequency never run at background speed 0: a frozen
   background ignores sound, like key presses. Reduced motion holds the colour, so sound does not move
   it.
 - Sound frequency: a bass beat (the scintillating grid: a treble peak) calls
@@ -167,7 +176,7 @@ bass beat sends a space ripple.
   (`fresh` false) the colour eases back to the base, then the loop idles again. Nothing allocates per frame; parsing allocates per network line,
   outside the frame loop. No storage write in the loop.
 - At Low quality (manual Low or Auto choosing Low) the stream is stopped, and the panel greys out
-  every sound control (Sound level, Sound frequency, the four per-layer switches and the three
+  every sound control (Sound level, Match pace, Sound frequency, the four per-layer switches and the three
   Sound sensitivity sliders) with the title "Sound is paused at Low quality". This is display
   only: nothing saved is changed, and the controls come back as they were when Low ends. A missing
   helper takes precedence and shows its own reason. See [app-shell.md](app-shell.md).
@@ -184,6 +193,10 @@ within 2 s, restart gap, server close), the macOS hash folder and ownership chec
 (attack and release, freshness) and the beat detector (rate at most 2 a second), Low pausing the
 stream, hidden tab pausing it, backoff 2, 4, 8 to 30 s, the sound switches disabled with each reason,
 and Playwright with a fake audio helper for the reactions and the per-layer sound colour switches.
+
+Written: [sound-level.spec.ts](../../e2e/sound-level.spec.ts) fakes a loud stream on every plain and
+enchanted background. It reads the uniforms sent to WebGL and checks that the loudness arrives and
+the pattern clock keeps its speed.
 
 ## Known gaps and decisions
 

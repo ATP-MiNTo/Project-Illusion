@@ -77,8 +77,9 @@ choice is a segmented control whose selector can be dragged; it applies on relea
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
   note "Trying <name>. Click to keep it."; a click keeps it and leaving puts it back. A touch tap
   just toggles. The Sound tiles do not try
-- Effects, Reactions: tiles for Cursor and Keyboard (both on by default), "Sound level" and "Sound frequency"
-  (both off by default), the "Sound sensitivity" slider and a status line (section 5.3)
+- Effects, Reactions: tiles for Cursor and Keyboard (both on by default), "Sound level", "Match pace" and
+  "Sound frequency" (all off by default), the "Sound sensitivity" slider and a status line (section 5.3).
+  In background mode the Cursor and Keyboard tiles are hidden
 - General: "Settings shortcut" (desktop app; default Ctrl+Alt+I, with Record, Reset and Turn off),
   "App mode" (desktop app), "Auto-hide menu button" (default off), "Check for updates daily" (desktop
   app, default on), "Start on sign in" (desktop app), "Settings window opacity" (background mode), a
@@ -218,28 +219,36 @@ change never jumps: the pattern carries on from where it is, the other way.
 | Zollner lines | Rising | Falling (the lines slant the other way; the hatching keeps travelling) |
 | Fraser spiral | No direction: button disabled | |
 
-Sound reactions (0.7.0): two tiles in the Reactions section, both off by default and disabled
+Sound reactions (0.7.0): three tiles in the Reactions section (Match pace since 1.5.0), all off by default and disabled
 with a reason when the helper cannot capture system audio. They need the helper and use only
 numbers (loudness, bass, treble), never the sound itself.
 
-- Sound level: the background reacts to loudness, smoothly, never flashing.
+- Sound level: loudness makes the background's look stronger or weaker, smoothly, never flashing.
+  It never changes the speed.
 - Sound sensitivity: a slider in the Reactions section, from 0.25 to 2 with 1 in the middle (default 1), that
   scales the loudness, bass and treble before anything reacts, so quiet music can be made to react
   and loud music calmed.
+- Match pace: slow music moves the object and the background below their slider speed and fast
+  music above it, from 0.6x to 1.5x, eased, and 1x with no music or when the tempo is unclear. It
+  changes motion only, works with or without the other sound effects, and Sound sensitivity does not
+  affect it. Details: [match pace](features/match-pace.md).
 - Sound frequency: a bass beat starts the background's own key reaction (the Keyboard column) in
   the middle of the screen. At most 2 beats a second. The Scintillating grid does not react to bass;
   its sparkle burst starts on treble peaks instead and keeps its 0.7 s gap.
 
 | Background | Sound level | Sound frequency |
 |---|---|---|
-| Hypnotic tunnel | Rings move faster, up to 2.125x | Bass beat starts the speed burst |
+| Hypnotic tunnel | Ring edges glow wider and brighter | Bass beat starts the speed burst |
 | Warped grid | Wobble grows by up to 120% | Bass beat ripples from the centre |
-| Moire rings | Second set drifts faster, up to 2.125x | Bass beat shrinks one ring |
+| Moire rings | Lines brighten and crossings glow | Bass beat shrinks one ring |
 | Op-art waves | Waves grow taller by up to 90% | Bass beat sends a crest |
-| Cafe wall | Rows slide faster, up to 2.125x | Bass beat slides one row |
+| Cafe wall | Light tiles brighten and mortar thickens | Bass beat slides one row |
 | Scintillating grid | Discs brighten slowly | Treble peak starts a sparkle burst |
-| Zollner lines | Hatching travels faster, up to 2.125x | Bass beat flips one band |
-| Fraser spiral | Rings turn faster, up to 2.125x | Bass beat gives the spin kick |
+| Zollner lines | Hatches grow thicker and longer | Bass beat flips one band |
+| Fraser spiral | Dashes tilt more and thicken | Bass beat gives the spin kick |
+
+With Enchant, the Deep tunnel's rims glow brighter, the Stardust sea's waves grow taller and its
+crests brighter, the Gravity sheet heaves more and the Black hole brightens.
 
 A background whose motion slider is 0 is frozen and ignores sound, like key presses. Sound pauses
 at Low quality and while the tab is hidden. Details: [sound](features/sound.md).
@@ -357,7 +366,7 @@ Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
 - Keyboard reactions need window focus; cursor reactions need the pointer over the page. Both can
   be switched off in the panel (Customise, Effects). Input must be designed so more sources can be
   added. Sound is such a source: beats arrive through the same queue (section 5.3).
-- Sound capture starts only while a sound option is on, the tab is visible and quality is not Low,
+- Sound capture starts only while a sound effect or Match pace is on, the tab is visible and quality is not Low,
   and stops within 2 s when none applies.
 - With auto-hide on, the button fades after 3 s without movement and returns on movement or focus.
 - The music bubble is described in section 5.8.
