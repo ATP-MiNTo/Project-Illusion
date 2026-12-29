@@ -29,9 +29,9 @@ const entry = (id: string, name = id, over: Partial<ReturnType<typeof defaultLoo
 });
 
 describe('the look fields', () => {
-  it('are the 37 settings a person sees, all of them real settings', () => {
-    expect(LOOK_KEYS).toHaveLength(37);
-    expect(new Set(LOOK_KEYS).size).toBe(37);
+  it('are the 38 settings a person sees, all of them real settings', () => {
+    expect(LOOK_KEYS).toHaveLength(38);
+    expect(new Set(LOOK_KEYS).size).toBe(38);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
     for (const global of ['quality', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);
@@ -281,5 +281,23 @@ describe('presets that hold every setting', () => {
 
   it('never get the id "same", which the screensaver route keeps for the current look', () => {
     expect(makeLookId('Same', [])).toBe('same-2');
+  });
+});
+
+describe('the aura in a look', () => {
+  it('is on in the default look and in a look saved without it', () => {
+    expect(defaultLook().aura).toBe(true);
+    const old = [{ id: 'old', name: 'Old', look: { object: 'cube' } }];
+    const stored = JSON.stringify({ version: LOOKS_STORAGE_VERSION, looks: old });
+    expect(parseLooksStored(stored)[0]?.look.aura).toBe(true);
+    expect(parseLooksStrict(old)?.[0]?.look.aura).toBe(true);
+  });
+
+  it('keeps off, and a bad stored value becomes on', () => {
+    const look = lookOf({ ...DEFAULT_SETTINGS, aura: false });
+    expect(presetPatch({ id: 'a', name: 'A', look }).aura).toBe(false);
+    const bad = [{ id: 'x', name: 'X', look: { aura: 'no' } }];
+    const stored = JSON.stringify({ version: LOOKS_STORAGE_VERSION, looks: bad });
+    expect(parseLooksStored(stored)[0]?.look.aura).toBe(true);
   });
 });

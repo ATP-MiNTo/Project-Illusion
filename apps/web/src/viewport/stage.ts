@@ -42,10 +42,20 @@ const GLOW_PAD = 48;
 
 /** How fast the scenes feel the object appear and go, per second. */
 const PRESENCE_EASE = 4;
-/** How fast the shed light's trail grows and loosens, per second: nearly there in 1 s. */
+/** How fast the shed light's trail grows and loosens, per second: nearly there in 1.5 s. */
 const TRAIL_EASE = 2.8;
+/** The most the trail changes a second, so that the look does not flip over after a reversal. */
+const TRAIL_MOST = 1.2;
+/** How fast the aura's lag follows the float, per second: quick, so that fast floating keeps it. */
+const LIFT_EASE = 8;
 /** The thumbnails' object radius, for a tile's 720 by 540 piece of screen. */
 const TILE_RADIUS = 165;
+
+/** One exponential step of `value` towards `aim`, which it takes once within `near`. */
+function eased(value: number, aim: number, step: number, near: number): number {
+  const gap = aim - value;
+  return Math.abs(gap) < near ? aim : value + gap * (1 - Math.exp(-step));
+}
 
 /** The live object and background, and how they are placed in the scenes. */
 export class Stage {
@@ -76,7 +86,10 @@ export class Stage {
   private presenceKnown = false;
   /** The trail amount the shed light is easing to. Not a number until the first frame. */
   private trailAim = Number.NaN;
-  private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
+  /** The float and the Aura setting the shed light is easing to. */
+  private liftAim = 0;
+  private auraAim = 1;
+  private readonly pose: ObjectPose = { angle: 0, offsetY: 0, lift: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
   private readonly backgroundFrame: BackgroundFrame = {
     dt: 0,
@@ -441,33 +454,49 @@ export class Stage {
     this.presenceKnown = true;
   }
 
+  /** The Aura setting: the light the object sheds fades in or out. */
+  setAura(on: boolean): void {
+    this.auraAim = on ? 1 : 0;
+  }
+
   /**
-   * The light pulled off the object: a trail behind its turn, vapour when it stands. `speed` is
-   * the object's speed (0 while it stands or is hidden). A reversal eases to vapour first and then
-   * grows the other way. The first frame does not ease. `dt` is real seconds. Allocation free.
+   * The aura, the light the object sheds: a trail behind its turn and its float, vapour when it
+   * stands. `speed` is the object's speed (0 while it stands or is hidden). A reversal eases to
+   * vapour first and then grows the other way. The first frame does not ease. `dt` is real
+   * seconds. Allocation free.
    */
-  stepTrail(dt: number, spin: number, speed: number): void {
-    const trail = this.reflection.trail;
+  stepAura(dt: number, spin: number, speed: number): void {
+    const { trail, lift, aura } = this.reflection;
     const target = trailTarget(spin, this.frame.canSpin ? speed : 0);
+    this.pose.lift = 0;
+    if (speed > 0 && this.frame.floating) this.object?.pose(this.pose);
+    this.liftAim = this.pose.lift;
     const first = Number.isNaN(this.trailAim);
     this.trailAim = target;
     if (first) {
       trail.value = target;
+      lift.value = this.liftAim;
+      aura.value = this.auraAim;
       return;
     }
     // Nearly all vapour (within 0.15) is near enough to set off the other way.
     const aim = trail.value * target < 0 && Math.abs(trail.value) > 0.15 ? 0 : target;
-    const gap = aim - trail.value;
-    if (Math.abs(gap) < 0.02) trail.value = aim;
-    else trail.value += gap * (1 - Math.exp(-dt * TRAIL_EASE));
+    const turned = eased(trail.value, aim, dt * TRAIL_EASE, 0.02) - trail.value;
+    trail.value += Math.min(Math.abs(turned), dt * TRAIL_MOST) * Math.sign(turned);
+    lift.value = eased(lift.value, this.liftAim, dt * LIFT_EASE, 0.005);
+    aura.value = eased(aura.value, this.auraAim, dt * PRESENCE_EASE, 0.005);
   }
 
-  /** True while an enchanted background is still easing: to a shown or hidden object, or a turn. */
+  /** True while an enchanted background is still easing: to a shown or hidden object, or its aura. */
   get sceneSettling(): boolean {
+    const r = this.reflection;
     return (
       this.viewport.drawer !== null &&
       (this.feed.strength !== this.presenceTarget ||
-        (!Number.isNaN(this.trailAim) && this.reflection.trail.value !== this.trailAim))
+        (!Number.isNaN(this.trailAim) &&
+          (r.trail.value !== this.trailAim ||
+            r.lift.value !== this.liftAim ||
+            r.aura.value !== this.auraAim)))
     );
   }
 
@@ -592,7 +621,7 @@ export class Stage {
     const away = Math.min(1, Math.max(0, Math.min(phase, 1 - phase) / 0.18));
     r.presence.value = this.feed.strength * (1 - away);
     r.loose.value = this.objectId === 'mobius' ? 1 : 0;
-    r.sideways.value = this.entry?.turn === 'swivel' ? 1 : 0;
+    r.swivel.value = this.entry?.turn === 'swivel' ? 1 : 0;
     r.strength.value = this.reflectionAmount * r.presence.value;
   }
 

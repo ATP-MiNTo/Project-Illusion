@@ -37,7 +37,7 @@ const TAU = Math.PI * 2;
  * rms at its scale). Only the model is tilted and turned; the camera is shared.
  * Spin adds to the turn from this pose, so it starts without a jump.
  */
-const ELEVATION = (24.2 * Math.PI) / 180;
+export const ELEVATION = (24.2 * Math.PI) / 180;
 const REST_YAW = (36 * Math.PI) / 180;
 const SPIN_SECONDS = 45;
 const GLOW_SECONDS = 7;
@@ -339,6 +339,7 @@ export class CubeObject implements ObjectInstance {
     // The baked field already holds the turn, so the field itself is never rotated.
     out.angle = 0;
     out.offsetY = this.body.position.y;
+    out.lift = Math.cos(this.float) * this.floatAmount;
   }
 
   restPose(): void {

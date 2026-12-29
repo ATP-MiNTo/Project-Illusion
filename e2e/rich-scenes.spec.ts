@@ -421,3 +421,36 @@ test('Reset puts the reflection back in the middle', async ({ page }) => {
   await enchant(page).check();
   await expect(reflection(page)).toHaveValue('50');
 });
+
+test('the Aura tile toggles and saves on the black hole, and greys with its reason elsewhere', async ({
+  page,
+}) => {
+  await seed(page, { quality: 'high', background: 'fraser', enchant: true, object: 'triangle' });
+  await page.goto('/');
+  await openSection(page, 'effects');
+  const aura = page.getByRole('switch', { name: 'Aura', exact: true });
+  const auraTile = page.locator('label.effect-tile[for=aura]');
+  await expect(aura).toBeEnabled();
+  await expect(aura).toBeChecked();
+  await auraTile.click();
+  await expect(aura).not.toBeChecked();
+  await expect.poll(async () => (await saved(page)).aura).toBe(false);
+
+  await openSection(page, 'look');
+  await tile(page, 'tunnel').click();
+  await openSection(page, 'effects');
+  await expect(aura).toBeDisabled();
+  await expect(auraTile).toHaveAttribute('title', 'Aura shows with the Fraser spiral and Enchant.');
+  await expect(page.locator('#aura-note')).toBeHidden();
+
+  await openSection(page, 'look');
+  await tile(page, 'fraser').click();
+  await page
+    .locator('[role=radiogroup][aria-label="Object"] button.tile[data-id="mobius"]')
+    .click();
+  await openSection(page, 'effects');
+  await expect(aura).toBeDisabled();
+  await expect(auraTile).toHaveAttribute('title', 'The Mobius strip has no aura.');
+  await expect(page.locator('#aura-note')).toHaveText('The Mobius strip has no aura.');
+  expect((await saved(page)).aura).toBe(false);
+});

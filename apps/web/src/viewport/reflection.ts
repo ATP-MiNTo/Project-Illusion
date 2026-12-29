@@ -2,7 +2,7 @@ import { Vector2 } from 'three';
 import type { Texture } from 'three';
 
 /**
- * The veil's trail amount for an object turning at `speed` (0 when it stands): signed like `spin`
+ * The aura's trail amount for an object turning at `speed` (0 when it stands): signed like `spin`
  * (1 clockwise), 0 to 1 in size. 0.5 at 1x, full from 4x up.
  */
 export function trailTarget(spin: number, speed: number): number {
@@ -26,12 +26,16 @@ export class ReflectionField {
   readonly strength = { value: 0 };
   /** The White dwarf's face value. */
   readonly white = { value: 0 };
-  /** How much of the object is there, whatever the reflection strength: for the veil of light pulled off it. */
+  /** How much of the object is there, whatever the reflection strength: for the aura it sheds. */
   readonly presence = { value: 0 };
-  /** 1 for a shape with no baked outline (the Mobius strip): it sheds no veil. */
+  /** The Aura setting, 0 to 1, eased by the stage. */
+  readonly aura = { value: 1 };
+  /** 1 for a shape with no baked outline (the Mobius strip): it sheds no aura. */
   readonly loose = { value: 0 };
-  /** The veil's trail: see `trailTarget`, eased by the stage. 0 is vapour in all directions. */
+  /** The aura's trail: see `trailTarget`, eased by the stage. 0 is vapour in all directions. */
   readonly trail = { value: 0 };
-  /** 1 for a shape that turns about its vertical axis (the cube): its trail lies sideways. */
-  readonly sideways = { value: 0 };
+  /** The float the aura lags behind: -1 (sinking) to 1 (rising), eased by the stage. */
+  readonly lift = { value: 0 };
+  /** 1 for a shape that turns about its vertical axis (the cube): its aura circles that axis. */
+  readonly swivel = { value: 0 };
 }

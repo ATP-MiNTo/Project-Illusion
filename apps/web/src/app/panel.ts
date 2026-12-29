@@ -273,6 +273,7 @@ type PictureName =
   | 'sound-level'
   | 'sound-frequency'
   | 'floating'
+  | 'aura'
   | 'swivel'
   | 'wheel';
 
@@ -385,6 +386,12 @@ const PICTURES: Readonly<
       },
     ],
   ],
+  aura: [
+    ['path', { d: 'M34 7L42 22h-16z', fill: 'currentColor' }],
+    ['path', { d: 'M27 10c-6-3-10 2-16-1' }],
+    ['path', { d: 'M23.5 16c-6-3-11 2-18-1', opacity: '0.7' }],
+    ['path', { d: 'M21 22c-5-3-8 2-13-1', opacity: '0.45' }],
+  ],
   swivel: [
     ['rect', { x: '19', y: '11', width: '10', height: '10', rx: '1.500' }],
     ['path', { d: 'M34 9a13 13 0 0 1-2 14', opacity: '0.7' }],
@@ -452,6 +459,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'cubeSpin'
     | 'wheelSpin'
     | 'floating'
+    | 'aura'
     | 'whiteDwarf'
     | 'enchant'
     | 'gravity'
@@ -1155,6 +1163,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const dustNote = el('p', { class: 'note', text: 'Ultra only' });
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   const floatingRow = createTile('floating', 'Floating', 'floating', 'floating');
+  // The light the object sheds into the black hole: greyed, with the reason, where it cannot show.
+  const auraRow = createTile('aura', 'Aura', 'aura', 'aura');
+  const auraNote = el('p', { class: 'note', attrs: { id: 'aura-note' } });
+  auraNote.hidden = true;
   // Music: the bubble's switches, its corner and what the helper reports.
   const showBubbleRow = createSwitch('show-bubble', 'Show music bubble', 'showBubble');
   const bubbleAutoHideRow = createSwitch(
@@ -1404,12 +1416,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       stardustRow,
       gravityRow,
       floatingRow,
+      auraRow,
       cubeSpinRow,
       wheelSpinRow,
       soundPulseObjectRow,
       soundHueObjectRow,
     ),
     finishNote,
+    auraNote,
     dust.root,
     dustNote,
     soundSensitivityObject.root,
@@ -2280,6 +2294,35 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       enchantRow.root.title = off ? enchantOnlyText : '';
       // A try left open on a tile that just greyed out (the tray changed the background).
       if (off && trying?.tile === enchantRow) endTry(true);
+    },
+    { immediate: true },
+  );
+  // Aura: one reason at a time. The note shows only while the black hole is chosen, where the
+  // person expects it; elsewhere the tile's title says why.
+  store.subscribe(
+    (s) => {
+      const hole = s.background === 'fraser' && s.enchant;
+      const reason =
+        s.object === 'mobius'
+          ? 'The Mobius strip has no aura.'
+          : !hole
+            ? 'Aura shows with the Fraser spiral and Enchant.'
+            : belowRich(s)
+              ? 'Aura needs High quality or above.'
+              : '';
+      return `${String(hole)}|${reason}`;
+    },
+    (key) => {
+      const [hole, reason = ''] = key.split('|');
+      const off = reason !== '';
+      auraRow.input.disabled = off;
+      auraRow.root.classList.toggle('is-disabled', off);
+      auraRow.root.title = reason;
+      auraNote.textContent = reason;
+      auraNote.hidden = !off || hole !== 'true';
+      if (auraNote.hidden) auraRow.input.removeAttribute('aria-describedby');
+      else auraRow.input.setAttribute('aria-describedby', auraNote.id);
+      if (off && trying?.tile === auraRow) endTry(true);
     },
     { immediate: true },
   );

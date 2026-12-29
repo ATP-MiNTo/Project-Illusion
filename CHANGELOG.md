@@ -20,8 +20,10 @@ compatible) the major number.
 ### Added
 
 - Enchant for the Fraser spiral: a black hole over dark water, with drops that rise into the ring, a
-  space ripple, the shape's light pulled away (trailing behind it as it turns, evaporating all round
-  while it stands), ripples behind the cursor and the shape mirrored on the water.
+  space ripple, the shape's aura (trailing behind it as it turns, lagging behind its float,
+  circling the cube as it swivels and evaporating all round while it stands), ripples behind the
+  cursor and the shape mirrored on the water.
+- An "Aura" switch in Object effects, on by default.
 - A "Reflection" slider for how strongly the black hole mirrors the shape.
 
 ### Changed

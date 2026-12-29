@@ -260,3 +260,18 @@ describe('the reflection slider', () => {
     }
   });
 });
+
+describe('the aura setting', () => {
+  it('is on by default, also in a save without it', () => {
+    expect(DEFAULT_SETTINGS.aura).toBe(true);
+    expect(parseSettings({}).aura).toBe(true);
+    expect(parseSettings({ background: 'fraser', enchant: true }).aura).toBe(true);
+  });
+
+  it('keeps off, and a bad value becomes on', () => {
+    expect(parseSettings({ aura: false }).aura).toBe(false);
+    for (const aura of [0, 'false', null]) {
+      expect(parseSettings({ aura }).aura).toBe(true);
+    }
+  });
+});

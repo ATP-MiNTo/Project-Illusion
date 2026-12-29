@@ -122,6 +122,7 @@ export class ShapeObject implements ObjectInstance {
   pose(out: ObjectPose): void {
     out.angle = this.angle;
     out.offsetY = this.body.position.y;
+    out.lift = Math.cos(this.float) * this.floatAmount;
   }
 
   restPose(): void {

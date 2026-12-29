@@ -207,6 +207,7 @@ export class MobiusObject implements ObjectInstance {
   pose(out: ObjectPose): void {
     out.angle = 0;
     out.offsetY = 0;
+    out.lift = 0;
   }
 
   restPose(): void {

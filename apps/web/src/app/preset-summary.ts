@@ -68,6 +68,7 @@ export function presetSummary(
         ['Stardust', s.finish === 'stardust'],
         ['Gravity', s.gravity],
         ['Floating', object.floats && s.floating],
+        ['Aura', s.aura && s.enchant && s.background === 'fraser' && s.object !== 'mobius'],
         [object.spinName, canSpin(object, s)],
         ['Sound pulse', s.soundPulseObject],
         ['Sound hue', s.soundHueObject],

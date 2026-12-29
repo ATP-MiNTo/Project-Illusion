@@ -108,6 +108,7 @@ previews live without a storage write.
 | `finish` | `none`, `liquid`, `stardust` | `none` |
 | `dustDetail` | 0 to 100, step 5 (followed at Ultra only) | 50 |
 | `reflection` | 0 to 100, step 5 (followed by the Black hole only) | 50 |
+| `aura` | boolean (followed by the Black hole only) | true |
 | `richFps` | 30, 60 (Enchant and the finishes at Very high and Ultra) | 30 |
 | `breatheObject`, `breatheBackground` | boolean | false |
 | `rainbowObject`, `rainbowBackground` | boolean | false |

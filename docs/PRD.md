@@ -71,7 +71,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
   object direction control ("Swivel" for the cube, "Wheel" for the shapes) and the Background half the
   Direction control (section 5.3), each between the motion slider and Colour speed
 - Effects: the same "Settings for" control, then picture tiles that switch on and off: Breathe,
-  Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
+  Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Aura, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background (after its "Enchant" tile, greyed with a note on a background without it, section 5.3), and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
@@ -264,7 +264,9 @@ The Black hole is a ring of light round a black centre over dark water, in three
 High, Very high and Ultra. Drops of water rise into the ring, a silent wave bends space, the shape's
 light is pulled towards the ring and the cursor leaves ripples on the water. A key or a beat sends a
 space ripple. The shape is mirrored on the water; a "Reflection" slider (0 to 100, step 5, default 50)
-sets how strongly. It shows with the Fraser spiral and Enchant on, and is greyed below High.
+sets how strongly. It shows with the Fraser spiral and Enchant on, and is greyed below High. The
+shape also sheds an aura into the hole, which follows its turn and float; an "Aura" switch (default
+on) in Object effects turns it off.
 
 ### 5.4 Pickers
 

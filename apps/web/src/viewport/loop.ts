@@ -202,7 +202,7 @@ export class FrameLoop {
     const spin = s.spin === 'cw' ? 1 : -1;
     const turning = objectSpeed > 0 && !s.hidden;
     if (turning) this.stage.updateObject(dt * objectSpeed, spin, s, s.floating);
-    this.stage.stepTrail(dt, spin, turning ? objectSpeed : 0);
+    this.stage.stepAura(dt, spin, turning ? objectSpeed : 0);
     if (backgroundSpeed > 0) {
       // Sound frequency: a beat starts the background's own key reaction in the middle of the
       // screen. The beat detector allows at most two a second.

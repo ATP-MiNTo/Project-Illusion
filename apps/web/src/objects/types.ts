@@ -24,6 +24,8 @@ export interface ObjectPose {
   angle: number;
   /** The bob: the vertical offset of the body from the object centre, in object units. */
   offsetY: number;
+  /** How the bob moves: 1 at its fastest rise, -1 at its fastest sink, 0 at the ends or with no bob. */
+  lift: number;
 }
 
 export interface ObjectFrame {

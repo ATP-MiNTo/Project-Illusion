@@ -33,6 +33,7 @@ export const LOOK_KEYS = [
   'finish',
   'dustDetail',
   'reflection',
+  'aura',
   'gravity',
   'breatheObject',
   'breatheBackground',

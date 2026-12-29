@@ -11,7 +11,7 @@ open panel, plus launch scripts and the [homebase.json](../../homebase.json) tha
 ## Data model
 
 `autoHide`, `showBubble`, `bubbleAutoHide`, `bubblePosition`, `objectSpeed`, `backgroundSpeed`, `spin`, `backgroundDirection`, `cursorReactions`,
-`keyboardReactions`, `soundLevel`, `soundFrequency`, `soundSensitivity`, `soundSensitivityObject`, `soundSensitivityBackground`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `finish`, `dustDetail`, `reflection`, `richFps`, `gravity`, `breatheObject`,
+`keyboardReactions`, `soundLevel`, `soundFrequency`, `soundSensitivity`, `soundSensitivityObject`, `soundSensitivityBackground`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `finish`, `dustDetail`, `reflection`, `aura`, `richFps`, `gravity`, `breatheObject`,
 `breatheBackground`, `rainbowObject`, `rainbowBackground`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`, `soundHueBackground`, `objectColourSpeed`, `backgroundColourSpeed`, the per-layer colours,
 `size`, `quality`, `hidden`, `updateCheck` and `screenAwake` from settings. Whether the panel is open, which view it shows
 (`view`: `home` or `studio`, and the shell's `page`; neither is saved, opening the menu always lands on Home), which layer the colour controls
@@ -76,7 +76,7 @@ The page runs as one of these views, chosen in [main.ts](../../apps/web/src/main
    `backgroundDirection`; its two names come from the active background (see
    [backgrounds.md](backgrounds.md)) and it is disabled for the warped grid. The Cursor and Keyboard
    switches save `cursorReactions` and `keyboardReactions`.
-   The Swivel tile (`#cube-spin`; 1.0.4 as Spin, renamed 1.1.0; shown only for the cube, right after Floating in the Object effects) and the Wheel tile (`#wheel-spin`, 1.1.0; shown only for the triangle, square and pentagon, right after Swivel) are in Effects; Effects also has the Floating tile (disabled for the Mobius strip), the White dwarf and Gravity tiles, and Breathe and Rainbow
+   The Swivel tile (`#cube-spin`; 1.0.4 as Spin, renamed 1.1.0; shown only for the cube, right after Floating in the Object effects) and the Wheel tile (`#wheel-spin`, 1.1.0; shown only for the triangle, square and pentagon, right after Swivel) are in Effects; Effects also has the Floating tile (disabled for the Mobius strip), the Aura tile (`#aura`, after Floating; see [rich-effects.md](rich-effects.md)), the White dwarf and Gravity tiles, and Breathe and Rainbow
    for each layer; Motion has the layer's Colour speed slider. Each Colour speed slider shows only while that layer's Breathe or Rainbow is on and saves only its own field. Colour has an Object | Background | Both selector
    (default Both) above the presets, Hue and Strength, which edit and show the selected layer (Both
    shows the object's values and edits both layers). Rules (0.10.0), all worked out in one place from

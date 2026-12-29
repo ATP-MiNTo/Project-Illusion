@@ -19,6 +19,7 @@ plain version shows, and the saved choice stays.
 - `finish`: `none` (default), `liquid` or `stardust`. A look field. At most one finish is on.
 - `dustDetail`: 0 to 100 in steps of 5, default 50. A look field. Only Ultra follows it.
 - `reflection`: 0 to 100 in steps of 5, default 50. A look field. Only the Black hole follows it.
+- `aura`: on by default. A look field. Only the Black hole follows it.
 - `richFps`: 30 (default) or 60. A global setting, never part of a look.
 - A save, look or export file without these keys loads with the defaults.
 
@@ -85,17 +86,24 @@ Four things are always on, at High and above:
 - Water falls upward: drops of light lift off the water into the foot of the ring (47 at High, 120 at
   Very high, 280 and 42 embers at Ultra).
 - Space ripple: a silent wave leaves the hole every 20 s and bends the sky and the water it passes.
-- Light pulled away: a soft veil of smoke in the shape's light, inside the ring.
-  - A turning shape leaves it behind: tails lie back along the arc its arms came from, brightest at
-    the arm and fading, with little ahead of a leading edge. The arc is exaggerated to be seen: about
-    32 degrees at 1x and 65 from 4x up (16 at 0.25x and 0.5x).
-  - The cube turns about its vertical axis, so its trail lies sideways: left while its near side
-    moves right, right while it moves left.
-  - A shape that stands (speed 0, reduced motion, Wheel or Swivel off, or a shape that never turns)
-    lets the light evaporate off its outline straight outward, all round, breaking up into the dark.
-    It goes on while the background runs.
-  - Changes ease from real time (`stepTrail` in the stage): a tail loosens into vapour or grows out of
-    it in about a second, and a reversal passes through vapour. The first frame does not ease.
+- The aura, "light pulled away": a soft veil of smoke in the shape's light, inside the ring. It is
+  always on unless the "Aura" switch is off.
+  - A turning wheel shape leaves it behind: tails lie back along the arc its arms came from,
+    brightest at the arm and fading, with little ahead of a leading edge. The arc is exaggerated to
+    be seen: about 32 degrees at 1x and 65 from 4x up (16 at 0.25x and 0.5x).
+  - The cube has no tail. While it swivels, the light leaves the outline a full turn sweeps (an
+    upright cylinder, seen from above), so it keeps one size, and bands of smoke circle the vertical
+    axis against the near side. Standing, it leaves the cube's own outline.
+  - While a shape floats, its light lags behind: below it while it rises, above it while it sinks,
+    and all round at the ends. The lag is exaggerated: about half a radius for a shape that does not
+    turn and a fifth while it turns. Smoke that falls and smoke that rises are two fields, so none
+    ever turns round.
+  - A shape that stands (speed 0, reduced motion, or Floating off with Wheel or Swivel off) lets the
+    light evaporate off its outline straight outward, all round, breaking up into the dark. It goes
+    on while the background runs.
+  - Changes ease from real time (`stepAura` in the stage): a tail loosens into vapour or grows out of
+    it in about a second and a half, a reversal passes through vapour, and the switch fades it in
+    and out. The first frame does not ease.
   - It needs only the shape, so it stays with Reflection at 0. The Mobius strip has no fixed outline
     and sheds none.
 - Cursor ripples: a moving cursor leaves small ripples behind it on the water, each alive for 1.6 s,
@@ -109,10 +117,10 @@ Reactions:
   4 run at once.
 - The cursor moves the hole and the stars a little (parallax) and leaves its ripples. With the Cursor
   switch off, or away from the window, there are neither.
-- The colours of the hole are the background's. The reflection and the veil take the object's.
+- The colours of the hole are the background's. The reflection and the aura take the object's.
 - There is no Direction, as for the plain spiral.
 
-A thumbnail shows the High picture without drops, ripples, veil or reflection.
+A thumbnail shows the High picture without drops, ripples, aura or reflection.
 
 ## Code map
 
@@ -122,8 +130,8 @@ A thumbnail shows the High picture without drops, ripples, veil or reflection.
   hole is `black-hole.ts` (the scene and the High shader), `black-hole-gas.ts` (Very high and Ultra),
   `black-hole-glsl.ts` (what they share) and `black-hole-drops.ts`.
 - [reflection.ts](../../apps/web/src/viewport/reflection.ts): what the Black hole reads to mirror the
-  shape, and how its shed light trails (`trailTarget`, eased by `stepTrail` in the stage). The stage
-  writes it each frame.
+  shape, and how its aura trails and lags (`trailTarget`, eased by `stepAura` in the stage). The
+  stage writes it each frame.
 - [registry.ts](../../apps/web/src/backgrounds/registry.ts): the four enchanted versions, and
   `drawsEnchanted`.
 - [gravity-glsl.ts](../../apps/web/src/backgrounds/gravity-glsl.ts): the bend, shared with the
@@ -192,6 +200,10 @@ A thumbnail shows the High picture without drops, ripples, veil or reflection.
 14. While the Black hole shows, a turning cube bakes its silhouette again at each change of angle, as
     it does for Gravity. Otherwise no silhouette is baked for it.
 
+15. The "Aura" tile (Effects, Object half, after Floating) is greyed, with the reason as its title,
+    for the Mobius strip, without the Fraser spiral and Enchant, and below High. The saved value
+    stays. With the Fraser spiral and Enchant on, a note under the tiles says the reason too.
+
 ## Outside calls
 
 None.
@@ -215,7 +227,8 @@ None.
   [finish.test.ts](../../packages/geometry/src/finish.test.ts),
   [scene.test.ts](../../packages/colour/src/scene.test.ts) and the new keys in the schema tests.
 - Playwright: [rich-scenes.spec.ts](../../e2e/rich-scenes.spec.ts) turns Enchant on for
-  each of the four, draws the Black hole at High, Very high and Ultra, checks the Reflection slider,
+  each of the four, draws the Black hole at High, Very high and Ultra, checks the Reflection slider
+  and the Aura tile,
   the greyed tile and the notes, a preset with Enchant, puts each finish on
   every object, checks the slider and the switch, loads an old save and loses the context, with no
   console or shader errors.
