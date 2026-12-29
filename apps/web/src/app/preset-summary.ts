@@ -90,6 +90,7 @@ export function presetSummary(
         ['Cursor', s.cursorReactions],
         ['Keyboard', s.keyboardReactions],
         ['Sound level', s.soundLevel],
+        ['Match pace', s.soundPace],
         ['Sound frequency', s.soundFrequency],
       ]),
     ],

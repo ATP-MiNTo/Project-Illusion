@@ -8,6 +8,19 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.5.0] - 2026-12-29
+
+### Added
+
+- Match pace, a new tile under Customise, Effects, Reactions, off by default. Slow music moves the
+  object and the background below their slider speed and fast music above it, from 0.6x to 1.5x. It
+  works on its own or with any other sound effect, and presets save it.
+
+### Changed
+
+- In background mode, Customise, Effects, Reactions no longer shows the Cursor and Keyboard tiles,
+  as the wallpaper ignores both. Saved values and presets are unchanged.
+
 ## [1.4.2] - 2026-12-29
 
 ### Fixed

@@ -105,7 +105,7 @@ mode there (the tray, the shortcut and the settings window still work).
    `bgPauseFullscreen` is on, or on battery with `bgPauseBattery` on; it starts it again with a new
    clock and one redraw. While a window covers the desktop with `bgSlowCovered` on (and not paused)
    the frame rate is held at 10 fps on top of the quality cap. Sound capture stops while paused.
-   Cursor and keyboard reactions are off (the saved settings are not changed). Auto quality never
+   Cursor and keyboard reactions are off (the saved settings are not changed) and their tiles are hidden in the menu. Auto quality never
    goes above High, or Medium with three or more wallpaper windows (Very high and Ultra are for a window
    you watch). While the main wallpaper is paused, locked or has a full-screen app over it, the
    other screens' windows are hidden, and shown again after.

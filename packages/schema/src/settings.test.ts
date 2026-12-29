@@ -178,6 +178,13 @@ describe('the finish and Enchant', () => {
     expect(parseSettings({ enchant: 'yes' }).enchant).toBe(false);
   });
 
+  it('keeps Match pace as a switch that is off by default', () => {
+    expect(DEFAULT_SETTINGS.soundPace).toBe(false);
+    expect(parseSettings({}).soundPace).toBe(false);
+    expect(parseSettings({ soundPace: true }).soundPace).toBe(true);
+    expect(parseSettings({ soundPace: 1 }).soundPace).toBe(false);
+  });
+
   it('has the eight backgrounds and no other', () => {
     expect(BACKGROUND_IDS).toHaveLength(8);
     expect(parseSettings({ background: 'deep-tunnel' }).background).toBe(

@@ -29,9 +29,9 @@ const entry = (id: string, name = id, over: Partial<ReturnType<typeof defaultLoo
 });
 
 describe('the look fields', () => {
-  it('are the 38 settings a person sees, all of them real settings', () => {
-    expect(LOOK_KEYS).toHaveLength(38);
-    expect(new Set(LOOK_KEYS).size).toBe(38);
+  it('are the 39 settings a person sees, all of them real settings', () => {
+    expect(LOOK_KEYS).toHaveLength(39);
+    expect(new Set(LOOK_KEYS).size).toBe(39);
     for (const key of LOOK_KEYS) expect(key in DEFAULT_SETTINGS).toBe(true);
     for (const global of ['quality', 'updateCheck', 'soundSensitivity', 'autoHide']) {
       expect((LOOK_KEYS as readonly string[]).includes(global)).toBe(false);
@@ -46,6 +46,15 @@ describe('the look fields', () => {
     expect(lookEquals(a, { ...a, size: 1.25 })).toBe(false);
     expect(lookKey(a)).toBe(lookKey({ ...a }));
     expect(lookKey(a)).not.toBe(lookKey({ ...a, size: 1.25 }));
+  });
+});
+
+describe('Match pace in a look', () => {
+  it('is saved with a preset, and off in one saved before it', () => {
+    expect(lookOf({ ...DEFAULT_SETTINGS, soundPace: true }).soundPace).toBe(true);
+    const stored = serialiseLooks([entry('a', 'A', { soundPace: true })]);
+    expect(parseLooksStored(stored)[0]?.look.soundPace).toBe(true);
+    expect(parseLooksStrict([{ id: 'x', name: 'X', look: {} }])?.[0]?.look.soundPace).toBe(false);
   });
 });
 

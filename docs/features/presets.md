@@ -13,13 +13,13 @@ as `objectPreset`).
 
 ## Data model
 
-- The look fields (`LOOK_KEYS`, 38 of the settings): `object`, `background`, `objectPreset`,
+- The look fields (`LOOK_KEYS`, 39 of the settings): `object`, `background`, `objectPreset`,
   `objectHue`, `objectStrength`, `backgroundPreset`, `backgroundHue`, `backgroundStrength`,
   `objectSpeed`, `backgroundSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `enchant`, `finish`, `dustDetail`, `reflection`, `aura`, `gravity`,
   `breatheObject`, `breatheBackground`, `rainbowObject`, `rainbowBackground`, `objectColourSpeed`,
   `backgroundColourSpeed`, `backgroundDirection`, `cursorReactions`, `keyboardReactions`,
-  `soundLevel`, `soundFrequency`, `soundPulseObject`, `soundHueObject`, `soundPulseBackground`,
-  `soundHueBackground`, `hidden` and `size`. Everything else is global and a preset never changes it:
+  `soundLevel`, `soundPace`, `soundFrequency`, `soundPulseObject`, `soundHueObject`,
+  `soundPulseBackground`, `soundHueBackground`, `hidden` and `size`. Everything else is global and a preset never changes it:
   quality, the sound sensitivities, notices and their reactions, the update
   check, screen awake, the Background mode rules, auto hide and the music bubble, unless the preset was saved with every setting.
 - Every setting: a `LookEntry` may also hold `every`: `{ settings, app? }`. `settings` are the 16

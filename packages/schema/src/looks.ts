@@ -45,6 +45,7 @@ export const LOOK_KEYS = [
   'cursorReactions',
   'keyboardReactions',
   'soundLevel',
+  'soundPace',
   'soundFrequency',
   'soundPulseObject',
   'soundHueObject',

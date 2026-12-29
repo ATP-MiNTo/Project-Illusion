@@ -79,6 +79,7 @@ export interface Settings {
   cursorReactions: boolean;
   keyboardReactions: boolean;
   soundLevel: boolean;
+  soundPace: boolean;
   soundFrequency: boolean;
   /** Gain on the audio numbers before they are analysed: the Sound sensitivity slider. */
   soundSensitivity: number;
@@ -155,6 +156,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   cursorReactions: true,
   keyboardReactions: true,
   soundLevel: false,
+  soundPace: false,
   soundFrequency: false,
   soundSensitivity: 1,
   soundSensitivityObject: 1,
@@ -233,6 +235,7 @@ export const fieldSchemas = {
   cursorReactions: z.boolean(),
   keyboardReactions: z.boolean(),
   soundLevel: z.boolean(),
+  soundPace: z.boolean(),
   soundFrequency: z.boolean(),
   soundSensitivity: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
   soundSensitivityObject: z.number().min(SOUND_SENSITIVITY_MIN).max(SOUND_SENSITIVITY_MAX),
@@ -340,6 +343,7 @@ export function parseSettings(raw: unknown): Settings {
     cursorReactions: field(source, 'cursorReactions', d.cursorReactions),
     keyboardReactions: field(source, 'keyboardReactions', d.keyboardReactions),
     soundLevel: field(source, 'soundLevel', d.soundLevel),
+    soundPace: field(source, 'soundPace', d.soundPace),
     soundFrequency: field(source, 'soundFrequency', d.soundFrequency),
     soundSensitivity: field(source, 'soundSensitivity', d.soundSensitivity),
     soundSensitivityObject: field(source, 'soundSensitivityObject', d.soundSensitivityObject),

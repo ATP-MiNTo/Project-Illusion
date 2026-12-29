@@ -16,6 +16,7 @@ export default defineConfig({
         lines: 90,
         'packages/colour/src/**': { lines: 90 },
         'packages/geometry/src/**': { lines: 90 },
+        'packages/pace/src/**': { lines: 90 },
         'packages/quality/src/**': { lines: 90 },
         'packages/schema/src/**': { lines: 90 },
       },

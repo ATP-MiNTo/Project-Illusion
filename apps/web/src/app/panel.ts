@@ -22,7 +22,7 @@ import { richMode } from '@pi/quality';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
-import { wantsSound } from '../sound/sound-controller.ts';
+import { wantsStream } from '../sound/sound-controller.ts';
 import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
 import {
   LOW_SPEED_CAP,
@@ -274,6 +274,7 @@ type PictureName =
   | 'cursor'
   | 'keyboard'
   | 'sound-level'
+  | 'sound-pace'
   | 'sound-frequency'
   | 'floating'
   | 'aura'
@@ -364,6 +365,14 @@ const PICTURES: Readonly<
   'sound-level': [
     ['path', { d: 'M9 25v-6M17 25v-12M25 25V8M33 25v-10M41 25v-4', 'stroke-width': '4' }],
   ],
+  // A note with speed lines.
+  'sound-pace': [
+    ['path', { d: 'M25 24V7l13-3v17' }],
+    ['circle', { cx: '21.500', cy: '24.500', r: '3.5', fill: 'currentColor' }],
+    ['circle', { cx: '34.500', cy: '21.500', r: '3.5', fill: 'currentColor' }],
+    ['path', { d: 'M9 9h10M5 15h13' }],
+    ['path', { d: 'M9 21h5', opacity: '0.6' }],
+  ],
   'sound-frequency': [
     ['path', { d: 'M8 25V8M14 25V14M20 25V10M26 25V18M32 25V12M38 25V20', 'stroke-width': '3' }],
   ],
@@ -448,6 +457,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'cursorReactions'
     | 'keyboardReactions'
     | 'soundLevel'
+    | 'soundPace'
     | 'soundFrequency'
     | 'soundPulseObject'
     | 'soundHueObject'
@@ -1067,12 +1077,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const cursorRow = createTile('cursor-reactions', 'Cursor', 'cursorReactions', 'cursor');
   const keyboardRow = createTile('keyboard-reactions', 'Keyboard', 'keyboardReactions', 'keyboard');
   const soundLevelRow = createTile('sound-level', 'Sound level', 'soundLevel', 'sound-level');
+  const soundPaceRow = createTile('sound-pace', 'Match pace', 'soundPace', 'sound-pace');
   const soundFrequencyRow = createTile(
     'sound-frequency',
     'Sound frequency',
     'soundFrequency',
     'sound-frequency',
   );
+  /** The wallpaper ignores the cursor and the keyboard, so their tiles hide in background mode. */
+  function showInputTiles(mode: AppMode): void {
+    for (const tile of [cursorRow, keyboardRow]) {
+      const hidden = mode === 'background';
+      // Hiding may not blur the tile, so a try on it ends here.
+      if (hidden && trying?.tile === tile) endTry(true);
+      tile.root.hidden = hidden;
+    }
+  }
+  showInputTiles(state.appMode);
   type SensitivityKey =
     'soundSensitivity' | 'soundSensitivityObject' | 'soundSensitivityBackground';
 
@@ -1463,7 +1484,15 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const reactionsGroup = group(
     'Reactions',
     'reactions-heading',
-    effectGrid('Reactions', 2, cursorRow, keyboardRow, soundLevelRow, soundFrequencyRow),
+    effectGrid(
+      'Reactions',
+      2,
+      cursorRow,
+      keyboardRow,
+      soundLevelRow,
+      soundPaceRow,
+      soundFrequencyRow,
+    ),
     soundSensitivity.root,
     soundStatus,
   );
@@ -1989,6 +2018,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // The sound switches need audio from the helper. They are disabled, with the reason, without it.
   const soundRows = [
     soundLevelRow,
+    soundPaceRow,
     soundFrequencyRow,
     soundSensitivity,
     soundSensitivityObject,
@@ -2000,7 +2030,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   ];
   store.subscribe(
     (s) =>
-      `${String(s.soundAvailable)}|${String(s.soundReason)}|${String(s.soundListening)}|${s.level}|${String(wantsSound(s))}`,
+      `${String(s.soundAvailable)}|${String(s.soundReason)}|${String(s.soundListening)}|${s.level}|${String(wantsStream(s))}`,
     () => {
       const s = store.get();
       const off = !s.soundAvailable;
@@ -2021,10 +2051,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         row.root.title = title;
       }
       // "Off" says nothing useful: the line shows when sound is wanted or why it can't be.
-      soundStatus.hidden = !off && !wantsSound(s);
+      soundStatus.hidden = !off && !wantsStream(s);
       soundStatus.textContent = off
         ? reason
-        : !wantsSound(s)
+        : !wantsStream(s)
           ? 'Off'
           : s.level === 'low'
             ? 'Paused at Low quality'
@@ -2413,6 +2443,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => s.appMode,
     (mode) => {
       appModeRow.setValue(mode);
+      showInputTiles(mode);
     },
   );
   type PillKind =
