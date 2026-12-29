@@ -4,14 +4,14 @@ Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7
 
 ## Purpose
 
-Eight moving backgrounds, classic illusions, that react to the cursor and to the keyboard. Three of
-them (Hypnotic tunnel, Warped grid, Op-art waves) also have an Enchant effect, drawn in depth (Deep
-tunnel, Gravity sheet, Stardust sea), described in [rich-effects.md](rich-effects.md).
+Eight moving backgrounds, classic illusions, that react to the cursor and to the keyboard. Four of
+them (Hypnotic tunnel, Warped grid, Op-art waves, Fraser spiral) also have an Enchant effect, drawn
+in depth (Deep tunnel, Gravity sheet, Stardust sea, Black hole), described in [rich-effects.md](rich-effects.md).
 
 ## Data model
 
 Registry ids: `tunnel`, `grid`, `moire`, `waves`, `cafe`, `scintillating`, `zollner`, `fraser`.
-The entries of `tunnel`, `grid` and `waves` also have an `enchanted` version, drawn while the
+The entries of `tunnel`, `grid`, `waves` and `fraser` also have an `enchanted` version, drawn while the
 `enchant` setting is on at High and above.
 Settings `backgroundSpeed` (0, 0.25 to 2 in steps of 0.25, 4, 8) and `backgroundDirection`
 (`forward` or `reverse`). A registry entry may carry `direction: { forward, reverse }`, the words the
@@ -173,17 +173,17 @@ pixels. With strength 0, or outside the texture's box, it is plain `gl_FragCoord
 rotates the pixel into object space, takes the slope of the silhouette with 4 taps, and moves the
 position toward the shape along it, falling to 0 at the field's edge; so the bend follows the
 object's outline. Every shader takes its position from `bendPos()`. The stage places the field
-every drawn frame, with strength above 0 only while Gravity runs (High, Max and Ultra). Thumbnails pass a
+every drawn frame, with strength above 0 only while Gravity runs (High, Very high and Ultra). Thumbnails pass a
 field that stays off.
 
-Max and Ultra (0.11.0, Max from 0.18.0): each shader defines `vec3 bgColour(vec2 fragCoord, float tm)` and the shared
+Very high and Ultra (0.11.0, Very high from 0.18.0): each shader defines `vec3 bgColour(vec2 fragCoord, float tm)` and the shared
 `main` (in base.ts) calls it once, or four times at rotated-grid offsets (plus or minus 0.125 and
 0.375 px) and averages them when `uSamples` is 4. Derivatives stay per pixel, so `fwidth` edges
-still work. Motion blur: while Ultra (not Max) runs the background above 2x with reduced motion off,
+still work. Motion blur: while Ultra (not Very high) runs the background above 2x with reduced motion off,
 `uBlurSpan` is the time the pattern advanced this frame (signed, wrapped by the period) and the four
 samples take the times `t - span * k / 4`, so the cost stays four samples; other moving values
 (phase, keys) are not resampled. The span is 0 otherwise. Dither: a fixed per-pixel pattern of plus
-or minus half a step of 8 bit is added to the output at Max and Ultra. Thumbnails keep one sample, no
+or minus half a step of 8 bit is added to the output at Very high and Ultra. Thumbnails keep one sample, no
 blur and no dither.
 
 ## Outside calls

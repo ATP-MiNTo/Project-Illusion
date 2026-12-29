@@ -16,7 +16,7 @@ export const POSITION_LABELS: Readonly<Record<Settings['bubblePosition'], string
 const QUALITY_NAMES: Readonly<Record<Settings['quality'], string>> = {
   auto: 'Auto',
   ultra: 'Ultra',
-  max: 'Max',
+  max: 'Very high',
   high: 'High',
   medium: 'Medium',
   low: 'Low',
@@ -68,6 +68,7 @@ export function presetSummary(
         ['Stardust', s.finish === 'stardust'],
         ['Gravity', s.gravity],
         ['Floating', object.floats && s.floating],
+        ['Aura', s.aura && s.enchant && s.background === 'fraser' && s.object !== 'mobius'],
         [object.spinName, canSpin(object, s)],
         ['Sound pulse', s.soundPulseObject],
         ['Sound hue', s.soundHueObject],

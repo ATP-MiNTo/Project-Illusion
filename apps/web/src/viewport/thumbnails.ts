@@ -379,6 +379,7 @@ export class Thumbnails {
         fx: this.stage.plainFx,
         gravity: this.stage.plainGravity,
         object: this.stage.plainFeed,
+        reflection: this.stage.plainReflection,
       };
       background = enchanted && entry.enchanted ? entry.enchanted(env) : entry.create(env);
     }

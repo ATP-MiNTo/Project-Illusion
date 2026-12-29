@@ -92,7 +92,8 @@ None.
 The enchanted backgrounds and the finishes take five colours (near black to near white) from one
 theme hue and strength, the background's for Enchant and the object's for finishes, with the colour
 animation on top (`scenePalette` in [scene.ts](../../packages/colour/src/scene.ts), see
-[rich-effects.md](rich-effects.md)).
+[rich-effects.md](rich-effects.md)). The Black hole takes the background's five for itself and the
+object's for the reflection and the light pulled off the shape.
 
 ## Tests
 

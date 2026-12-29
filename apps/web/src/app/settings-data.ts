@@ -57,7 +57,7 @@ export interface SettingsDataContext {
 }
 
 /**
- * The "Settings file" row of the General page: Export, Import and Reset. Export builds the file in
+ * The "Settings file" row of the General page: Import, Export and Reset. Export builds the file in
  * the page and saves it with a `blob:` link (the desktop app puts it in Downloads). Import reads
  * a small `.json` file (128 KiB at most), checks all of it strictly and replaces the settings (and,
  * for a version 2 or 3 file, the saved looks) only after a confirmation. Export writes the settings
@@ -183,7 +183,7 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
   return el(
     'div',
     { class: 'settings-file' },
-    row('Settings file', exportButton, importButton, resetButton),
+    row('Settings file', importButton, exportButton, resetButton),
     picker,
     status,
   );

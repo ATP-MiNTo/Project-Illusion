@@ -77,26 +77,28 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  BG[Background pass<br/>1 sample, or 4 at Max and Ultra] --> C[Canvas]
-  OBJ[Object scene] -- below Max: drawn straight on --> C
-  OBJ -- Max and Ultra --> T[Multisampled RGBA8 object target<br/>4 samples at Max, 8 at Ultra<br/>box sized, transparent, premultiplied]
+  BG[Background pass<br/>1 sample, or 4 at Very high and Ultra] --> C[Canvas]
+  OBJ[Object scene] -- below Very high: drawn straight on --> C
+  OBJ -- Very high and Ultra --> T[Multisampled RGBA8 object target<br/>4 samples at Very high, 8 at Ultra<br/>box sized, transparent, premultiplied]
   T --> BR[Bright pass, blur at 1/2, 1/4, 1/8]
   T --> CO[Composite quad over the box<br/>obj + glow over the canvas]
   BR --> CO --> C
 ```
 
-The glow (Ultra only; Max skips the bright and blur passes) is made from the object layer only,
-never from the background. The targets exist only while Max or Ultra is the level in use, and they
+The glow (Ultra only; Very high skips the bright and blur passes) is made from the object layer only,
+never from the background. The targets exist only while Very high or Ultra is the level in use, and they
 cover only the object's box (the stage computes it each frame in drawing pixels, a multiple of 64 px
 of allocation, reused), so memory scales with the object and not the screen (about 64 MB for a
-1000 x 1000 px box at 8 samples, half that at Max). Ultra also asks for a Display P3 canvas where the
+1000 x 1000 px box at 8 samples, half that at Very high). Ultra also asks for a Display P3 canvas where the
 screen and the browser allow it. See [features/star-look.md](features/star-look.md) and
 [features/quality.md](features/quality.md).
 
 With Enchant on, at High and above, the enchanted version of the background replaces the background
 pass: it draws into its own HDR target, makes its own glow and composites onto the canvas. The Liquid
 finish draws through the object target with its glow (from High up), and the Stardust finish draws
-particles into its own HDR target over the object's square and lays them on the canvas. See
+particles into its own HDR target over the object's square and lays them on the canvas. The enchanted
+Fraser spiral (the Black hole) is one quad and points, and reads the object's blurred silhouette to
+mirror it. See
 [features/rich-effects.md](features/rich-effects.md).
 
 ## Reading flow
@@ -110,7 +112,7 @@ sequenceDiagram
   P->>H: GET /api/system (every 15 s, only while visible)
   H-->>P: cpu, memory, power
   P->>Q: reading
-  Q-->>P: level and whether Max is allowed
+  Q-->>P: level and whether Very high is allowed
 ```
 
 ## Media flow

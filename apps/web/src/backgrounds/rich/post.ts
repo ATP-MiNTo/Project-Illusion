@@ -11,7 +11,7 @@ import {
   Vector2,
   WebGLRenderTarget,
 } from 'three';
-import type { Texture, WebGLRenderer } from 'three';
+import type { Texture, Vector4, WebGLRenderer } from 'three';
 import type { GravityField } from '../../viewport/gravity.ts';
 import { GRAVITY_GLSL } from '../gravity-glsl.ts';
 
@@ -74,11 +74,18 @@ uniform sampler2D uGlow;
 uniform float uBloom;
 uniform float uExposure;
 uniform vec2 uRes;
+// A disc the glow is kept out of: centre, radius in shorter sides, amount (0: none).
+uniform vec4 uMask;
 ${GRAVITY_GLSL}
 ${FILM_GLSL}
 void main() {
   vec2 uv = bendFrag(gl_FragCoord.xy) / uRes;
-  vec3 c = texture2D(uTex, uv).rgb + texture2D(uGlow, uv).rgb * uBloom;
+  float keep = 1.0;
+  if (uMask.w > 0.0) {
+    float d = length(uv * uRes - uMask.xy * uRes) / min(uRes.x, uRes.y);
+    keep = 1.0 - uMask.w * (1.0 - smoothstep(uMask.z * 0.86, uMask.z * 1.03, d));
+  }
+  vec3 c = texture2D(uTex, uv).rgb + texture2D(uGlow, uv).rgb * (uBloom * keep);
   vec2 q = gl_FragCoord.xy / uRes - 0.5;
   c *= uExposure * (1.0 - smoothstep(0.18, 0.62, dot(q, q)) * 0.75);
   c = pow(film(c), vec3(1.0 / 2.2));
@@ -100,7 +107,7 @@ export interface PostUniforms {
 }
 
 /** An enchanted scene's composite: an opaque picture with a vignette, which Gravity bends. */
-export function sceneComposite(gravity: GravityField): Composite {
+export function sceneComposite(gravity: GravityField, mask: { value: Vector4 }): Composite {
   return (uniforms) =>
     new ShaderMaterial({
       vertexShader: VERTEX,
@@ -110,6 +117,7 @@ export function sceneComposite(gravity: GravityField): Composite {
         uGravTex: gravity.texture,
         uGravA: gravity.area,
         uGravRot: gravity.rotation,
+        uMask: mask,
       },
       depthTest: false,
       depthWrite: false,

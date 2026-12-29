@@ -25,6 +25,8 @@ export class StarFx {
   readonly halo: Uniform = { value: 0 };
   /** Gravity bend of the background: 0 to 1. Only runs at High or Max. */
   readonly bend: Uniform = { value: 0 };
+  /** 1 while the black hole mirrors the object, so a turning silhouette is baked again. */
+  readonly mirror: Uniform = { value: 0 };
   private settlingNow = false;
 
   get settling(): boolean {

@@ -62,16 +62,16 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 
 - Presets: the saved presets and "Save as new preset", which opens a dialog with a name, "Picture
   only" or "Every setting", and a list of what will be saved (see [presets.md](features/presets.md))
-- Look, Shape: the object grid (six columns), Size and "Hide the object"
+- Look, Shape: the object grid (six columns), Size and the eye button on the Shape heading (hide or show the object)
 - Look, Scene: the background grid (8, four columns)
 - Look, Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
 - Motion: a "Settings for" Object or Background control; the motion slider of that layer and its "Colour speed"
   slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
   object direction control ("Swivel" for the cube, "Wheel" for the shapes) and the Background half the
-  Direction control (section 5.3), each between the motion slider and Colour speed
+  Direction control (section 5.3), each right under "Settings for", above the motion slider
 - Effects: the same "Settings for" control, then picture tiles that switch on and off: Breathe,
-  Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
+  Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Aura, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background (after its "Enchant" tile, greyed with a note on a background without it, section 5.3), and that layer's "Sound sensitivity" slider
   while one of its sound tiles is on (section 5.5). Pointing at a tile with a mouse or pen, or
   focusing it with the keyboard, tries it on the picture for as long as the pointer stays, with the
@@ -82,7 +82,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 - General: "Settings shortcut" (desktop app; default Ctrl+Alt+I, with Record, Reset and Turn off),
   "App mode" (desktop app), "Auto-hide menu button" (default off), "Check for updates daily" (desktop
   app, default on), "Start on sign in" (desktop app), "Settings window opacity" (background mode), a
-  "Settings file" row (Export, Import…, Reset), in window mode the "Music bubble" section ("Show
+  "Settings file" row (Import…, Export, Reset), in window mode the "Music bubble" section ("Show
   music bubble", default on; "Auto-hide music bubble", default off; "Position", six choices, default
   Bottom right; a status line, section 5.8), the project link and "Delete data…". Inside the scene it
   also has "All settings", which opens the settings window
@@ -95,7 +95,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 - Notifications: "Show notifications" and "Picture reacts to notifications", listed only while the
   app can connect to HomeBase (section 5.9)
 
-Hidden object: while the object is hidden, Shape shows only its heading, a note and the switch;
+Hidden object: while the object is hidden, Shape shows only its heading row (the heading, the hint "The object is hidden." and the eye button);
 the object grid and Size fold away with a short height and opacity
 transition (instant with reduce motion) and cannot take focus. The Colour selector switches to Background and
 its Object and Both options are disabled ("The object is hidden"); the earlier choice returns when
@@ -167,7 +167,7 @@ Gravity (default off), an independent switch that works on every object. The bac
 round the object's own shape, not a circle: a triangle bends the pattern differently from a square,
 and a spinning shape drags the bend round with it. The light is pulled toward the shape along the
 outline and the pull fades to nothing about half an object radius out. It follows the floating
-bob. Gravity runs only at High, Max and Ultra, and is off at Medium and Low (the switch keeps its value).
+bob. Gravity runs only at High, Very high and Ultra, and is off at Medium and Low (the switch keeps its value).
 The Mobius strip tumbles in 3D, so its outline changes all the time; it bends the background round
 a soft disc instead.
 
@@ -254,11 +254,19 @@ white, on a flat middle tone, that read as a spiral. It has no checker underlay 
 ring. The dashes stay pure black and white; only the middle tone follows the colour theme, so this
 background is not dimmed. Exact shape and motion: [backgrounds](features/backgrounds.md).
 
-Enchant (an effect of the background, default off): Hypnotic tunnel, Warped grid and Op-art waves are
-drawn in depth with their own glow, as Deep tunnel, Gravity sheet and Stardust sea. They react to the
-cursor, keys, sound and Direction like the plain ones. It is greyed on the other backgrounds, and
+Enchant (an effect of the background, default off): Hypnotic tunnel, Warped grid, Op-art waves and
+Fraser spiral are drawn in depth with their own glow, as Deep tunnel, Gravity sheet, Stardust sea and
+the Black hole. They react to the cursor, keys, sound and Direction like the plain ones. It is greyed on the other backgrounds, and
 below High the plain background shows; the choice is kept. It runs at 30 fps, with an "Enchant,
-Liquid and Stardust at 60 fps" switch at Max and Ultra.
+Liquid and Stardust at 60 fps" switch at Very high and Ultra.
+
+The Black hole is a ring of light round a black centre over dark water, in three steps of richness at
+High, Very high and Ultra. Drops of water rise into the ring, a silent wave bends space, the shape's
+light is pulled towards the ring and the cursor leaves ripples on the water. A key or a beat sends a
+space ripple. The shape is mirrored on the water; a "Reflection" slider (0 to 100, step 5, default 50)
+sets how strongly. It shows with the Fraser spiral and Enchant on, and is greyed below High. The
+shape also sheds an aura into the hole, which follows its turn and float; an "Aura" switch (default
+on) in Object effects turns it off.
 
 ### 5.4 Pickers
 
@@ -319,20 +327,20 @@ Liquid and Stardust at 60 fps" switch at Max and Ultra.
 
 ### 5.6 Quality
 
-- A segmented control: `Auto`, `Ultra`, `Max`, `High`, `Medium`, `Low`. Default Auto; inside the
+- A segmented control: `Auto`, `Ultra`, `Very high`, `High`, `Medium`, `Low`. Default Auto; inside the
   scene a line says which level Auto is running.
-- Choosing Max or Ultra turns "Enchant, Liquid and Stardust at 60 fps" on; High and below run them
+- Choosing Very high or Ultra turns "Enchant, Liquid and Stardust at 60 fps" on; High and below run them
   at 30 and the switch is off.
 - The system reading is taken every 15 s.
-- Max is sharper and has no frame cap: it supersamples backgrounds (4 samples per pixel), draws the
+- Very high is sharper and has no frame cap: it supersamples backgrounds (4 samples per pixel), draws the
   object through a 4 sample layer, uses finer shadows and Mobius strip, and dithers, but has no
   motion blur, glow or Display P3. It is allowed only on mains power: on battery or unknown
   power it is greyed out. A machine with no battery counts as mains.
-  If Max is chosen and power is battery or unknown, it runs High, shows why, and returns to Max when
-  mains is confirmed. Unplugging while on Max does the same.
-- Ultra is a manual level above Max: all of Max, plus motion blur on fast backgrounds, an 8 sample
-  object with a soft glow, a finer Mobius strip and Display P3 where available. It is never picked by Auto and, like Max, is allowed only on mains power (greyed out
-  together with Max; on battery or unknown power it runs High and shows why).
+  If Very high is chosen and power is battery or unknown, it runs High, shows why, and returns to Very high when
+  mains is confirmed. Unplugging while on Very high does the same.
+- Ultra is a manual level above Very high: all of Very high, plus motion blur on fast backgrounds, an 8 sample
+  object with a soft glow, a finer Mobius strip and Display P3 where available. It is never picked by Auto and, like Very high, is allowed only on mains power (greyed out
+  together with Very high; on battery or unknown power it runs High and shows why).
 - Auto follows system CPU use, memory use and the app's own frame timing.
 
 Details: [TECH_SPEC.md section 6](TECH_SPEC.md#6-quality-logic).
@@ -452,7 +460,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | M3 | Other six objects, scrolling object row | Each illusion approved by eye; arrows and drag work |
 | M4 | Eight backgrounds and input | Seamless loops and reactions; the Fraser spiral and cafe wall approved by eye |
 | M5 | Motion sliders, rotation, colour, size and hide, auto-hide, hover previews | All controls persist; a slider at 0 freezes its layer; a direction change never makes the shape jump |
-| M6 | System helper, quality levels, hardening | Readings and Max gating work on both systems; no oscillation; 8 hour run passes |
+| M6 | System helper, quality levels, hardening | Readings and Very high gating work on both systems; no oscillation; 8 hour run passes |
 | 0.6.0 | Music bubble and media control through the helper | Title and the three buttons work with Spotify and Music on macOS and with Spotify and a browser tab on Windows; every zero-trust check refuses as specified |
 
 ## 9. Success Criteria
@@ -469,7 +477,7 @@ Open: the Auto limits (40, 65, 85% CPU, 90% memory) were proposed and not yet co
 | Triangle motion | Wheel spin in the screen plane |
 | Other view-dependent shapes | Float; the cube turns only when its Swivel switch is on (0.5.0, named Spin before 1.1.0). The trident was removed in 0.5.0 |
 | Penrose stairs | Removed |
-| Backgrounds | All animated: eight illusions, three of them with an Enchant effect (1.2.0) |
+| Backgrounds | All animated: eight illusions, four of them with an Enchant effect (1.2.0, four from 1.4.0) |
 | Stopping motion | A motion slider each for object and background; 0 stops that layer. No pause button |
 | Direction (object) | One two-way control, clockwise or counter-clockwise, for the shapes that turn (three with Wheel on, and the cube with Swivel on) |
 | Panel order | Home: Presets, Quick changes, Customise. Customise: Presets, Look, Motion, Effects, General, Background mode, Screensaver, Performance, Notifications |

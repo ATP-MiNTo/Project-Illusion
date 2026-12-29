@@ -32,6 +32,8 @@ export const LOOK_KEYS = [
   'enchant',
   'finish',
   'dustDetail',
+  'reflection',
+  'aura',
   'gravity',
   'breatheObject',
   'breatheBackground',

@@ -8,6 +8,37 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.4.1] - 2026-12-28
+
+### Fixed
+
+- The eye button that hides the object is back beside the Shape heading. The new menu in 1.3.0 had
+  removed it by mistake. It replaces the "Hide the object" switch.
+
+### Changed
+
+- On the Motion page the direction control sits right under "Settings for", above the motion slider,
+  for both the object and the background.
+- In the "Settings file" row "Import…" now comes before "Export".
+- The rows on Motion and Effects no longer move when "Settings for" changes between Object and
+  Background.
+
+## [1.4.0] - 2026-12-28
+
+### Added
+
+- Enchant for the Fraser spiral: a black hole over dark water, with drops that rise into the ring, a
+  space ripple, the shape's aura (trailing behind it as it turns, lagging behind its float,
+  circling the cube as it swivels and evaporating all round while it stands), ripples behind the
+  cursor and the shape mirrored on the water.
+- An "Aura" switch in Object effects, on by default.
+- A "Reflection" slider for how strongly the black hole mirrors the shape.
+
+### Changed
+
+- The quality level "Max" is now called "Very high". Saved settings keep working.
+- A saved look with the Fraser spiral and Enchant on now shows the black hole at High and above.
+
 ## [1.3.1] - 2026-12-28
 
 ### Changed

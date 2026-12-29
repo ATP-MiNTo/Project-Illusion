@@ -23,6 +23,9 @@ export class FinishFx {
   /** Distance flown down Deep tunnel, and 1 while it is the background. */
   readonly scroll = { value: 0 };
   readonly tunnel = { value: 0 };
+  /** How much the surface mirrors the black hole (0: not at all), and the black hole's time. */
+  readonly hole = { value: 0 };
+  readonly holeTime = { value: 0 };
   /** Turns CSS pixels from the window centre into screen units (half the height is 1). */
   readonly screen = { value: 0.002 };
   /** How far the dust is through one dissolve and return, 0 (whole) to 1. */
@@ -56,11 +59,13 @@ export class FinishFx {
     this.phase.value = into > 0 && into < 1 ? into : 0;
   }
 
-  /** Before a draw: the colours and the tunnel. `scene` is Deep tunnel's time, or null. */
-  sync(halfHeight: number, scene: number | null): void {
+  /** Before a draw: the colours and the room. `scene` is Deep tunnel's time, `hole` the black hole's. */
+  sync(halfHeight: number, scene: number | null, hole: number | null, amount: number): void {
     this.palette.sync();
     this.screen.value = 1 / Math.max(1, halfHeight);
     this.tunnel.value = scene === null ? 0 : 1;
+    this.hole.value = hole === null ? 0 : amount;
+    if (hole !== null) this.holeTime.value = hole;
     if (scene !== null) this.scroll.value = (scene * TUNNEL_SPEED) % TUNNEL_LOOP;
   }
 }

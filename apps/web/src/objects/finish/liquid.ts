@@ -19,6 +19,8 @@ const MAX_CREASES = 48;
 
 export type LiquidKind = 'flat' | 'cube' | 'strip';
 
+const TAU = Math.PI * 2;
+
 /** Radians a second of `cycles` whole turns per loop. */
 const rate = (cycles: number): string => ((cycles * Math.PI * 2) / FINISH_PERIOD).toFixed(8);
 
@@ -67,6 +69,8 @@ uniform float uTime;
 uniform float uScroll;
 uniform float uTunnel;
 uniform float uStar;
+uniform float uHole;
+uniform float uHoleTime;
 varying vec2 vScreen;
 varying vec2 vLocal;
 varying vec3 vNormal;
@@ -123,6 +127,25 @@ vec3 studioRoom(vec3 r) {
   return c;
 }
 
+// The black hole as a face sees it: a blazing ring of streaks round a black centre, over water.
+// The place on screen is mixed in, so that the ring runs as one curve across flat faces.
+vec3 holeRoom(vec3 r, vec2 screen) {
+  float t = uHoleTime * ${(TAU / FINISH_PERIOD).toFixed(8)};
+  vec2 q = r.xy * 0.42 + screen * 0.95;
+  bool below = q.y < -0.3;
+  // Under the horizon the ring is mirrored, shaken by ripples.
+  if (below) q = vec2(q.x + 0.05 * sin(q.y * 38.0 + t * 90.0), -0.6 - q.y);
+  float d = length(q);
+  float x = d - 0.62;
+  float ring = smoothstep(-0.1, 0.01, x) * exp(-max(x, 0.0) * 8.0);
+  float turn = d > 1e-4 ? atan(q.y, q.x) : 0.0;
+  float streak = 0.55 + 0.45 * sin(turn * 7.0 + d * 30.0 - t * 40.0) * sin(turn * 3.0 - d * 47.0 + t * 24.0);
+  float outer = pow(0.5 + 0.5 * sin(d * 52.0 + turn * 2.0 - t * 60.0), 6.0) * step(0.0, x) * exp(-max(x, 0.0) * 3.0);
+  vec3 c = uDeep * 0.12 + mix(uBright, uHot, ring) * ring * streak * 3.2 + uBright * outer * 0.9;
+  if (below) c *= 0.3 + 0.3 * sq(sin(q.y * 46.0 - t * 70.0));
+  return c + uHot * exp(-sq((r.y * 0.42 + screen.y * 0.95 + 0.3) * 30.0)) * 0.8;
+}
+
 void main() {
   vec3 n = normalize(vNormal);
   if (n.z < 0.0) n = -n;
@@ -157,7 +180,8 @@ void main() {
 
   float fresnel = 0.3 + 0.7 * pow(max(1.0 - abs(dot(n, view)), 0.0), 3.0);
   vec3 room = mix(studioRoom(r), tunnelRoom(r, screen), uTunnel);
-  vec3 col = base + room * fresnel * mix(0.6, 0.55, uTunnel);
+  if (uHole > 0.0) room = mix(room, holeRoom(r, screen), uHole);
+  vec3 col = base * (1.0 - 0.3 * uHole) + room * fresnel * mix(mix(0.6, 0.55, uTunnel), 1.25, uHole);
 
   // Curved reflections that slide through the faces: the tunnel's rings, or ripples of light.
   vec2 bent = screen + n.xy * 0.8 + wave * 0.055;
@@ -217,6 +241,8 @@ export function createLiquidMaterial(
     uTime: fx.time,
     uScroll: fx.scroll,
     uTunnel: fx.tunnel,
+    uHole: fx.hole,
+    uHoleTime: fx.holeTime,
     uScreen: fx.screen,
     uStar: fx.star,
   };

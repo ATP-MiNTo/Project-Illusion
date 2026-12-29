@@ -28,6 +28,7 @@ import { ObjectFeed } from './object-feed.ts';
 import { PixelBox } from './object-layer.ts';
 import type { Placement } from './placement.ts';
 import { GravityField } from './gravity.ts';
+import { ReflectionField, trailTarget } from './reflection.ts';
 import type { RenderTheme } from './theme.ts';
 import type { Viewport } from './viewport.ts';
 
@@ -41,8 +42,20 @@ const GLOW_PAD = 48;
 
 /** How fast the scenes feel the object appear and go, per second. */
 const PRESENCE_EASE = 4;
+/** How fast the shed light's trail grows and loosens, per second: nearly there in 1.5 s. */
+const TRAIL_EASE = 2.8;
+/** The most the trail changes a second, so that the look does not flip over after a reversal. */
+const TRAIL_MOST = 1.2;
+/** How fast the aura's lag follows the float, per second: quick, so that fast floating keeps it. */
+const LIFT_EASE = 8;
 /** The thumbnails' object radius, for a tile's 720 by 540 piece of screen. */
 const TILE_RADIUS = 165;
+
+/** One exponential step of `value` towards `aim`, which it takes once within `near`. */
+function eased(value: number, aim: number, step: number, near: number): number {
+  const gap = aim - value;
+  return Math.abs(gap) < near ? aim : value + gap * (1 - Math.exp(-step));
+}
 
 /** The live object and background, and how they are placed in the scenes. */
 export class Stage {
@@ -59,13 +72,24 @@ export class Stage {
   readonly gravity = new GravityField();
   /** Gravity uniforms that stay off, for thumbnails. */
   readonly plainGravity = new GravityField();
+  /** The live object's mirror image on the black hole's water. */
+  readonly reflection = new ReflectionField();
+  /** For thumbnails: always off. */
+  readonly plainReflection = new ReflectionField();
+  /** How strong the reflections of the black hole are, 0 to 1. */
+  private reflectionAmount = 0.5;
   /** Where the live object is, for the enchanted backgrounds. */
   private readonly feed = new ObjectFeed();
   /** The object a thumbnail scene answers to: centred and all there. */
   readonly plainFeed = Object.assign(new ObjectFeed(), { radius: TILE_RADIUS });
   private presenceTarget = 1;
   private presenceKnown = false;
-  private readonly pose: ObjectPose = { angle: 0, offsetY: 0 };
+  /** The trail amount the shed light is easing to. Not a number until the first frame. */
+  private trailAim = Number.NaN;
+  /** The float and the Aura setting the shed light is easing to. */
+  private liftAim = 0;
+  private auraAim = 1;
+  private readonly pose: ObjectPose = { angle: 0, offsetY: 0, lift: 0 };
   readonly frame: ObjectFrame = { spin: 1, canSpin: false, floating: true };
   private readonly backgroundFrame: BackgroundFrame = {
     dt: 0,
@@ -190,7 +214,31 @@ export class Stage {
     this.objectId = id;
     this.viewport.objectScene.add(this.object.root);
     this.syncGravityTexture();
+    this.syncReflection();
     this.applyFinish();
+  }
+
+  /** The strength of the object's reflection on the black hole and on its Liquid finish. */
+  setReflection(amount: number): void {
+    this.reflectionAmount = Math.min(1, Math.max(0, amount));
+  }
+
+  /** Whether the live background is the black hole. */
+  private get blackHole(): boolean {
+    return this.enchanted && this.backgroundEntry?.id === 'fraser';
+  }
+
+  /**
+   * Hands the silhouette to the black hole while it shows: for the reflection and for the light
+   * pulled off the object, which stays with the reflection at 0.
+   */
+  private syncReflection(): void {
+    const wanted = this.blackHole;
+    this.star.mirror.value = wanted ? 1 : 0;
+    if (!wanted) {
+      this.reflection.strength.value = 0;
+      this.reflection.presence.value = 0;
+    } else if (this.object) this.reflection.texture.value = this.object.gravityTexture();
   }
 
   /** The chosen finish. It is built only at High and above. */
@@ -290,15 +338,23 @@ export class Stage {
   private buildBackground(entry: BackgroundEntry): void {
     this.removeBackground();
     this.enchanted = this.wantsEnchanted(entry.id);
-    const env = { theme: this.theme, fx: this.fx, gravity: this.gravity, object: this.feed };
+    const env = {
+      theme: this.theme,
+      fx: this.fx,
+      gravity: this.gravity,
+      object: this.feed,
+      reflection: this.reflection,
+    };
     const background = this.enchanted && entry.enchanted ? entry.enchanted(env) : entry.create(env);
     this.background = background;
     background.setFull?.(this.params.rich === 'full');
+    background.setGrade?.(this.grade);
     background.setDetail(this.detail);
     background.setQuality(this.params.samples, this.params.motionBlur, this.params.dither);
     this.syncBackgroundSize();
     if (background.mesh) this.viewport.backgroundScene.add(background.mesh);
     this.viewport.drawer = background.draw ? background : null;
+    this.syncReflection();
   }
 
   private removeBackground(): void {
@@ -318,7 +374,14 @@ export class Stage {
     const entry = this.backgroundEntry;
     if (!entry) return;
     if (this.wantsEnchanted(entry.id) !== this.enchanted) this.buildBackground(entry);
-    else this.background?.setFull?.(this.params.rich === 'full');
+    else {
+      this.background?.setFull?.(this.params.rich === 'full');
+      this.background?.setGrade?.(this.grade);
+    }
+  }
+
+  private get grade(): 'high' | 'max' | 'ultra' {
+    return this.params === LEVELS.ultra ? 'ultra' : this.params === LEVELS.max ? 'max' : 'high';
   }
 
   /** The graphics context is lost: drawing targets are dropped, and made again when drawn. */
@@ -391,9 +454,50 @@ export class Stage {
     this.presenceKnown = true;
   }
 
-  /** True while an enchanted background is still easing to a shown or hidden object. */
+  /** The Aura setting: the light the object sheds fades in or out. */
+  setAura(on: boolean): void {
+    this.auraAim = on ? 1 : 0;
+  }
+
+  /**
+   * The aura, the light the object sheds: a trail behind its turn and its float, vapour when it
+   * stands. `speed` is the object's speed (0 while it stands or is hidden). A reversal eases to
+   * vapour first and then grows the other way. The first frame does not ease. `dt` is real
+   * seconds. Allocation free.
+   */
+  stepAura(dt: number, spin: number, speed: number): void {
+    const { trail, lift, aura } = this.reflection;
+    const target = trailTarget(spin, this.frame.canSpin ? speed : 0);
+    this.pose.lift = 0;
+    if (speed > 0 && this.frame.floating) this.object?.pose(this.pose);
+    this.liftAim = this.pose.lift;
+    const first = Number.isNaN(this.trailAim);
+    this.trailAim = target;
+    if (first) {
+      trail.value = target;
+      lift.value = this.liftAim;
+      aura.value = this.auraAim;
+      return;
+    }
+    // Nearly all vapour (within 0.15) is near enough to set off the other way.
+    const aim = trail.value * target < 0 && Math.abs(trail.value) > 0.15 ? 0 : target;
+    const turned = eased(trail.value, aim, dt * TRAIL_EASE, 0.02) - trail.value;
+    trail.value += Math.min(Math.abs(turned), dt * TRAIL_MOST) * Math.sign(turned);
+    lift.value = eased(lift.value, this.liftAim, dt * LIFT_EASE, 0.005);
+    aura.value = eased(aura.value, this.auraAim, dt * PRESENCE_EASE, 0.005);
+  }
+
+  /** True while an enchanted background is still easing: to a shown or hidden object, or its aura. */
   get sceneSettling(): boolean {
-    return this.viewport.drawer !== null && this.feed.strength !== this.presenceTarget;
+    const r = this.reflection;
+    return (
+      this.viewport.drawer !== null &&
+      (this.feed.strength !== this.presenceTarget ||
+        (!Number.isNaN(this.trailAim) &&
+          (r.trail.value !== this.trailAim ||
+            r.lift.value !== this.liftAim ||
+            r.aura.value !== this.auraAim)))
+    );
   }
 
   syncBackgroundSize(): void {
@@ -455,6 +559,7 @@ export class Stage {
     this.placeGravity(placement);
     this.placeBox(placement);
     this.placeFinish(placement);
+    this.placeReflection();
   }
 
   /** The finish's colours, clock and, for the dust, its box. Allocation free. */
@@ -465,7 +570,8 @@ export class Stage {
     // Liquid mirrors the rings of the enchanted tunnel.
     const tunnel =
       this.enchanted && this.backgroundId === 'tunnel' ? (this.background?.clock ?? null) : null;
-    fx.sync(v.height / 2, tunnel);
+    const hole = this.blackHole ? (this.background?.clock ?? null) : null;
+    fx.sync(v.height / 2, tunnel, hole, this.reflectionAmount);
     if (!this.dust) return;
     this.object.dustPose(this.dustPose, fx.time.value);
     this.dust.place(
@@ -500,6 +606,23 @@ export class Stage {
     b.y = y0;
     b.w = Math.max(0, x1 - x0);
     b.h = Math.max(0, y1 - y0);
+  }
+
+  /** The reflection's turn, bob and strength. It goes while the dust is away. Allocation free. */
+  private placeReflection(): void {
+    if (this.star.mirror.value === 0 || !this.object) return;
+    this.object.pose(this.pose);
+    const r = this.reflection;
+    r.rotation.value.set(Math.cos(this.pose.angle), Math.sin(this.pose.angle));
+    r.bob.value = this.pose.offsetY;
+    r.white.value = this.star.face.value;
+    const phase = this.dust ? (this.finishFx?.phase.value ?? 0) : 0;
+    // Gone quickly as the dust leaves, and back as it settles.
+    const away = Math.min(1, Math.max(0, Math.min(phase, 1 - phase) / 0.18));
+    r.presence.value = this.feed.strength * (1 - away);
+    r.loose.value = this.objectId === 'mobius' ? 1 : 0;
+    r.swivel.value = this.entry?.turn === 'swivel' ? 1 : 0;
+    r.strength.value = this.reflectionAmount * r.presence.value;
   }
 
   /** Where the silhouette is on screen, in drawing pixels, bob and turn included. */

@@ -16,12 +16,12 @@ if the object pulled on the light.
 Settings `whiteDwarf` and `gravity`, both boolean, default false. Runtime, in `StarFx`
 ([star-fx.ts](../../apps/web/src/objects/star-fx.ts)): the two switches, the detail level, and three
 eased uniforms from 0 to 1: `face` (light faces), `halo` and `bend` (Gravity). The detail level
-comes from the quality level (3 Ultra and Max, 2 High, 1 Medium, 0 Low).
+comes from the quality level (3 Ultra and Very high, 2 High, 1 Medium, 0 Low).
 
 | Level | Detail | Gravity | Extras for the object |
 |---|---|---|---|
 | Ultra | 3 | yes | 8 sample layer, glow (bloom), 512 px fields, dither |
-| Max | 3 | yes | 4 sample layer, no glow, 512 px fields, dither |
+| Very high | 3 | yes | 4 sample layer, no glow, 512 px fields, dither |
 | High | 2 | yes | none |
 | Medium | 1 | no | none |
 | Low | 0 | no | none | `GravityField`
@@ -64,7 +64,7 @@ sine of its angle.
    by reference, so nothing is written per frame) and its opacity is the base opacity times
    `1 - halo`. It fades out as the halo fades in and back when White dwarf goes off.
 4. The mask is the object's silhouette blurred wide, baked once into its own render target at the
-   field size (256 px, or 512 px at Max and Ultra; half floats where the card can draw to them) the first time the halo or Gravity needs it, and
+   field size (256 px, or 512 px at Very high and Ultra; half floats where the card can draw to them) the first time the halo or Gravity needs it, and
    baked again after a lost graphics context. The blur spread is about 0.2 object units, so the
    field reaches about half an object radius past the outline. The Mobius strip has no fixed
    outline, so its halo mask is a soft disc computed in the shader (`1 - smoothstep(0.3, 0.95, r)`, r in object
@@ -75,7 +75,7 @@ sine of its angle.
    baked only when its effect first needs it. The cube rebakes the Gravity field every frame while it
    turns and the bend shows, and the halo field every 1.5 degrees while the halo shows; at 0 they are
    left alone and baked once when they return.
-5. Gravity: while the switch is on at detail 2 or more (High, Max, Ultra) and the object shows, `bend`
+5. Gravity: while the switch is on at detail 2 or more (High, Very high, Ultra) and the object shows, `bend`
    eases to 1. The stage gives every background the object's silhouette texture, and each frame
    places the field: centre (placement plus the bob times the radius), radius, strength and the
    object's angle (read from the object, never allocated). In `bendPos()` a pixel outside the
@@ -103,14 +103,14 @@ against depth but never writes it, so the Mobius strip stands in front of it. Th
 `StarFx` and a `GravityField` that never move, so they show neither effect. Gravity pulls the
 background only inside the field's box and has no effect beyond it.
 
-Ultra glow (0.11.0; Max uses the same layer at 4 samples without the glow): the object is drawn into a multisampled RGBA8 target (8 bit: object colours are 0 to 1) cleared to transparent
+Ultra glow (0.11.0; Very high uses the same layer at 4 samples without the glow): the object is drawn into a multisampled RGBA8 target (8 bit: object colours are 0 to 1) cleared to transparent
 (`ObjectLayer`, [object-layer.ts](../../apps/web/src/viewport/object-layer.ts)). Normal blending
 leaves premultiplied colour and coverage there, and the halo's custom blending (source alpha, one)
 leaves the alpha alone, so `obj.rgb + bg * (1 - obj.a)` is today's picture. A bright pass (soft
 knee at luma 0.6) goes to half size, is blurred at 1/2, 1/4 and 1/8, and one quad adds
 `obj + glow * strength` over the canvas with blending ONE, ONE_MINUS_SRC_ALPHA. The glow never
 touches the background. Strength is 0.6 plus up to 0.5 from the mid band, eased with a 0.6 s time
-constant, so nothing flashes (PRD 6.4). Targets exist only while Max or Ultra is on (4 samples at Max, which has no glow: the bright and blur passes are skipped and the glow strength is 0).
+constant, so nothing flashes (PRD 6.4). Targets exist only while Very high or Ultra is on (4 samples at Very high, which has no glow: the bright and blur passes are skipped and the glow strength is 0).
 
 The layer is box sized, not screen sized. `Stage.place` writes the object's box in drawing pixels
 (`Stage.box`): the centre plus or minus 1.6 radii (the shadow and halo quads reach 1.4, the shadow
@@ -138,7 +138,8 @@ at High and that Gravity does nothing at Low; manual look check by eye. Tests ar
 ## Known gaps and decisions
 
 - With a finish on, White dwarf also turns the Liquid surface pale and the dust white, and the halo
-  stays. An enchanted background bends by moving where its composite reads. See [rich-effects.md](rich-effects.md).
+  stays. An enchanted background bends by moving where its composite reads. The Black hole also mirrors the object,
+  from the same silhouette texture as Gravity. See [rich-effects.md](rich-effects.md).
 - Owner decision: the Sun look (corona, prominences, lens flare, light rays) was dropped in favour of
   two independent switches (feedback on 0.5.0). The old circular bend was replaced by one that
   follows the object's shape.

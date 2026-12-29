@@ -371,6 +371,22 @@ export function startApp(
     { immediate: true },
   );
   store.subscribe(
+    (s) => s.reflection,
+    (reflection) => {
+      stage.setReflection(reflection / 100);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.aura,
+    (on) => {
+      stage.setAura(on);
+      late.loop?.markDirty();
+    },
+    { immediate: true },
+  );
+  store.subscribe(
     (s) => s.gravity,
     (on) => {
       stage.setGravity(on);

@@ -64,6 +64,10 @@ export interface Settings {
   finish: FinishId;
   /** The dust finish at Ultra: 0 fewer, larger particles, 100 more, finer ones. */
   dustDetail: number;
+  /** How strong the black hole mirrors the object, 0 (not at all) to 100. */
+  reflection: number;
+  /** The light the object sheds into the black hole. */
+  aura: boolean;
   gravity: boolean;
   breatheObject: boolean;
   breatheBackground: boolean;
@@ -109,6 +113,7 @@ export interface Settings {
 }
 
 export const DUST_DETAIL_STEP = 5;
+export const REFLECTION_STEP = 5;
 
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 1.5;
@@ -137,6 +142,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   enchant: false,
   finish: 'none',
   dustDetail: 50,
+  reflection: 50,
+  aura: true,
   gravity: false,
   breatheObject: false,
   breatheBackground: false,
@@ -213,6 +220,8 @@ export const fieldSchemas = {
   enchant: z.boolean(),
   finish: z.enum(FINISH_IDS),
   dustDetail: z.number().min(0).max(100).multipleOf(DUST_DETAIL_STEP),
+  reflection: z.number().min(0).max(100).multipleOf(REFLECTION_STEP),
+  aura: z.boolean(),
   gravity: z.boolean(),
   breatheObject: z.boolean(),
   breatheBackground: z.boolean(),
@@ -318,6 +327,8 @@ export function parseSettings(raw: unknown): Settings {
     enchant: field(source, 'enchant', d.enchant),
     finish: field(source, 'finish', d.finish),
     dustDetail: field(source, 'dustDetail', d.dustDetail),
+    reflection: field(source, 'reflection', d.reflection),
+    aura: field(source, 'aura', d.aura),
     gravity: field(source, 'gravity', d.gravity),
     breatheObject: field(source, 'breatheObject', d.breatheObject),
     breatheBackground: field(source, 'breatheBackground', d.breatheBackground),

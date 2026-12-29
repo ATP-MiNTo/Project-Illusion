@@ -1817,10 +1817,6 @@ html.settings-window #app {
   width: min(600px, calc(100vw - 24px));
 }
 
-.half + .half {
-  margin-top: 8px;
-}
-
 .try-note {
   position: sticky;
   bottom: 0;
@@ -2124,8 +2120,31 @@ html.settings-window #app {
   padding: 2px 0;
 }
 
-.shell-page .collapse.is-collapsed + * {
+/* Shape: the gap under the heading row belongs to the folding content, so none is left when hidden. */
+.shell-page .section-head + .collapse {
   margin-top: -14px;
+}
+
+.shell-page .section-head + .collapse > .collapse-inner {
+  padding: 0;
+}
+
+.shell-page .section-head + .collapse > .collapse-inner > :first-child {
+  margin-top: 14px;
+}
+
+.shell-page .section-head + .collapse > .collapse-inner > :last-child {
+  margin-bottom: 2px;
+}
+
+/* Heading, hint and eye button on one centre line, the eye at the far right. */
+.shell-page .section-head {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.shell-page .section-head > .icon-btn {
+  margin-left: auto;
 }
 
 .shell-page .row-label {
@@ -2143,6 +2162,10 @@ html.settings-window #app {
   font-size: 12px;
   font-weight: 600;
   color: #d6d6d6;
+}
+
+.shell-page .section-head > .section-title {
+  margin-top: 0;
 }
 
 .shell-page .note {

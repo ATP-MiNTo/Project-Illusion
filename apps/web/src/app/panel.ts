@@ -4,6 +4,7 @@ import { buildTriangle } from '@pi/geometry';
 import {
   DUST_DETAIL_STEP,
   QUALITY_IDS,
+  REFLECTION_STEP,
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
@@ -101,7 +102,7 @@ export interface PanelHandle {
 const QUALITY_LABELS: Readonly<Record<string, string>> = {
   auto: 'Auto',
   ultra: 'Ultra',
-  max: 'Max',
+  max: 'Very high',
   high: 'High',
   medium: 'Medium',
   low: 'Low',
@@ -272,6 +273,7 @@ type PictureName =
   | 'sound-level'
   | 'sound-frequency'
   | 'floating'
+  | 'aura'
   | 'swivel'
   | 'wheel';
 
@@ -384,6 +386,12 @@ const PICTURES: Readonly<
       },
     ],
   ],
+  aura: [
+    ['path', { d: 'M34 7L42 22h-16z', fill: 'currentColor' }],
+    ['path', { d: 'M27 10c-6-3-10 2-16-1' }],
+    ['path', { d: 'M23.5 16c-6-3-11 2-18-1', opacity: '0.7' }],
+    ['path', { d: 'M21 22c-5-3-8 2-13-1', opacity: '0.45' }],
+  ],
   swivel: [
     ['rect', { x: '19', y: '11', width: '10', height: '10', rx: '1.500' }],
     ['path', { d: 'M34 9a13 13 0 0 1-2 14', opacity: '0.7' }],
@@ -451,14 +459,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     | 'cubeSpin'
     | 'wheelSpin'
     | 'floating'
+    | 'aura'
     | 'whiteDwarf'
     | 'enchant'
     | 'gravity'
     | 'breatheObject'
     | 'breatheBackground'
     | 'rainbowObject'
-    | 'rainbowBackground'
-    | 'hidden';
+    | 'rainbowBackground';
 
   function createSwitch(
     id: string,
@@ -906,6 +914,25 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const enchantOnlyText = `Enchant works with ${enchantable.slice(0, -1).join(', ')} and ${enchantable.at(-1) ?? ''}.`;
   const enchantNote = el('p', { class: 'note' });
   enchantNote.hidden = true;
+  // How strong the black hole mirrors the object: shown with the Fraser spiral enchanted.
+  const reflectionText = (v: number): string =>
+    v === 0 ? 'Off' : v < 50 ? 'Fainter' : v > 50 ? 'Stronger' : 'Default';
+  const reflection = createSlider({
+    label: 'Reflection',
+    className: 'slider-stops',
+    min: 0,
+    max: 100,
+    step: REFLECTION_STEP,
+    value: state.reflection,
+    stops: ['Off', 'Strong'],
+    format: reflectionText,
+    onInput: (v) => {
+      ctx.preview({ reflection: v });
+    },
+    onChange: (v) => {
+      ctx.commit({ reflection: v });
+    },
+  });
 
   // Sound pulse and Sound hue per layer: the colour follows the loudness or the bass and treble.
   const soundPulseObjectRow = createTile(
@@ -1016,7 +1043,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   });
   const richFpsNote = el('p', {
     class: 'note',
-    text: 'Needs Max or Ultra, where it is on by default.',
+    text: 'Needs Very high or Ultra, where it is on by default.',
   });
 
   // 14. Bottom: figures, switches, footer.
@@ -1034,7 +1061,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ),
   );
   const autoHideRow = createSwitch('auto-hide', 'Auto-hide menu button', 'autoHide');
-  const hideRow = createSwitch('hide-object', 'Hide the object', 'hidden');
   const cursorRow = createTile('cursor-reactions', 'Cursor', 'cursorReactions', 'cursor');
   const keyboardRow = createTile('keyboard-reactions', 'Keyboard', 'keyboardReactions', 'keyboard');
   const soundLevelRow = createTile('sound-level', 'Sound level', 'soundLevel', 'sound-level');
@@ -1137,6 +1163,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const dustNote = el('p', { class: 'note', text: 'Ultra only' });
   const gravityRow = createTile('gravity', 'Gravity', 'gravity', 'gravity');
   const floatingRow = createTile('floating', 'Floating', 'floating', 'floating');
+  // The light the object sheds into the black hole: greyed, with the reason, where it cannot show.
+  const auraRow = createTile('aura', 'Aura', 'aura', 'aura');
+  const auraNote = el('p', { class: 'note', attrs: { id: 'aura-note' } });
+  auraNote.hidden = true;
   // Music: the bubble's switches, its corner and what the helper reports.
   const showBubbleRow = createSwitch('show-bubble', 'Show music bubble', 'showBubble');
   const bubbleAutoHideRow = createSwitch(
@@ -1329,12 +1359,23 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   );
   const objectHiddenNote = el('p', { class: 'note', text: 'The object is hidden.' });
   objectHiddenNote.hidden = true;
-  const shapeGroup = group(
-    'Shape',
-    'shape-heading',
+  // The eye button keeps one node, so focus stays on it; only its icon and name change.
+  const visibilityButton = iconButton('Hide object', 'eye-off');
+  visibilityButton.addEventListener('click', () => {
+    ctx.commit({ hidden: !store.get().hidden });
+  });
+  // The heading row holds the hint and the eye button.
+  const shapeGroup = el(
+    'section',
+    { class: 'section', attrs: { 'aria-labelledby': 'shape-heading' } },
+    el(
+      'div',
+      { class: 'section-head' },
+      el('h2', { class: 'section-title', text: 'Shape', attrs: { id: 'shape-heading' } }),
+      objectHiddenNote,
+      visibilityButton,
+    ),
     objectCollapse,
-    objectHiddenNote,
-    hideRow.root,
   );
   const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root);
   const colourGroup = group('Colour', 'colour-heading', colour);
@@ -1359,8 +1400,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const motionPage = plain(
     'Motion',
     motionTarget.root,
-    half('object', objectMotion, rotation.root, objectColourMotion),
-    half('background', backgroundMotion, direction.root, backgroundColourMotion),
+    half('object', rotation.root, objectMotion, objectColourMotion),
+    half('background', direction.root, backgroundMotion, backgroundColourMotion),
   );
   const motionObjectHalf = motionPage.querySelector('.for-object') as HTMLElement;
   const effectsObjectHalf = half(
@@ -1375,12 +1416,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       stardustRow,
       gravityRow,
       floatingRow,
+      auraRow,
       cubeSpinRow,
       wheelSpinRow,
       soundPulseObjectRow,
       soundHueObjectRow,
     ),
     finishNote,
+    auraNote,
     dust.root,
     dustNote,
     soundSensitivityObject.root,
@@ -1401,6 +1444,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
         soundHueBackgroundRow,
       ),
       enchantNote,
+      reflection.root,
       soundSensitivityBackground.root,
     ),
   );
@@ -2003,11 +2047,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     },
     { immediate: true },
   );
-  // Gravity runs at High, Max and Ultra only. The switch stays free; the hint says why nothing shows.
+  // Gravity runs at High, Very high and Ultra only. The switch stays free; the hint says why nothing shows.
   store.subscribe(
     (s) => s.level === 'low' || s.level === 'medium',
     (short) => {
-      gravityRow.root.title = short ? 'Gravity runs at High, Max and Ultra quality' : '';
+      gravityRow.root.title = short ? 'Gravity runs at High, Very high and Ultra quality' : '';
     },
     { immediate: true },
   );
@@ -2021,6 +2065,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   store.subscribe(
     (s) => s.hidden,
     (hidden) => {
+      const label = hidden ? 'Show object' : 'Hide object';
+      visibilityButton.setAttribute('aria-label', label);
+      visibilityButton.title = label;
+      setIcon(visibilityButton, hidden ? 'eye' : 'eye-off');
       // Hidden controls leave the tab order; the collapse itself is a CSS transition.
       objectCollapse.classList.toggle('is-collapsed', hidden);
       objectCollapse.toggleAttribute('inert', hidden);
@@ -2246,6 +2294,51 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       enchantRow.root.title = off ? enchantOnlyText : '';
       // A try left open on a tile that just greyed out (the tray changed the background).
       if (off && trying?.tile === enchantRow) endTry(true);
+    },
+    { immediate: true },
+  );
+  // Aura: one reason at a time. The note shows only while the black hole is chosen, where the
+  // person expects it; elsewhere the tile's title says why.
+  store.subscribe(
+    (s) => {
+      const hole = s.background === 'fraser' && s.enchant;
+      const reason =
+        s.object === 'mobius'
+          ? 'The Mobius strip has no aura.'
+          : !hole
+            ? 'Aura shows with the Fraser spiral and Enchant.'
+            : belowRich(s)
+              ? 'Aura needs High quality or above.'
+              : '';
+      return `${String(hole)}|${reason}`;
+    },
+    (key) => {
+      const [hole, reason = ''] = key.split('|');
+      const off = reason !== '';
+      auraRow.input.disabled = off;
+      auraRow.root.classList.toggle('is-disabled', off);
+      auraRow.root.title = reason;
+      auraNote.textContent = reason;
+      auraNote.hidden = !off || hole !== 'true';
+      if (auraNote.hidden) auraRow.input.removeAttribute('aria-describedby');
+      else auraRow.input.setAttribute('aria-describedby', auraNote.id);
+      if (off && trying?.tile === auraRow) endTry(true);
+    },
+    { immediate: true },
+  );
+  // The reflection slider: greyed below High, where the Enchant note above it says why.
+  store.subscribe(
+    (s) => `${s.background}|${String(s.enchant)}|${s.quality}|${s.level}|${String(s.reflection)}`,
+    () => {
+      const s = store.get();
+      reflection.setHidden(s.background !== 'fraser' || !s.enchant);
+      reflection.setDisabled(belowRich(s));
+      reflection.setValue(s.reflection);
+      reflection.setValueText(reflectionText(s.reflection));
+      reflection.input.setAttribute(
+        'aria-valuetext',
+        `${String(s.reflection)} of 100, ${reflectionText(s.reflection)}`,
+      );
     },
     { immediate: true },
   );

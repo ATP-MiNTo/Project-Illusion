@@ -107,7 +107,9 @@ previews live without a storage write.
 | `enchant` | boolean | false |
 | `finish` | `none`, `liquid`, `stardust` | `none` |
 | `dustDetail` | 0 to 100, step 5 (followed at Ultra only) | 50 |
-| `richFps` | 30, 60 (Enchant and the finishes at Max and Ultra) | 30 |
+| `reflection` | 0 to 100, step 5 (followed by the Black hole only) | 50 |
+| `aura` | boolean (followed by the Black hole only) | true |
+| `richFps` | 30, 60 (Enchant and the finishes at Very high and Ultra) | 30 |
 | `breatheObject`, `breatheBackground` | boolean | false |
 | `rainbowObject`, `rainbowBackground` | boolean | false |
 | `objectColourSpeed`, `backgroundColourSpeed` | one of `SPEEDS` | 1 |
@@ -122,7 +124,7 @@ previews live without a storage write.
 | `bubbleAutoHide` | boolean | false |
 | `bubblePosition` | `topLeft`, `topCentre`, `topRight`, `bottomLeft`, `bottomCentre`, `bottomRight` (`BUBBLE_POSITION_IDS`) | `bottomRight` |
 | `size` | 0.5 to 1.5 | 1 |
-| `quality` | `auto`, `ultra`, `max`, `high`, `medium`, `low` | `auto` |
+| `quality` | `auto`, `ultra`, `max` (shown as "Very high"), `high`, `medium`, `low` | `auto` |
 | `updateCheck` | boolean (desktop app only) | true |
 | `screenAwake` | boolean | true |
 
@@ -138,13 +140,13 @@ Pure, in `packages/quality`.
 
 | Level | Frame cap | Rendering |
 |---|---|---|
-| Ultra | None (display rate) | As Max, plus motion blur, 8 sample object layer (sizes to the object's box) with glow, Mobius 288 by 20, Display P3 where available. Manual only, mains only |
-| Max | None (display rate) | Native pixel ratio, extra detail, 4 samples per pixel, 4 sample RGBA8 object layer without glow, 512 px fields, Mobius 216 by 14, dither |
+| Ultra | None (display rate) | As Very high, plus motion blur, 8 sample object layer (sizes to the object's box) with glow, Mobius 288 by 20, Display P3 where available. Manual only, mains only |
+| Very high | None (display rate) | Native pixel ratio, extra detail, 4 samples per pixel, 4 sample RGBA8 object layer without glow, 512 px fields, Mobius 216 by 14, dither |
 | High | 60 | Full detail, pixel ratio up to 2 |
 | Medium | 30 | Reduced |
 | Low | 20 | Lowest |
 
-While Enchant or a finish is in use the cap is 30 at High and 30 or 60 (`richFps`) at Max and
+While Enchant or a finish is in use the cap is 30 at High and 30 or 60 (`richFps`) at Very high and
 Ultra, and the frame timing budget follows it. Medium and Low draw the plain background and the plain
 shape at their own cap ([features/rich-effects.md](features/rich-effects.md)).
 
@@ -152,7 +154,7 @@ Auto from system CPU:
 
 | CPU | Level |
 |---|---|
-| Under 40% | Max (High on battery or unknown power) |
+| Under 40% | Very high (High on battery or unknown power) |
 | 40% to under 65% | High |
 | 65% to under 85% | Medium |
 | 85% or more | Low |
@@ -169,7 +171,7 @@ Auto from system CPU:
   or level change.
 - Before the first reading, and when the helper is unreachable, Auto starts at High and never goes
   above it.
-- Manual levels ignore CPU, memory and frame timing. Manual Ultra and Max are allowed only on mains power.
+- Manual levels ignore CPU, memory and frame timing. Manual Ultra and Very high are allowed only on mains power.
   On battery or unknown power they run High and show why, and return when mains is confirmed. Auto
   never picks Ultra.
   Unknown counts as not mains.
@@ -207,9 +209,9 @@ them while Low holds, and show a note when the saved speed is above 2.
   window and its scale shrinks if needed to fit there. Only the object moves; the background and the
   canvas size do not change.
 - The Mobius strip is ordinary geometry and may turn freely.
-- Backgrounds are full-screen shaders drawn by the same renderer. The three enchanted versions instead draw
-  a 3D scene into their own HDR target, with their own glow, and composite it onto the canvas
-  through the optional `BackgroundInstance.draw`. The object is still the app's own, drawn after.
+- Backgrounds are full-screen shaders drawn by the same renderer. The four enchanted versions instead draw
+  into their own HDR target (a 3D scene, or for the Black hole one quad and points), with their own
+  glow, and composite it onto the canvas through the optional `BackgroundInstance.draw`. The object is still the app's own, drawn after.
 - Shape finishes: Liquid is a material on the object's own surface; Stardust replaces the surface
   with particles sampled from it. Both need High or above
   ([features/rich-effects.md](features/rich-effects.md)).
@@ -438,7 +440,7 @@ once. Clicks are ignored while a command is in flight.
 - Play and pause: `toggle`.
 
 The page asks every 15 s (a constant, not a setting; an `interval` saved by an older version is
-ignored), in every quality mode (manual modes need it for the figures and Max gating), never
+ignored), in every quality mode (manual modes need it for the figures and Very high gating), never
 overlapping, and not while hidden. Where the browser Battery Status API exists, use its events too,
 so unplugging applies at once.
 
@@ -657,9 +659,9 @@ and may press the background's key reaction (see [notifications.md](features/not
   Floating disabled for the Mobius strip, the Object | Background colour selector, the per-layer
   Breathe and Rainbow switches and the Colour speed slider, a panel accent that stays the same while
   Rainbow runs, White dwarf and Gravity on every object without console errors, Gravity bending a
-  triangle and a square differently and only at High and Max, reduced motion holding the colour, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
+  triangle and a square differently and only at High and Very high, reduced motion holding the colour, Low hold on the motion sliders, motion sliders at 0, rotation button, object position
   with the panel open and closed, reduced motion, every object and background without console
-  errors, object row, Max greyed on battery and on unknown power with a fake helper, helper
+  errors, object row, Very high greyed on battery and on unknown power with a fake helper, helper
   unreachable, the Music group and the bubble with a fake media helper (hidden when unavailable
   or idle, title and artist, play and pause label, the three buttons call the right endpoints,
   Previous restart then previous, Next while paused plays, position setting, auto-hide, collapsed
@@ -670,7 +672,7 @@ and may press the background's key reaction (see [notifications.md](features/not
 - Test hooks only in the e2e build (`vite build --mode e2e`).
 - Present since 0.26.1: a first set of Playwright checks in `e2e/` (`pnpm e2e`): start-up, the menu
   and its two views and the presets, the pickers and Swivel and Wheel, White dwarf and Gravity on every object, the welcome, the
-  settings window, the helper guard answers and a fake helper for the music bubble and Max on battery.
+  settings window, the helper guard answers and a fake helper for the music bubble and Very high on battery.
   The rest of the Playwright list above is still the plan. `test:scripts` does not exist yet and the
   e2e build with test hooks is not made. The Rust desktop app has unit tests (`cargo test` in
   `src-tauri`).
