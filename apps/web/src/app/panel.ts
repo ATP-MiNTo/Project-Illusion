@@ -1002,8 +1002,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // 13. Performance: quality and the frame rate of the rich effects.
   const quality = createSegmented<QualityId>({
     label: 'Quality',
-    // Two rows: six in a row would cut "Very high" off in a narrow menu.
-    columns: 3,
     items: QUALITY_IDS.map((id) =>
       id === 'ultra'
         ? { id, label: 'Ultra', content: glitchText('Ultra') }

@@ -36,7 +36,7 @@ says which level Auto is running (inside the scene only).
    battery.", or "... needs confirmed mains power. Running High until it is known."), and return
    when mains is confirmed. A machine without a battery counts as mains. Auto never picks Ultra:
    its ladder is `AUTO_ORDER` (Very high, High, Medium, Low) and nothing in it changed.
-4. "Quality" is a segmented control of three columns and two rows: Auto, Ultra, Very high (id `max`),
+4. "Quality" is a segmented control on one row: Auto, Ultra, Very high (id `max`),
    High, Medium, Low. The label was "Max" before 1.4.0; the id and saved values did not change. Ultra and Very high are disabled
    while power is not mains. Choosing Very high or Ultra from another level turns the 60 fps switch on
    (`richFps` 60), leaving them sets 30, and moving between the two keeps the choice

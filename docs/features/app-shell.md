@@ -149,7 +149,7 @@ None.
 ## Rules and invariants
 
 The page order is that of [PRD 5.1](../PRD.md#51-layout-and-menu). Performance holds "Quality" (a
-segmented control of three columns and two rows; Ultra and Very high are disabled off mains), "Enchant, Liquid and Stardust at 60 fps"
+segmented control on one row; Ultra and Very high are disabled off mains), "Enchant, Liquid and Stardust at 60 fps"
 (Very high and Ultra only) and the CPU and Memory figures. The footer has the `wake-pill` switch ("Screen
 awake", "Screen can sleep" or "Screen awake unavailable"; see
 [wake-lock-and-fullscreen.md](wake-lock-and-fullscreen.md)), the `update-pill` (see
