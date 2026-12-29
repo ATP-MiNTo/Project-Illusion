@@ -36,6 +36,7 @@ import { el, glitchText, icon, setIcon, svgEl } from './dom.ts';
 import type { IconName } from './dom.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { applyLook, createLookVersion, currentLookId, deleteLook, listLooks } from './looks.ts';
+import { createPanelMorph } from './panel-morph.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
 import { POSITION_LABELS } from './preset-summary.ts';
@@ -95,6 +96,8 @@ export interface PanelHandle {
   readonly burger: HTMLButtonElement;
   readonly panel: HTMLElement;
   readonly closeButton: HTMLButtonElement;
+  /** The right edge of the open panel at rest, also while it grows or shrinks. */
+  restingRight(): number;
   /** Fills in thumbnails and arrows; called when the panel opens. */
   refreshThumbnails(): void;
 }
@@ -1753,6 +1756,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     panelScroll,
   );
 
+  const morph = createPanelMorph(panel);
+
   const burger = iconButton('Open menu', 'burger', 'burger');
   burger.setAttribute('aria-expanded', 'false');
   burger.setAttribute('aria-controls', 'panel');
@@ -1806,6 +1811,9 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   store.subscribe(
     (s) => s.panelOpen,
     (open) => {
+      // An opening panel starts at rest; a closing one collapses from the box it has.
+      if (open) morph.release();
+      else morph.stop();
       panel.classList.toggle('is-open', open);
       if (!open) clearUpdateNotice();
       menu.classList.toggle('is-open', open);
@@ -1831,6 +1839,14 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (view, previous) => {
       endTry(true);
       const studio = view === 'studio';
+      // Only a view change in the open menu resizes smoothly: not the first build, not the return
+      // to Home on opening, and nothing under reduced motion.
+      const s = store.get();
+      const from =
+        !sceneless && view !== previous && focusOnViewChange && s.panelOpen && !s.reducedMotion
+          ? morph.shown()
+          : null;
+      if (!from) morph.release();
       panel.classList.toggle('is-studio', studio);
       homeView.hidden = studio;
       studioView.hidden = !studio;
@@ -1852,6 +1868,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
           (enteredByGear ? advancedButton : customiseButton).focus({ preventScroll: true });
         }
       }
+      if (from) morph.play(from);
     },
     { immediate: true },
   );
@@ -2578,6 +2595,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     burger,
     panel,
     closeButton,
+    restingRight: () => morph.restingRight(),
     refreshThumbnails() {
       if (sceneless) {
         objectPicker.refreshImages();

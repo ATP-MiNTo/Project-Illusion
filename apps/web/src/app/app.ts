@@ -233,7 +233,7 @@ export function startApp(
       })
     : null;
   if (panel) {
-    panelRight = () => panel.panel.getBoundingClientRect().right;
+    panelRight = () => panel.restingRight();
     root.append(panel.menu);
 
     // Panel: Esc, outside click and the close button all close it.

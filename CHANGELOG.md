@@ -22,6 +22,7 @@ compatible) the major number.
 - With Enchant, the Deep tunnel's rims glow, the Stardust sea's waves grow taller and brighter and the
   Black hole brightens more. The Warped grid, Op-art waves, Scintillating grid and Gravity sheet are
   as before.
+- The menu now grows and shrinks smoothly between Home and Customise.
 
 ## [1.4.1] - 2026-12-28
 

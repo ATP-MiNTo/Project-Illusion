@@ -560,8 +560,9 @@ and may press the background's key reaction (see [notifications.md](features/not
   Customise. Customise is the shell of [features/settings-overlay.md](features/settings-overlay.md):
   a side list of pages and one page at a time, also used by the settings window and the overlay.
   `view` and the shell's `page` are runtime state in the store; opening the menu resets the view to
-  Home. Customise widens the panel (`.panel.is-studio`, up to 780 px, no width transition so the
-  object's placement reads the final edge; `app.ts` re-places the object on a view change). A view
+  Home. Customise widens the panel (`.panel.is-studio`, up to 780 px, no width transition: the
+  size changes at once and a `clip-path` animation reveals it (`app/panel-morph.ts`), and `app.ts`
+  re-places the object on a view change from the panel's resting edge). A view
   change plays a short CSS rise (transform and opacity only), instant with reduced motion, and moves
   focus to the control that replaces the pressed one. Home reads the saved presets once per open
   (`app/looks.ts` holds the list, apply, save and delete rules, shared with the settings window's Presets

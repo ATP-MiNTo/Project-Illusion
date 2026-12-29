@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, seedSettings, SETTINGS_KEY, test } from './fixtures.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -188,4 +189,80 @@ test('closing the menu and opening it again lands on Home', async ({ page }) => 
     'aria-current',
     'page',
   );
+});
+
+// The card grows and shrinks between Home and Customise. Only the end states are waited for.
+const card = (page: Page) =>
+  page.locator('#panel').evaluate((p: HTMLElement) => ({
+    width: Math.round(p.getBoundingClientRect().width),
+    style: p.getAttribute('style') ?? '',
+    // The endless ones (the logo, the name) are not the card's own.
+    running: p.getAnimations().filter((a) => !('animationName' in a)).length,
+  }));
+
+/** Presses `selector` and counts, in the same task, the animations it started on the card. */
+const pressAndCount = (page: Page, selector: string) =>
+  page.evaluate((s) => {
+    document.querySelector<HTMLElement>(s)?.click();
+    const own = document.querySelector('#panel')?.getAnimations() ?? [];
+    return own.filter((a) => !('animationName' in a) && !('transitionProperty' in a)).length;
+  }, selector);
+
+const HOME = { width: 340, style: '', running: 0 };
+const STUDIO = { width: 780, style: '', running: 0 };
+
+test.describe('the card resizing', () => {
+  test.use({ reducedMotion: 'no-preference' });
+
+  test.beforeEach(async ({ page }) => {
+    await page.locator('button.burger').click();
+    await expect.poll(() => card(page)).toEqual(HOME);
+  });
+
+  test('grows into Customise and shrinks back to Home', async ({ page }) => {
+    expect(await pressAndCount(page, 'button.customise-btn')).toBe(1);
+    await expect.poll(async () => (await card(page)).width).toBe(STUDIO.width);
+    await expect.poll(async () => (await card(page)).running).toBe(0);
+    expect((await card(page)).style).not.toContain('width');
+    expect(await pressAndCount(page, 'button.back-btn')).toBe(1);
+    await expect.poll(async () => (await card(page)).width).toBe(HOME.width);
+    await expect.poll(async () => (await card(page)).running).toBe(0);
+    expect((await card(page)).style).not.toContain('width');
+  });
+
+  test('a quick Customise, Back and Customise ends on Customise', async ({ page }) => {
+    for (const s of ['button.customise-btn', 'button.back-btn', 'button.customise-btn']) {
+      await pressAndCount(page, s);
+    }
+    await expect.poll(async () => (await card(page)).running).toBe(0);
+    expect((await card(page)).width).toBe(STUDIO.width);
+    expect((await card(page)).style).not.toContain('width');
+    await expect(page.locator('#view-studio')).toBeVisible();
+  });
+
+  test('closing while it resizes leaves nothing behind', async ({ page }) => {
+    await pressAndCount(page, 'button.customise-btn');
+    await pressAndCount(page, 'button.back-btn');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#panel')).toBeHidden();
+    await expect.poll(async () => (await card(page)).running).toBe(0);
+    await expect.poll(async () => (await card(page)).style).not.toContain('width');
+    await page.locator('button.burger').click();
+    await expect.poll(() => card(page)).toEqual(HOME);
+  });
+
+  test('a window resize while it resizes ends it at once', async ({ page }) => {
+    await pressAndCount(page, 'button.customise-btn');
+    await pressAndCount(page, 'button.back-btn');
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect.poll(() => card(page)).toEqual(HOME);
+  });
+});
+
+test('with reduced motion the card changes size at once', async ({ page }) => {
+  await page.locator('button.burger').click();
+  expect(await pressAndCount(page, 'button.customise-btn')).toBe(0);
+  expect(await card(page)).toEqual(STUDIO);
+  expect(await pressAndCount(page, 'button.back-btn')).toBe(0);
+  expect(await card(page)).toEqual(HOME);
 });
