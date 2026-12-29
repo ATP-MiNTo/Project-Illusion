@@ -1817,10 +1817,6 @@ html.settings-window #app {
   width: min(600px, calc(100vw - 24px));
 }
 
-.half + .half {
-  margin-top: 8px;
-}
-
 .try-note {
   position: sticky;
   bottom: 0;

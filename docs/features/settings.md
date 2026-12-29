@@ -55,7 +55,7 @@ in `localStorage`. See [background-mode.md](background-mode.md).
 
 ### Import, export and reset (0.23.0)
 
-General has a "Settings file" row (Export, Import…, Reset):
+General has a "Settings file" row (Import…, Export, Reset):
 
 - Export builds `{"app":"illusion","version":2 or 3,"exported":"<ISO date>","settings":{...},"looks":[...]}` in the page
   (`buildSettingsExport` in [import.ts](../../packages/schema/src/import.ts)) from the stored

@@ -19,6 +19,9 @@ compatible) the major number.
 
 - On the Motion page the direction control sits right under "Settings for", above the motion slider,
   for both the object and the background.
+- In the "Settings file" row "Import…" now comes before "Export".
+- The rows on Motion and Effects no longer move when "Settings for" changes between Object and
+  Background.
 
 ## [1.4.0] - 2026-12-28
 

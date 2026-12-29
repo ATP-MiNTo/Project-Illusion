@@ -82,7 +82,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 - General: "Settings shortcut" (desktop app; default Ctrl+Alt+I, with Record, Reset and Turn off),
   "App mode" (desktop app), "Auto-hide menu button" (default off), "Check for updates daily" (desktop
   app, default on), "Start on sign in" (desktop app), "Settings window opacity" (background mode), a
-  "Settings file" row (Export, Import…, Reset), in window mode the "Music bubble" section ("Show
+  "Settings file" row (Import…, Export, Reset), in window mode the "Music bubble" section ("Show
   music bubble", default on; "Auto-hide music bubble", default off; "Position", six choices, default
   Bottom right; a status line, section 5.8), the project link and "Delete data…". Inside the scene it
   also has "All settings", which opens the settings window
