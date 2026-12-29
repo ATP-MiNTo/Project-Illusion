@@ -1,7 +1,9 @@
 /**
  * Fragment shaders of the eight backgrounds. Each one runs after the shared header in base.ts,
  * which declares the key effect uniforms: `uKey[8]` (x, y, age in reaction seconds with -1 for a free
- * slot, and a per-instance value in w), `uLife` and `uPhase`, and `uSound`, the eased loudness. A shader skips free slots at once.
+ * slot, and a per-instance value in w), `uLife` and `uPhase`, and `uSound`, the eased loudness.
+ * Loudness only changes how strong a look is and never touches the clock. A shader skips free slots
+ * at once.
  * Each one defines `vec3 bgColour(vec2 fragCoord, float tm)`, the colour at a window position and a
  * time in the loop; `main` in base.ts calls it once, or four times when supersampling.
  */
@@ -18,6 +20,33 @@ export const WAVES_SOUND_GAIN = 0.9;
 export const WAVES_CREST_HEIGHT = 57;
 /** Cafe wall: how far a key slides its row, in tiles. */
 export const CAFE_SLIDE = 0.75;
+/** Hypnotic tunnel: ring edges wider (times 1 + this) and brighter (added to 0.5) at full loudness. */
+export const TUNNEL_SOUND_WIDTH = 2.5;
+export const TUNNEL_SOUND_GAIN = 0.5;
+/** Moire rings: line brightness and crossing glow added at full loudness. */
+export const MOIRE_SOUND_GAIN = 0.35;
+export const MOIRE_SOUND_GLOW = 0.8;
+/** Cafe wall: brighter light tiles and thicker mortar at full loudness, as shares. */
+export const CAFE_SOUND_LIGHT = 0.45;
+export const CAFE_SOUND_MORTAR = 0.5;
+/** Zollner lines: thicker and longer hatches at full loudness, as shares. */
+export const ZOLLNER_SOUND_WIDTH = 0.6;
+export const ZOLLNER_SOUND_LENGTH = 0.3;
+/**
+ * Fraser spiral: steeper and thicker dashes at full loudness, as shares. A dash stays inside half
+ * the ring spacing either side of its ring, so neighbouring rings never touch.
+ */
+export const FRASER_SOUND_RISE = 0.35;
+export const FRASER_SOUND_THICKNESS = 0.25;
+/** Deep tunnel: brighter rims and wet sheen at full loudness, as shares. */
+export const DEEP_TUNNEL_SOUND_RIM = 1.3;
+export const DEEP_TUNNEL_SOUND_SHEEN = 0.8;
+/** Stardust sea: taller waves, and brightness added to the crests, at full loudness. */
+export const SEA_SOUND_HEIGHT = 0.6;
+export const SEA_SOUND_CREST = 1.2;
+/** Black hole: brightness added at full loudness to the ring and to the water. */
+export const BLACK_HOLE_SOUND_RING = 0.35;
+export const BLACK_HOLE_SOUND_WATER = 0.4;
 /** Scintillating grid: brightness added at full loudness, and the key glow strength. */
 export const SPARKLE_SOUND_GAIN = 0.525;
 export const SPARKLE_GLOW = 1.35;
@@ -55,8 +84,10 @@ vec3 bgColour(vec2 fragCoord, float tm) {
   float e = fwidth(band) * 0.8 * aaw() + 0.002;
   float b = smoothstep(-e, e, band);
   vec3 col = mix(uBgDark, uBgMid, b);
-  float edge = 1.0 - smoothstep(0.0, e * 2.5 + 0.02, abs(band));
-  col = mix(col, uBgLine, edge * 0.5);
+  // Loud sound makes the light edges wider and brighter. The rings stay where they are.
+  float edgeW = (e * 2.5 + 0.02) * (1.0 + ${TUNNEL_SOUND_WIDTH.toFixed(2)} * uSound);
+  float edge = 1.0 - smoothstep(0.0, edgeW, abs(band));
+  col = mix(col, uBgLine, edge * (0.5 + ${TUNNEL_SOUND_GAIN.toFixed(2)} * uSound));
   col = mix(uBgDark * 0.5, col, smoothstep(0.02, 0.5, r));
   return col;
 }
@@ -123,6 +154,10 @@ vec3 bgColour(vec2 fragCoord, float tm) {
   float w = 1.15;
   float m1 = 1.0 - smoothstep(w - aa * 0.5, w + aa, d1);
   float m2 = 1.0 - smoothstep(w - aa * 0.5, w + aa, d2);
+  // A soft halo of each ring, for the glow of the crossings under loud sound.
+  float halo = lam * 0.4;
+  float g1 = 1.0 - smoothstep(0.0, halo, d1);
+  float g2 = 1.0 - smoothstep(0.0, halo, d2);
   // A key pulls one ring of the second set inward and lets it back. w holds the ring number.
   for (int i = 0; i < 8; i++) {
     vec4 K = uKey[i];
@@ -130,13 +165,19 @@ vec3 bgColour(vec2 fragCoord, float tm) {
     float t = K.z / uLife;
     float s = sin(3.14159265 * t);
     float dr = abs(r2 - (K.w * lam - lam * ${MOIRE_PULL.toFixed(1)} * s * s));
-    if (n2 == K.w) m2 = 0.0;
+    if (n2 == K.w) {
+      m2 = 0.0;
+      g2 = 0.0;
+    }
     m2 = max(m2, 1.0 - smoothstep(w - aa * 0.5, w + aa, dr));
+    g2 = max(g2, 1.0 - smoothstep(0.0, halo, dr));
   }
   vec3 col = uBgDark;
-  col += uBgMid * m1 * 1.1;
-  col += uBgMid * m2 * 1.1;
+  float lit = 1.1 + ${MOIRE_SOUND_GAIN.toFixed(2)} * uSound;
+  col += uBgMid * m1 * lit;
+  col += uBgMid * m2 * lit;
   col = mix(col, uBgLine, m1 * m2 * 0.9);
+  col += uBgLine * g1 * g2 * ${MOIRE_SOUND_GLOW.toFixed(2)} * uSound;
   return col;
 }
 `;
@@ -188,7 +229,8 @@ vec3 bgColour(vec2 fragCoord, float tm) {
   vec2 m = uPointer * R;
   float T = ${CAFE_TILE.toFixed(1)};
   // The mortar is a tenth of a tile high and mid grey, between the dark and light tiles.
-  float mortarW = T * 0.1;
+  // Loud sound makes it a little thicker.
+  float mortarW = T * 0.1 * (1.0 + ${CAFE_SOUND_MORTAR.toFixed(2)} * uSound);
   float row = floor(p.y / T);
   // Continuous down the rows and along them, so tiles blend into their neighbours.
   fxSetup(p.y / T + p.x / (T * 2.0));
@@ -212,12 +254,14 @@ vec3 bgColour(vec2 fragCoord, float tm) {
   float v = sin(3.14159265 * u);
   float e = fwidth(v) * 0.75 * aaw() + 1e-4;
   float tile = smoothstep(-e, e, v);
-  vec3 col = mix(uBgDark, uBgLine, tile);
+  // Loud sound brightens the light tiles. The mortar stays midway between the two tones.
+  vec3 light = min(uBgLine * (1.0 + ${CAFE_SOUND_LIGHT.toFixed(2)} * uSound), vec3(1.0));
+  vec3 col = mix(uBgDark, light, tile);
   float fy = fract(p.y / T);
   float dy = min(fy, 1.0 - fy) * T;
   float aa = aaw();
   float mortar = 1.0 - smoothstep(mortarW * 0.5 - aa * 0.5, mortarW * 0.5 + aa, dy);
-  col = mix(col, mix(uBgDark, uBgLine, 0.5), mortar);
+  col = mix(col, mix(uBgDark, light, 0.5), mortar);
   return col;
 }
 `;
@@ -310,13 +354,17 @@ vec3 bgColour(vec2 fragCoord, float tm) {
   }
   float ct = cos(th);
   float st = sin(th);
+  // Loud sound makes the hatches thicker and longer. At full length (27.3 px) the three
+  // neighbours below still cover every hatch, as the fourth starts 33 px away.
+  float hatchW = 1.4 * (1.0 + ${ZOLLNER_SOUND_WIDTH.toFixed(2)} * uSound);
+  float hatchL = 21.0 * (1.0 + ${ZOLLNER_SOUND_LENGTH.toFixed(2)} * uSound);
   float tick = 0.0;
   for (int k = -1; k <= 1; k++) {
     float lu = lu0 + float(k) * H;
     float al = lu * ct + vl * st;
     float ac = -lu * st + vl * ct;
-    float mk = (1.0 - smoothstep(1.4 - aa, 1.4 + aa, abs(ac))) *
-      (1.0 - smoothstep(21.0 - aa, 21.0 + aa, abs(al)));
+    float mk = (1.0 - smoothstep(hatchW - aa, hatchW + aa, abs(ac))) *
+      (1.0 - smoothstep(hatchL - aa, hatchL + aa, abs(al)));
     tick = max(tick, mk);
   }
   vec3 col = uBgDark;
@@ -367,9 +415,12 @@ vec3 bgColour(vec2 fragCoord, float tm) {
     float dash = S - GAP;
     float aa = aaw() / max(dist, 1.0);
     float angIn = 1.0 - smoothstep(dash * 0.5 - aa, dash * 0.5 + aa, abs(ar));
-    float centre = log(rk) + RISE * ar / dash;
+    // Loud sound tilts the dashes more and thickens them, so the spiral looks stronger.
+    float rise = RISE * (1.0 + ${FRASER_SOUND_RISE.toFixed(2)} * uSound);
+    float thickness = THICKNESS * (1.0 + ${FRASER_SOUND_THICKNESS.toFixed(2)} * uSound);
+    float centre = log(rk) + rise * ar / dash;
     float dr = log(dist) - centre;
-    float radIn = 1.0 - smoothstep(THICKNESS * 0.5 - aa, THICKNESS * 0.5 + aa, abs(dr));
+    float radIn = 1.0 - smoothstep(thickness * 0.5 - aa, thickness * 0.5 + aa, abs(dr));
     vec3 dashCol = mod(j, 2.0) < 0.5 ? vec3(0.0) : vec3(1.0);
     col = mix(mid, dashCol, angIn * radIn);
   }

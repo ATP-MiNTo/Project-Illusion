@@ -17,6 +17,7 @@ import {
 import type { DataTexture, IUniform, Vector3 } from 'three';
 import type { ReflectionField } from '../../viewport/reflection.ts';
 import type { BackgroundEnv } from '../types.ts';
+import { BLACK_HOLE_SOUND_RING } from '../shaders.ts';
 import { Drops } from './black-hole-drops.ts';
 import { GAS_FRAGMENT, noiseTexture } from './black-hole-gas.ts';
 import {
@@ -136,7 +137,7 @@ float ringLight(vec2 q, float px) {
     light += peel * (strands(lr, turn, px, r, 13.0, 0.13, 3.0, 3.0) * 3.0
       + strands(lr, turn, px, r, 23.0, 0.05, 4.0, 19.0) * 1.4);
   }
-  return light * (1.0 + 0.15 * uLoud);
+  return light * (1.0 + ${BLACK_HOLE_SOUND_RING.toFixed(2)} * uLoud);
 }
 
 vec3 tint(float light) {
@@ -552,7 +553,6 @@ export const BLACK_HOLE_SCENE: RichOptions = {
   exposure: 1,
   depth: false,
   life: 4,
-  sound: 'time',
   // One quad and points: multisampling would only cost.
   samples: false,
   create: (palette, detail: SceneDetail, env) => new BlackHoleScene(palette, detail, env),

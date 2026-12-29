@@ -47,10 +47,22 @@ Fraser spiral shape (lengths are fractions of the ring's radius unless said othe
 | Reference ring radius | 45.7/632 of the window's shorter side |
 | Smallest ring | None inside 4 px radius |
 
-Sound (0.7.0, see [sound.md](sound.md)): each registry entry has a `sound` mode in its options and a
-`beat` in its entry. `sound: 'time'` (tunnel, moire, cafe, Zollner, Fraser) advances the pattern
-clock by `dt x (1 + 1.125 x sound)`. `sound: 'shader'` reads `uSound`: grid wobble x(1 + 1.2 x
-sound), waves heights x(1 + 0.9 x sound), scintillating discs `+ 0.525 x sound` brightness (all 1.5x the 0.10.0 values). `beat` is
+Sound (0.7.0, see [sound.md](sound.md)): loudness changes the strength of a look, never its speed.
+Every shader reads the eased loudness as `uSound` (0 at silence, where the picture is unchanged).
+The gains are in `shaders.ts`:
+
+| Background | At full loudness |
+| --- | --- |
+| Hypnotic tunnel | ring edges 3.5x as wide, edge strength 0.5 to 1 |
+| Warped grid | wobble x(1 + 1.2) |
+| Moire rings | lines brighter (1.1 to 1.45), a soft glow at the crossings |
+| Op-art waves | heights x(1 + 0.9) |
+| Cafe wall | light tiles 45% brighter, mortar 50% thicker and still midway between the tiles |
+| Scintillating grid | discs `+ 0.525` brightness |
+| Zollner lines | hatches 60% thicker and 30% longer |
+| Fraser spiral | dashes tilt 35% more and are 25% thicker, still clear of the next ring |
+
+Each entry also has a `beat`:
 `bass` for all but the scintillating grid (`treble`). `BackgroundFrame.sound` is the smoothed
 loudness, 0 while Sound level is off; the background eases it again (about 0.5 s) so nothing jumps.
 
@@ -110,8 +122,8 @@ Times below are at 1x. Time wraps at the loop period, so a long run keeps full p
 - Tunnel: 16 rings pass per 60 s loop, moving to the vanishing point. The cursor moves the point;
   a key is a speed burst: the rings rush inward for about 2.4 s, then ease back to idle speed.
   Stacked bursts add up to at most 1.2 extra rings per second (2.4 at the 2x reaction cap). This is
-  unchanged in 0.10.1. With the idle motion at 2x and full loudness (16 / 60 x 2 x 2.125 = 1.13
-  rings per second) the total can exceed 3 rings per second: a known issue for the manual flash check.
+  unchanged in 0.10.1. With the idle motion at 2x (16 / 60 x 2 = 0.53 rings per second)
+  the total is at most 2.93 rings per second. Sound does not change the speed.
 - Warped grid: two wobble cycles per 60 s loop, and at High and above a finer wobble of three
   cycles. The cursor bulges the grid; each key sends a ripple
   from where it sits on the keyboard, so typing paints across the grid. Life 3 s.
@@ -215,8 +227,8 @@ Everything the update touches is allocated once.
 Sound: a background at speed 0 is not updated, so it ignores sound level and beats. Beats come in
 through `InputSource.pushBeat` and use the same reaction stack as key presses: the cap of 8 running
 instances and the scintillating grid's 0.7 s real-time gap still apply, and the beat detector allows
-at most 2 beats a second. The `time` mode still wraps the clock at the period, so the loop stays
-seamless. The sound adds no allocation per frame.
+at most 2 beats a second. Loudness never touches the clock, so the loop stays seamless. The sound
+adds no allocation per frame.
 
 ## Tests
 
@@ -234,8 +246,10 @@ flash and frame cost checks (frame time with 8 running effects against idle, on 
 owner approves the Fraser spiral and cafe wall by eye. Tests are not written yet (deferred by the
 owner).
 
-Planned (sound): the time multiplier (1 at silence, 2.125 at full loudness, still wrapped), `uSound`
-set only for `shader` backgrounds, no reaction at speed 0, a beat starts the reaction and the
+Written: [sound-level.spec.ts](../../e2e/sound-level.spec.ts) checks that full loudness reaches
+every background and does not speed up its clock.
+
+Planned (sound): no reaction at speed 0, a beat starts the reaction and the
 scintillating grid reacts to treble only. Not written yet.
 
 ## Known gaps and decisions
@@ -249,7 +263,7 @@ scintillating grid reacts to treble only. Not written yet.
 - The Fraser spiral is not dimmed, so check by eye that the object still stands out over it.
 - The scintillating grid, Zollner lines and warped grid are drafts for the owner's eye.
 - Key effect sizes, speeds and lives are first drafts for the owner's eye. The speed burst and spin
-  kick are kept slow on purpose, to stay inside the flash rule at 2x. The 0.10.1 sound and key effects are 1.5x stronger, except the Zollner flip (already a full flip), the Fraser spin kick (0.84 rad per second is at the flash limit) and the tunnel speed burst (1.2 rings per second is at the flash budget), which are unchanged.
+  kick are kept slow on purpose, to stay inside the flash rule at 2x. The 0.10.1 key effects are 1.5x stronger, except the Zollner flip (already a full flip), the Fraser spin kick (0.84 rad per second is at the flash limit) and the tunnel speed burst (1.2 rings per second is at the flash budget), which are unchanged.
 - Speeds of 4x and 8x move the idle pattern 4 to 8 times faster. The high-contrast backgrounds (the
   scintillating grid, Zollner lines, the Fraser spiral, the moire rings and the cafe wall) need the
   manual flash check at 4x and 8x, because the idle motion is not capped. Quality Low holds speeds

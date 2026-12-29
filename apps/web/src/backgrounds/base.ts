@@ -42,7 +42,7 @@ uniform float uFxStrength;
 uniform float uFxHue;
 uniform float uFxRainbow;
 uniform float uFxSoundHue;
-// Smoothed loudness, 0 while Sound level is off. Only the backgrounds that react through the shader read it.
+// Eased loudness, 0 to 1, and 0 while Sound level is off. It changes how strong a look is, never its speed.
 uniform float uSound;
 // Ultra: samples per pixel (1 or 4), the time span the four samples cover (0 for none, signed like
 // the clock), and 1 to add the fixed dither to the output.
@@ -131,17 +131,10 @@ export interface ShaderBackgroundOptions {
   readonly period: number;
   /** What a key press does. */
   readonly reaction: ReactionSpec;
-  /**
-   * How Sound level moves this background: `time` runs the pattern clock faster, `shader` lets
-   * the fragment shader read `uSound`. Both follow the same eased loudness.
-   */
-  readonly sound: 'time' | 'shader';
 }
 
-/** Extra pattern speed at full loudness for the `time` backgrounds: x2.125. */
-export const SOUND_SPEED_GAIN = 1.125;
-/** How fast the loudness the background uses follows the smoothed level, per second. */
-const SOUND_EASE = 2;
+/** How fast the loudness a background uses follows the smoothed level, per second. */
+export const SOUND_EASE = 2;
 /** Seconds the slant of the lines takes to turn from one direction to the other. */
 const SLANT_SECONDS = 0.8;
 
@@ -177,11 +170,9 @@ export class ShaderBackground implements BackgroundInstance {
   private readonly fxColour: BackgroundFxColour;
   private time = 0;
   private sound = 0;
-  private readonly soundMode: 'time' | 'shader';
 
   constructor(env: BackgroundEnv, options: ShaderBackgroundOptions) {
     this.period = options.period;
-    this.soundMode = options.sound;
     this.reactions = new ReactionStack(options.reaction);
     this.uLife.value = this.reactions.life;
     this.fxColour = new BackgroundFxColour(env.theme, env.fx);
@@ -283,15 +274,14 @@ export class ShaderBackground implements BackgroundInstance {
   update(frame: Readonly<BackgroundFrame>, input: InputSource): void {
     // The loudness the background follows eases in and out, so nothing jumps or flashes.
     this.sound += (frame.sound - this.sound) * (1 - Math.exp(-frame.dtReal * SOUND_EASE));
-    const boost = this.soundMode === 'time' ? 1 + SOUND_SPEED_GAIN * this.sound : 1;
     // The pattern clock is signed, so a reversed direction runs it backwards without a jump.
-    // Loud sound speeds it up; it still wraps at the period, so the loop stays seamless.
-    const advance = frame.dt * boost;
+    // Sound never changes it: loudness only reaches the shader.
+    const advance = frame.dt;
     this.time = wrap(this.time + advance, this.period);
     this.uTime.value = this.time;
     // Motion blur: the samples of a pixel spread over the time this frame advanced.
     this.uBlurSpan.value = this.motionBlur && frame.blur ? advance : 0;
-    this.uSound.value = this.soundMode === 'shader' ? this.sound : 0;
+    this.uSound.value = this.sound;
 
     // Smoothing and key effects use the capped, never negative clock.
     const dt = frame.dtReact;

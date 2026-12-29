@@ -51,7 +51,7 @@ export class SoundController {
     this.stream = new AudioStream({
       onFrame: (level, bass, mid, treble) => {
         // Sound sensitivity scales the numbers before anything reads them, so the beats, the
-        // loudness boost, Sound pulse and Sound hue all follow it. The store read allocates nothing.
+        // Sound level, Sound pulse and Sound hue all follow it. The store read allocates nothing.
         const gain = this.store.get().soundSensitivity;
         this.analyser.push(
           applyGain(level, gain),

@@ -355,6 +355,5 @@ export const SHEET_SCENE: RichOptions = {
   exposure: 1,
   depth: true,
   life: 3.8,
-  sound: 'shader',
   create: (palette, detail) => new SheetScene(palette, detail),
 };

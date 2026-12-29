@@ -17,6 +17,7 @@ import {
 } from 'three';
 import type { IUniform } from 'three';
 import { MAX_INSTANCES } from '../reactions.ts';
+import { DEEP_TUNNEL_SOUND_RIM, DEEP_TUNNEL_SOUND_SHEEN } from '../shaders.ts';
 import { PALETTE_GLSL } from './palette.ts';
 import { envelope } from './pulse.ts';
 import type { RichOptions, RichScene, SceneFrame } from './scene.ts';
@@ -98,6 +99,8 @@ precision highp float;
 ${PALETTE_GLSL}
 uniform float uTime;
 uniform float uScroll;
+// Eased loudness: it makes the rims and the sheen brighter.
+uniform float uLoud;
 uniform vec2 uRes;
 // Where the object is: centre (0 to 1), radius against the shorter side, and how much of it.
 uniform vec4 uObject;
@@ -145,7 +148,8 @@ void main() {
   vec3 h = safeNormalize(toCore + v);
   float gloss = pow(max(dot(n, h), 0.0), 26.0);
   float ripple = 0.65 + 0.35 * sin(vTheta * 7.0 + (vAhead + uScroll) * TAU * 7.0 / ${TUNNEL_LOOP.toFixed(1)});
-  col += uBright * gloss * ripple * mix(0.14, 0.26, ridge);
+  float sheen = 1.0 + ${DEEP_TUNNEL_SOUND_SHEEN.toFixed(2)} * uLoud;
+  col += uBright * gloss * ripple * mix(0.14, 0.26, ridge) * sheen;
   float streak = pow(max(cos(vTheta - a - 0.6), 0.0), 60.0)
     + 0.6 * pow(max(cos(vTheta + a * 0.7 + 2.3), 0.0), 140.0);
   float run = 0.55 + 0.45 * sin((vAhead + uScroll) * TAU * 10.0 / ${TUNNEL_LOOP.toFixed(1)} - uTime * ${rate(61)});
@@ -164,7 +168,8 @@ void main() {
   // Only the nearest rims are lit fully.
   rim *= mix(1.0, 0.34, smoothstep(3.0, 11.0, dist));
   float breathe = 0.75 + 0.25 * sin(vTheta * 3.0 + hash(mod(ring, 30.0)) * TAU + uTime * ${rate(18)});
-  col += mix(uBright, uHot, 0.3) * rim * breathe * 1.7;
+  col += mix(uBright, uHot, 0.3) * rim * breathe * 1.7
+    * (1.0 + ${DEEP_TUNNEL_SOUND_RIM.toFixed(2)} * uLoud);
 
   // The pulses: bands of light that run down the tunnel, never brighter together than one.
   float travel = 0.0;
@@ -305,6 +310,7 @@ class TunnelScene implements RichScene {
   private readonly shared = {
     uScroll: { value: 0 },
     uTime: { value: 0 },
+    uLoud: { value: 0 },
     uHeight: { value: 1 },
     uRes: { value: new Vector2(1, 1) },
     uObject: { value: new Vector4(0.5, 0.5, 0.3, 1) },
@@ -362,6 +368,7 @@ class TunnelScene implements RichScene {
       main.z * FAR_MAIN + bright.z * FAR_BRIGHT,
     );
     s.uTime.value = f.time;
+    s.uLoud.value = f.sound;
     s.uScroll.value = (f.time * TUNNEL_SPEED) % TUNNEL_LOOP;
     s.uObject.value.set(f.u, f.v, f.size, f.strength);
     s.uPulseCount.value = f.count;
@@ -392,6 +399,5 @@ export const TUNNEL_SCENE: RichOptions = {
   exposure: 0.95,
   depth: true,
   life: 3.05,
-  sound: 'time',
   create: (palette) => new TunnelScene(palette),
 };

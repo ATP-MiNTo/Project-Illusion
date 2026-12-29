@@ -11,6 +11,7 @@ import {
   RGBAFormat,
   UnsignedByteType,
 } from 'three';
+import { BLACK_HOLE_SOUND_RING, BLACK_HOLE_SOUND_WATER } from '../shaders.ts';
 import { HEAD_GLSL, LENS_GLSL, SHAPE_GLSL, VEIL_GLSL, WAVES_GLSL } from './black-hole-glsl.ts';
 
 const SIZE = 256;
@@ -224,7 +225,7 @@ vec3 ring(vec2 q, float px, float yw) {
   float thick = max(0.0058, 1.15 * px / RADIUS);
   float line = exp(-sq((x - 0.004) / thick)) * smoothstep(0.0, 0.11, height);
   light += line * 0.85;
-  light *= 1.0 + 0.15 * uLoud;
+  light *= 1.0 + ${BLACK_HOLE_SOUND_RING.toFixed(2)} * uLoud;
   float heat = 0.45 * exp(-max(x, 0.0) / 0.14) + line;
   vec3 col = ramp(light, heat);
 
@@ -383,7 +384,7 @@ vec3 whirlpool(vec2 q, float px, float depth, float leg, Waves wv) {
 #ifdef STORM
   light *= 0.88;
 #endif
-  return ramp(light * (1.0 + 0.2 * uLoud), heat);
+  return ramp(light * (1.0 + ${BLACK_HOLE_SOUND_WATER.toFixed(2)} * uLoud), heat);
 }
 
 vec3 water(vec2 q, float px, float depth, float yw) {

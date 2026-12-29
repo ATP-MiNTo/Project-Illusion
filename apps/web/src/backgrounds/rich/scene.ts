@@ -18,7 +18,7 @@ export interface SceneFrame {
   cursor: boolean;
   /** Reaction seconds since the scene was made: it stands still while paused and never goes back. */
   clock: number;
-  /** Eased loudness, 0 to 1. */
+  /** Eased loudness, 0 to 1. A scene uses it for the strength of its look, never for speed. */
   sound: number;
   /** Ages in seconds of the running key effects; only the first `count` are set. */
   readonly ages: Float32Array;
@@ -64,8 +64,6 @@ export interface RichOptions {
   readonly samples?: boolean;
   /** Reaction seconds one key effect lives. */
   readonly life: number;
-  /** What Sound level moves: the pattern clock, or the scene itself. */
-  readonly sound: 'time' | 'shader';
   create(
     palette: Readonly<Record<string, IUniform<Vector3>>>,
     detail: SceneDetail,

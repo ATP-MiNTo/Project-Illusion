@@ -577,9 +577,10 @@ and may press the background's key reaction (see [notifications.md](features/not
   With the cursor off, `present` stays false. With the keyboard off, presses are not queued and
   pending ones are cleared. Backgrounds are unchanged.
 - Sound: `ShaderBackground` gets the eased loudness in `BackgroundFrame.sound` (0 while Sound level
-  is off). A background reacts one of two ways, set in `registry.ts`: `time` (tunnel, moire, cafe,
-  Zollner, Fraser; the enchanted Deep tunnel and Stardust sea, and Gravity sheet moves more instead) advances the pattern clock by `dt x (1 + 1.125 x sound)`, still wrapped at the
-  period, and `shader` (grid, waves, scintillating) reads the `uSound` uniform. Beats come in as
+  is off). Loudness changes the strength of a look, never its speed: the pattern clock advances by
+  `dt` alone. Each background reads the eased loudness in its shader (`uSound`, or `uLoud` in the
+  enchanted scenes); the gains are in `backgrounds/shaders.ts`, except the Gravity sheet's heave.
+  Beats come in as
   `DomInputSource.pushBeat(x, y)`, which fills the same preallocated key queue, gated by
   `soundFrequency` and not by `keyboardReactions`. The registry also says which peak fires the
   reaction (`bass`, or `treble` for the scintillating grid). `ColourFx` has two more shared uniforms,

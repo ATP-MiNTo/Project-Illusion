@@ -222,7 +222,8 @@ Sound reactions (0.7.0): two tiles in the Reactions section, both off by default
 with a reason when the helper cannot capture system audio. They need the helper and use only
 numbers (loudness, bass, treble), never the sound itself.
 
-- Sound level: the background reacts to loudness, smoothly, never flashing.
+- Sound level: loudness makes the background's look stronger or weaker, smoothly, never flashing.
+  It never changes the speed.
 - Sound sensitivity: a slider in the Reactions section, from 0.25 to 2 with 1 in the middle (default 1), that
   scales the loudness, bass and treble before anything reacts, so quiet music can be made to react
   and loud music calmed.
@@ -232,14 +233,17 @@ numbers (loudness, bass, treble), never the sound itself.
 
 | Background | Sound level | Sound frequency |
 |---|---|---|
-| Hypnotic tunnel | Rings move faster, up to 2.125x | Bass beat starts the speed burst |
+| Hypnotic tunnel | Ring edges glow wider and brighter | Bass beat starts the speed burst |
 | Warped grid | Wobble grows by up to 120% | Bass beat ripples from the centre |
-| Moire rings | Second set drifts faster, up to 2.125x | Bass beat shrinks one ring |
+| Moire rings | Lines brighten and crossings glow | Bass beat shrinks one ring |
 | Op-art waves | Waves grow taller by up to 90% | Bass beat sends a crest |
-| Cafe wall | Rows slide faster, up to 2.125x | Bass beat slides one row |
+| Cafe wall | Light tiles brighten and mortar thickens | Bass beat slides one row |
 | Scintillating grid | Discs brighten slowly | Treble peak starts a sparkle burst |
-| Zollner lines | Hatching travels faster, up to 2.125x | Bass beat flips one band |
-| Fraser spiral | Rings turn faster, up to 2.125x | Bass beat gives the spin kick |
+| Zollner lines | Hatches grow thicker and longer | Bass beat flips one band |
+| Fraser spiral | Dashes tilt more and thicken | Bass beat gives the spin kick |
+
+With Enchant, the Deep tunnel's rims glow brighter, the Stardust sea's waves grow taller and its
+crests brighter, the Gravity sheet heaves more and the Black hole brightens.
 
 A background whose motion slider is 0 is frozen and ignores sound, like key presses. Sound pauses
 at Low quality and while the tab is hidden. Details: [sound](features/sound.md).

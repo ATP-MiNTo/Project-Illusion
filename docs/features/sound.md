@@ -74,7 +74,7 @@ constant, and held at the base with no fresh sound or with reduced motion.
    when the request closes.
 4. Sound sensitivity: each frame from the stream is multiplied by `soundSensitivity` (loudness,
    bass, mid and treble each) and passed through the soft curve to 0 to 1 (`applyGain`) before `SoundAnalyser.push`, so beats,
-   the loudness boost, Sound pulse and Sound hue all follow it, and a change applies from the next
+   the Sound level strength, Sound pulse and Sound hue all follow it, and a change applies from the next
    frame. The gain is read from the store, so nothing is allocated. The helper sends the
    unscaled numbers. The Sound sensitivity slider (Reactions section; shown only while Sound level or Sound frequency is on, with its "Off" status line, 0.28.0) has 1x in the middle of its track (see
    [app-shell.md](app-shell.md)).
@@ -139,10 +139,15 @@ without a shell, with fixed arguments. No network.
 
 ## Rules and invariants
 
-The enchanted versions follow the same settings and beats: Deep tunnel and Stardust sea speed up
-with Sound level, Gravity sheet heaves more, and a bass beat starts their key effect (see
-[rich-effects.md](rich-effects.md)). The Black hole flows faster and brightens with Sound level, and a
-bass beat sends a space ripple.
+Loudness changes strength, never speed. Sound level may only make a background's look stronger or
+weaker: it never changes the pattern clock, phase, scroll or drift. It may scale how far a pattern
+bends (grid wobble, wave height, sheet heave). At silence the picture is the same as with Sound level
+off. What each background does is in [backgrounds.md](backgrounds.md).
+
+The enchanted versions follow the same settings and beats: Deep tunnel's rims glow brighter, Stardust
+sea's waves grow taller and its crests brighter, Gravity sheet heaves more, and a bass beat starts
+their key effect (see [rich-effects.md](rich-effects.md)). The Black hole brightens with Sound level,
+and a bass beat sends a space ripple.
 
 - Zero trust: the audio paths get exactly the checks of a media state `GET` (path allow-list,
   single Host, `GET` only, `OPTIONS` 405, no query, `X-Illusion-Client: 1`, `Origin` when present
@@ -153,8 +158,8 @@ bass beat sends a space ripple.
   the server closes or the process exits, and restarts at most once every 30 s after a crash.
   Its stdin accepts no commands; it is only used to see that the helper is gone. Audio values are
   never logged, stored or sent beyond the page.
-- Sound level (the pattern speeds up by a factor of up to 2.125, or reacts in the shader, always from
-  the eased loudness, so nothing jumps) and Sound frequency never run at background speed 0: a frozen
+- Sound level (the shader changes the strength of the look, always from the eased loudness, so
+  nothing jumps) and Sound frequency never run at background speed 0: a frozen
   background ignores sound, like key presses. Reduced motion holds the colour, so sound does not move
   it.
 - Sound frequency: a bass beat (the scintillating grid: a treble peak) calls
@@ -184,6 +189,10 @@ within 2 s, restart gap, server close), the macOS hash folder and ownership chec
 (attack and release, freshness) and the beat detector (rate at most 2 a second), Low pausing the
 stream, hidden tab pausing it, backoff 2, 4, 8 to 30 s, the sound switches disabled with each reason,
 and Playwright with a fake audio helper for the reactions and the per-layer sound colour switches.
+
+Written: [sound-level.spec.ts](../../e2e/sound-level.spec.ts) fakes a loud stream on every plain and
+enchanted background. It reads the uniforms sent to WebGL and checks that the loudness arrives and
+the pattern clock keeps its speed.
 
 ## Known gaps and decisions
 
