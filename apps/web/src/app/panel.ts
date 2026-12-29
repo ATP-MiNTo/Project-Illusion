@@ -1400,8 +1400,8 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const motionPage = plain(
     'Motion',
     motionTarget.root,
-    half('object', objectMotion, rotation.root, objectColourMotion),
-    half('background', backgroundMotion, direction.root, backgroundColourMotion),
+    half('object', rotation.root, objectMotion, objectColourMotion),
+    half('background', direction.root, backgroundMotion, backgroundColourMotion),
   );
   const motionObjectHalf = motionPage.querySelector('.for-object') as HTMLElement;
   const effectsObjectHalf = half(

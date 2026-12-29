@@ -69,7 +69,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 - Motion: a "Settings for" Object or Background control; the motion slider of that layer and its "Colour speed"
   slider, shown only while that layer's Breathe or Rainbow is on. The Object half also has the
   object direction control ("Swivel" for the cube, "Wheel" for the shapes) and the Background half the
-  Direction control (section 5.3), each between the motion slider and Colour speed
+  Direction control (section 5.3), each right under "Settings for", above the motion slider
 - Effects: the same "Settings for" control, then picture tiles that switch on and off: Breathe,
   Rainbow, White dwarf, Liquid, Stardust, Gravity, Floating, Aura, Swivel (only while the cube is selected), Wheel (only while the triangle, square or pentagon is selected), Sound pulse and Sound hue for the object (section 5.2), Breathe,
   Rainbow, Sound pulse and Sound hue for the background (after its "Enchant" tile, greyed with a note on a background without it, section 5.3), and that layer's "Sound sensitivity" slider

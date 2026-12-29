@@ -15,6 +15,11 @@ compatible) the major number.
 - The eye button that hides the object is back beside the Shape heading. The new menu in 1.3.0 had
   removed it by mistake. It replaces the "Hide the object" switch.
 
+### Changed
+
+- On the Motion page the direction control sits right under "Settings for", above the motion slider,
+  for both the object and the background.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
