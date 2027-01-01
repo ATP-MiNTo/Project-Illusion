@@ -40,8 +40,11 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
-/// How often the wallpaper reads the desktop state.
-const POLL_EVERY: Duration = Duration::from_secs(2);
+/// How often the wallpaper reads the desktop state. Windows looks more often, so it sees soon
+/// that the desktop shows again.
+const POLL_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 500 } else { 2000 });
+/// The attach and monitor checks run on every this many readings: every 2 s on each system.
+const UPKEEP_TICKS: u32 = if cfg!(windows) { 4 } else { 1 };
 /// The longest a mode switch waits for the old window to go before it builds the new one.
 const DESTROY_WAIT: Duration = Duration::from_secs(2);
 
@@ -62,6 +65,7 @@ impl Poller {
         let signal = Arc::clone(&stop);
         std::thread::spawn(move || {
             let (flag, wake) = &*signal;
+            let mut ticks = 0u32;
             loop {
                 {
                     let guard = flag
@@ -85,8 +89,12 @@ impl Poller {
                     break;
                 }
                 desktop.app.set_detected(detected);
-                desktop.keep_attached();
-                desktop.check_screens();
+                ticks += 1;
+                if ticks == UPKEEP_TICKS {
+                    ticks = 0;
+                    desktop.keep_attached();
+                    desktop.check_screens();
+                }
             }
         });
         Self { stop }
@@ -462,7 +470,7 @@ impl Desktop {
     }
 
     /// The poller's check: when the monitors differ from what the windows were built for, queue
-    /// one rebuild. One monitor read for each tick.
+    /// one rebuild. One monitor read for each check.
     fn check_screens(self: &Arc<Self>) {
         let now = self.read_screens();
         if !now.is_empty() && screens::signature(&now) != self.screens_sig.load(Ordering::SeqCst) {

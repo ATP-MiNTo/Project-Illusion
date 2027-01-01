@@ -70,7 +70,7 @@ says which level Auto is running (inside the scene only).
 
 ## Rules and invariants
 
-Background mode (0.21.0, see [background-mode.md](background-mode.md)): the wallpaper page calls `governor.setCap(level)` (`setCap(null)` removes it): High with one or two wallpaper windows and Medium with three or more (see [screens.md](screens.md)), so Auto never goes above that level (the ladder's Very high step is skipped, and with Medium the High step too); a manual Very high or Ultra is left alone. Before 0.25.0 this was the boolean `setCapHigh`. It is runtime only and never saved. The frame loop has a second cap (`setSlowCap`, 10 fps) that the wallpaper sets while a window covers the desktop; the loop uses the lower of it and the level's cap. The wallpaper also stops the loop (and the sound capture) while paused. Neither changes any saved setting.
+Background mode (0.21.0, see [background-mode.md](background-mode.md)): the wallpaper page calls `governor.setCap(level)` (`setCap(null)` removes it): High with one or two wallpaper windows and Medium with three or more (see [screens.md](screens.md)), so Auto never goes above that level (the ladder's Very high step is skipped, and with Medium the High step too); a manual Very high or Ultra is left alone. Before 0.25.0 this was the boolean `setCapHigh`. It is runtime only and never saved. The frame loop has a second cap that the wallpaper asks for (`setSlow`) while windows cover the desktop; it eases down to 10 fps and back (`SlowEase` in `slow-ease.ts`, timing in [background-mode.md](background-mode.md)) and the loop uses the lower of it and the level's cap. The wallpaper also stops the loop (and the sound capture) while paused. Neither changes any saved setting.
 
 See TECH_SPEC section 6. A frame sample is sent only for a frame the loop actually drew while
 something animated: a motion speed above 0 (reduced motion counts as speed 0), a colour or effect
@@ -78,8 +78,8 @@ animation (breathe, rainbow, sound colour), the star look or a background slant 
 the glow easing. A redraw with nothing animating, a frame during a live thumbnail preview or a
 thumbnail draw, and a frame that took longer than `MAX_SAMPLE_MS` (1000 ms in `loop.ts`) are not
 sent: such a frame is a stall (a shader compile, a long idle gap, a paused window), not load, and
-one of them would add its whole length to the overload time and drop Auto a step. Frames held back by the slow cap (a covered wallpaper)
-are not sent either, so Auto does not drop for them. The governor
+one of them would add its whole length to the overload time and drop Auto a step. Frames held back by the slow cap (a covered wallpaper), easing included,
+are not sent either, so Auto does not drop for them; when the cap has eased away the governor is disturbed, as after a resize. The governor
 also ignores samples while hidden and for 2 s after a resize, tab return or level change. A frame sample is the time between rendered frames; overload is a frame over 1.5 times the
 level's budget (55 fps for Very high). Frame-driven lowering never goes below Low (the offset is capped and re-clamped when readings lower
 the level), so recovery takes one calm period per step actually taken. The governor is a plain mutable class with no allocation per frame
@@ -90,7 +90,7 @@ and takes time as an argument.
 Present: Vitest in `packages/quality/src/*.test.ts` (`pnpm test`): the level table, every CPU and
 memory threshold, the raise margin and readings, power rules, manual Very high and Ultra without mains
 power, `setCap` (High, Medium, moving between caps, off, Ultra as no cap), compute pressure, the overload and calm timers, the failed-lift back-off and its
-cap, and the ignore windows after a change and a disturb.
+cap, the ignore windows after a change and a disturb, and the slow ease (`slow-ease.test.ts`).
 
 Playwright: [quality-switch.spec.ts](../../e2e/quality-switch.spec.ts) checks that a level change and a
 window resize draw over the cleared canvas before the next animation frame.

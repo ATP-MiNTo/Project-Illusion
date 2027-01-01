@@ -106,15 +106,83 @@ pub fn desktop_locked(opened: bool, name: Option<&str>) -> bool {
     !opened || name.is_some_and(|n| !n.eq_ignore_ascii_case("Default"))
 }
 
-/// Whether `window` covers all of `area`, give or take `tolerance` pixels on each edge (a
-/// maximised window overhangs its work area by the border).
-pub fn covers(window: Rect, area: Rect, tolerance: i32) -> bool {
-    area.width() > 0
-        && area.height() > 0
-        && window.left <= area.left + tolerance
-        && window.top <= area.top + tolerance
-        && window.right >= area.right - tolerance
-        && window.bottom >= area.bottom - tolerance
+/// The part of an area that no window covers yet, as rectangles that do not overlap.
+#[derive(Clone, Debug)]
+pub struct Uncovered {
+    pieces: Vec<Rect>,
+    /// An empty area is never covered.
+    had_area: bool,
+}
+
+impl Uncovered {
+    pub fn new(area: Rect) -> Self {
+        let had_area = area.width() > 0 && area.height() > 0;
+        Self {
+            pieces: if had_area { vec![area] } else { Vec::new() },
+            had_area,
+        }
+    }
+
+    /// Takes away what `window`, grown by `grow` pixels on each edge, lies over. The growth
+    /// closes the sliver that border rounding leaves between two snapped windows.
+    pub fn subtract(&mut self, window: Rect, grow: i32) {
+        if window.width() <= 0 || window.height() <= 0 {
+            return;
+        }
+        let w = Rect::new(
+            window.left.saturating_sub(grow),
+            window.top.saturating_sub(grow),
+            window.right.saturating_add(grow),
+            window.bottom.saturating_add(grow),
+        );
+        // Backwards, so the strips added at the end are not looked at again.
+        for i in (0..self.pieces.len()).rev() {
+            let p = self.pieces[i];
+            if p.overlap(&w) == 0 {
+                continue;
+            }
+            self.pieces.swap_remove(i);
+            // Above and below the window, over the piece's whole width.
+            if p.top < w.top {
+                self.pieces.push(Rect::new(p.left, p.top, p.right, w.top));
+            }
+            if w.bottom < p.bottom {
+                self.pieces
+                    .push(Rect::new(p.left, w.bottom, p.right, p.bottom));
+            }
+            // Left and right of it, between those two.
+            let (top, bottom) = (p.top.max(w.top), p.bottom.min(w.bottom));
+            if p.left < w.left {
+                self.pieces.push(Rect::new(p.left, top, w.left, bottom));
+            }
+            if w.right < p.right {
+                self.pieces.push(Rect::new(w.right, top, p.right, bottom));
+            }
+        }
+    }
+
+    /// Whether nothing of a non-empty area is left.
+    pub fn is_covered(&self) -> bool {
+        self.had_area && self.pieces.is_empty()
+    }
+}
+
+/// Window classes of the Windows shell (the desktop, the taskbar, Alt+Tab, Task View, snap,
+/// Start, Search and notifications). They do not count as covering the desktop. Exact names.
+/// Store apps are `ApplicationFrameWindow`, which is not one of them.
+pub fn is_shell_surface(class: &str) -> bool {
+    matches!(
+        class,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "TaskSwitcherWnd"
+            | "ForegroundStaging"
+            | "Windows.UI.Core.CoreWindow"
+    )
 }
 
 /// Whether the window's bounds are exactly the display's (a full-screen window).
@@ -303,14 +371,93 @@ mod tests {
         assert!(desktop_locked(false, Some("Default")));
     }
 
+    const WORK: Rect = Rect::new(0, 0, 1920, 1040);
+
+    fn covered_by(windows: &[Rect]) -> bool {
+        let mut left = Uncovered::new(WORK);
+        for window in windows {
+            left.subtract(*window, 4);
+        }
+        left.is_covered()
+    }
+
     #[test]
-    fn covering_the_work_area() {
-        let work = Rect::new(0, 0, 1920, 1040);
-        assert!(covers(Rect::new(-8, -8, 1928, 1048), work, 2));
-        assert!(covers(work, work, 0));
-        assert!(!covers(Rect::new(100, 100, 1500, 900), work, 2));
-        assert!(!covers(Rect::new(0, 0, 1920, 1000), work, 2));
-        assert!(!covers(work, Rect::new(0, 0, 0, 0), 2), "empty area");
+    fn one_window_over_the_work_area() {
+        assert!(!covered_by(&[]));
+        assert!(covered_by(&[WORK]));
+        assert!(covered_by(&[Rect::new(-8, -8, 1928, 1048)]));
+        assert!(!covered_by(&[Rect::new(100, 100, 1500, 900)]));
+        assert!(!covered_by(&[Rect::new(0, 0, 1920, 1000)]));
+        assert!(!covered_by(&[Rect::new(0, 0, 960, 1040)]), "left half");
+    }
+
+    #[test]
+    fn windows_together_cover_the_work_area() {
+        let left = Rect::new(0, 0, 960, 1040);
+        assert!(covered_by(&[left, Rect::new(960, 0, 1920, 1040)]));
+        assert!(covered_by(&[
+            Rect::new(0, 0, 1200, 1040),
+            Rect::new(700, -50, 2000, 1100)
+        ]));
+        assert!(covered_by(&[
+            Rect::new(0, 0, 960, 520),
+            Rect::new(960, 0, 1920, 520),
+            Rect::new(0, 520, 960, 1040),
+            Rect::new(960, 520, 1920, 1040),
+        ]));
+        // A window in the middle and a frame of four around it.
+        assert!(covered_by(&[
+            Rect::new(300, 200, 1600, 800),
+            Rect::new(0, 0, 1920, 200),
+            Rect::new(0, 800, 1920, 1040),
+            Rect::new(0, 200, 300, 800),
+            Rect::new(1600, 200, 1920, 800),
+        ]));
+    }
+
+    #[test]
+    fn a_gap_wider_than_the_tolerance_leaves_the_desktop_visible() {
+        let left = Rect::new(0, 0, 960, 1040);
+        // 8 px is what the growth of the two windows closes.
+        assert!(covered_by(&[left, Rect::new(968, 0, 1920, 1040)]));
+        assert!(!covered_by(&[left, Rect::new(969, 0, 1920, 1040)]));
+    }
+
+    #[test]
+    fn windows_outside_the_area_and_empty_ones_take_nothing() {
+        assert!(!covered_by(&[Rect::new(1920, 0, 3840, 1040)]));
+        assert!(!covered_by(&[Rect::new(-1920, 0, -100, 1040)]));
+        assert!(!covered_by(&[Rect::new(500, 500, 500, 500)]));
+        let mut none = Uncovered::new(Rect::new(0, 0, 0, 0));
+        assert!(!none.is_covered(), "empty area");
+        none.subtract(WORK, 4);
+        assert!(!none.is_covered(), "empty area");
+    }
+
+    #[test]
+    fn shell_surfaces_by_exact_class_name() {
+        for class in [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "XamlExplorerHostIslandWindow",
+            "MultitaskingViewFrame",
+            "TaskSwitcherWnd",
+            "ForegroundStaging",
+            "Windows.UI.Core.CoreWindow",
+        ] {
+            assert!(is_shell_surface(class), "{class}");
+        }
+        for class in [
+            "ApplicationFrameWindow",
+            "Chrome_WidgetWin_1",
+            "progman",
+            "WorkerW2",
+            "",
+        ] {
+            assert!(!is_shell_surface(class), "{class}");
+        }
     }
 
     #[test]

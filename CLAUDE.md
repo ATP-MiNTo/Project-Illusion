@@ -144,8 +144,8 @@ Not yet present, because those tests are deferred: `test:scripts`.
   locked), on Windows in background mode only by one display power request
   (`PowerCreateRequest`), both in-process. The screensaver adds no hold.
 - Background mode (Windows and macOS) runs one polling thread, only while the
-  wallpaper shows, that reads whether a full-screen app runs, the screen is locked or a window
-  covers the desktop, with in-process system calls, no shell and no child. It never reads, keeps or
+  wallpaper shows, that reads whether a full-screen app runs, the screen is locked or windows
+  cover the desktop, with in-process system calls, no shell and no child. It never reads, keeps or
   logs a window title. `GET /api/app/stream` is one at a time (a new one ends the old one), with a
   heartbeat timer that exists only while it is open and at most 20 lines waiting, and is ended when
   the server closes. The mode switch is rate limited (one in 2 s).

@@ -1,3 +1,4 @@
+import { SlowEase } from '@pi/quality';
 import type { AppStore } from '../store/state.ts';
 import {
   effectiveBackgroundSpeed,
@@ -34,6 +35,8 @@ export interface LoopHooks {
   onFrameSample(dtMs: number, nowMs: number): void;
   /** Runs the one live thumbnail preview, if any. Returns true while it is running. */
   stepPreview(dtSeconds: number): boolean;
+  /** The slow cap has just eased away: the frame rate is back to the quality level's. */
+  onSlowEnd(nowMs: number): void;
 }
 
 /**
@@ -49,8 +52,12 @@ export class FrameLoop {
   private accumulated = 0;
   /** The quality level's cap, as milliseconds per frame (0 for none). */
   private baseInterval = 1000 / 60;
-  /** A lower cap held by the wallpaper while a window covers the desktop (0 for none). */
+  /** A lower cap, eased in and out while windows cover the wallpaper (0 for none). */
   private slowInterval = 0;
+  private slowWanted = false;
+  private readonly slowEase = new SlowEase();
+  /** The display's smoothed time between animation frames, read while nothing is slowed. */
+  private rafInterval = 1000 / 60;
   private interval = 1000 / 60;
   private dirty = true;
   private running = false;
@@ -90,12 +97,12 @@ export class FrameLoop {
     this.applyCaps();
   }
 
-  /** A second, lower cap on top of the quality level's one (0 lifts it). */
-  setSlowCap(fps: number): void {
-    const next = fps > 0 ? 1000 / fps : 0;
-    if (next === this.slowInterval) return;
-    this.slowInterval = next;
-    this.applyCaps();
+  /**
+   * Whether the wallpaper wants the slow cap. It only sets the aim: the frame callback eases the
+   * second, lower cap in and out (see `SlowEase`).
+   */
+  setSlow(slow: boolean): void {
+    this.slowWanted = slow;
   }
 
   private applyCaps(): void {
@@ -130,8 +137,11 @@ export class FrameLoop {
 
   private readonly tick = (now: number): void => {
     this.raf = requestAnimationFrame(this.tick);
-    this.accumulated += now - this.lastRaf;
+    const since = now - this.lastRaf;
+    this.accumulated += since;
     this.lastRaf = now;
+    // Before the cap check, so the ease also advances on ticks that draw nothing.
+    this.stepSlow(since, now);
     if (this.interval > 0) {
       if (this.accumulated < this.interval - 1) return;
       this.accumulated = Math.max(0, this.accumulated - this.interval);
@@ -142,7 +152,9 @@ export class FrameLoop {
 
     const elapsed = now - this.lastRender;
     this.lastRender = now;
-    const dtMs = Math.min(elapsed, MAX_DT_MS);
+    // Frames at the slow cap come about 100 ms apart, some a little later: without the extra room
+    // the motion would fall behind the clock.
+    const dtMs = Math.min(elapsed, Math.max(MAX_DT_MS, this.interval * 1.5));
     const dt = dtMs / 1000;
 
     const s = this.store.get();
@@ -239,9 +251,26 @@ export class FrameLoop {
     this.input.clearKeys();
     this.stage.place(this.placement);
     this.viewport.render(!s.hidden, this.stage.box);
-    // Frames held back by the slow cap (a covered wallpaper) say nothing about the load.
-    const slowed = this.slowInterval > this.baseInterval;
-    if (animating && !previewing && !slowed && elapsed <= MAX_SAMPLE_MS)
+    // Frames held back by the slow cap (a covered wallpaper), easing included, say nothing about
+    // the load.
+    if (animating && !previewing && !this.slowEase.active && elapsed <= MAX_SAMPLE_MS)
       this.hooks.onFrameSample(elapsed, now);
   };
+
+  /**
+   * Steps the slow cap by the real time since the last animation frame. The time the loop was
+   * stopped is not in it (the clock starts again), and a stall counts as one short step. Changes
+   * of this cap keep `accumulated`, or each tick of an ease would starve the frames.
+   */
+  private stepSlow(sinceMs: number, nowMs: number): void {
+    const wasActive = this.slowEase.active;
+    if (!wasActive && sinceMs > 0 && sinceMs <= MAX_DT_MS) {
+      this.rafInterval += (sinceMs - this.rafInterval) * 0.1;
+    }
+    const top = 1000 / (this.baseInterval > 0 ? this.baseInterval : this.rafInterval);
+    const cap = this.slowEase.step(Math.min(sinceMs, MAX_DT_MS), this.slowWanted, top);
+    this.slowInterval = cap > 0 ? 1000 / cap : 0;
+    this.interval = Math.max(this.baseInterval, this.slowInterval);
+    if (wasActive && !this.slowEase.active) this.hooks.onSlowEnd(nowMs);
+  }
 }

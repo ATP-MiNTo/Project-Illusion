@@ -8,6 +8,21 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.5.1] - 2026-12-29
+
+### Fixed
+
+- Windows, background mode: pressing Alt+Tab no longer slows the wallpaper down while part of the
+  desktop is still visible. Start, Search, Task View and the other Windows panels do not slow it
+  either. It now slows only when windows hide the whole desktop of the main screen, one window or
+  several together.
+
+### Changed
+
+- "Slow down when windows cover the desktop" is now gradual. The desktop must stay covered for 2
+  seconds, so quickly opening and closing an app changes nothing; the frame rate then eases down
+  over 2 seconds and comes back over 1 second.
+
 ## [1.5.0] - 2026-12-29
 
 ### Added

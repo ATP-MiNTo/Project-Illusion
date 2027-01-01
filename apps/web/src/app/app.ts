@@ -444,6 +444,10 @@ export function startApp(
     onFrameSample: (dtMs, nowMs) => {
       quality.frameSample(dtMs, nowMs);
     },
+    onSlowEnd: (nowMs) => {
+      // The graphics card may need a moment to speed up again: take no samples yet.
+      quality.disturb(nowMs);
+    },
     stepPreview: (dt) => thumbs?.step(dt, store.get().panelOpen && panelSettled) ?? false,
   });
   late.quality = quality;
