@@ -1,10 +1,11 @@
+import { MODELS_MAX, MODELS_MAX_TRIANGLES } from '@pi/geometry';
 import type { GlbFailure } from '@pi/geometry';
 import { cleanText } from '@pi/schema';
 import { MODEL_NAME_MAX } from '../persistence/model-store.ts';
 import { el, icon } from './dom.ts';
 import type { Child } from './dom.ts';
 
-export type RefusalReason = GlbFailure | 'unreadable';
+export type RefusalReason = GlbFailure | 'unreadable' | 'full-count' | 'full-total';
 
 /** Why a file can't be used: a short reason and one sentence. */
 const REASONS: Readonly<Record<RefusalReason, readonly [string, string]>> = {
@@ -24,7 +25,18 @@ const REASONS: Readonly<Record<RefusalReason, readonly [string, string]>> = {
   'too-complex': ['Too complex', 'It has too many parts.'],
   empty: ['No 3D shape', "There's no solid surface in it to show."],
   unreadable: ["Can't be read", "Your computer couldn't open this file."],
+  'full-count': [`You already have ${String(MODELS_MAX)} objects`, 'Right-click one to delete it.'],
+  'full-total': [
+    'Too many triangles in total',
+    `Your objects can have ${MODELS_MAX_TRIANGLES.toLocaleString('en-US')} triangles together. Right-click one to delete it.`,
+  ],
 };
+
+/** The same words where there is no room after all: another window added one meanwhile. */
+export function fullMessage(full: 'count' | 'total'): string {
+  const [short, sentence] = REASONS[`full-${full}`];
+  return `${short}. ${sentence}`;
+}
 
 function button(text: string, kind = ''): HTMLButtonElement {
   return el('button', { class: `update-btn ${kind}`.trim(), text, attrs: { type: 'button' } });
@@ -128,20 +140,23 @@ function setBusy(dialog: Dialog, on: boolean): void {
   for (const each of dialog.root.querySelectorAll('button')) each.disabled = on;
 }
 
+/** Stores the name; resolves to null, or to why it could not. */
+type Store = (name: string) => Promise<string | null>;
+
 /**
  * Enter saves, and an empty field saves the placeholder's name. The dialog stays open, and says
- * so, if storing fails.
+ * why, if storing fails.
  */
-function wireForm(dialog: Dialog, form: NameForm, store: (name: string) => Promise<boolean>): void {
+function wireForm(dialog: Dialog, form: NameForm, store: Store): void {
   const { input, status, cancel, save } = form;
   const submit = async (): Promise<void> => {
     if (dialog.busy) return;
     setBusy(dialog, true);
     status.textContent = '';
-    const stored = await store(cleanText(input.value, MODEL_NAME_MAX) ?? input.placeholder);
+    const failure = await store(cleanText(input.value, MODEL_NAME_MAX) ?? input.placeholder);
     setBusy(dialog, false);
-    if (stored) dialog.root.close();
-    else status.textContent = "Your object couldn't be saved.";
+    if (failure === null) dialog.root.close();
+    else status.textContent = failure;
   };
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
@@ -162,7 +177,7 @@ export function openAddDialog(o: {
   /** The name used when the field is left empty. */
   readonly suggested: string;
   readonly triangles: number;
-  save(name: string): Promise<boolean>;
+  readonly save: Store;
 }): void {
   const form = nameForm('', o.suggested);
   const count = `${o.triangles.toLocaleString('en-US')} ${o.triangles === 1 ? 'triangle' : 'triangles'}`;
@@ -179,7 +194,7 @@ export function openAddDialog(o: {
       el('div', { class: 'update-actions' }, form.cancel, form.save),
     ],
   );
-  wireForm(dialog, form, (name) => o.save(name));
+  wireForm(dialog, form, o.save);
   dialog.open(form.input);
 }
 
@@ -218,40 +233,18 @@ export function openRefusedDialog(o: {
   dialog.open(close);
 }
 
-/** For the model that is there: rename it, remove it or choose another file. */
-export function openEditDialog(o: {
+/** For a model that is there: its name. */
+export function openRenameDialog(o: {
   readonly returnTo: HTMLElement;
   readonly name: string;
-  save(name: string): Promise<boolean>;
-  remove(): Promise<boolean>;
-  chooseAgain(): void;
+  readonly save: Store;
 }): void {
   const form = nameForm(o.name, o.name);
-  const remove = button('Remove', 'update-danger');
-  const again = button('Choose another file');
   const dialog = createDialog(
     o.returnTo,
-    ['Your object'],
-    [
-      form.input,
-      form.status,
-      el('div', { class: 'update-actions' }, remove, again, form.cancel, form.save),
-    ],
+    ['Rename object'],
+    [form.input, form.status, el('div', { class: 'update-actions' }, form.cancel, form.save)],
   );
-  wireForm(dialog, form, (name) => o.save(name));
-  remove.addEventListener('click', () => {
-    if (dialog.busy) return;
-    setBusy(dialog, true);
-    void o.remove().then((gone) => {
-      setBusy(dialog, false);
-      if (gone) dialog.root.close();
-      else form.status.textContent = "Your object couldn't be removed.";
-    });
-  });
-  again.addEventListener('click', () => {
-    if (dialog.busy) return;
-    dialog.root.close();
-    o.chooseAgain();
-  });
+  wireForm(dialog, form, o.save);
   dialog.open(form.input);
 }

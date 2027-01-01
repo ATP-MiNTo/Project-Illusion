@@ -1,5 +1,6 @@
 import { Matrix4 } from 'three';
-import type { BackgroundId, FinishId, ObjectId } from '@pi/schema';
+import { isModelId } from '@pi/schema';
+import type { BackgroundId, FinishId, ModelId, ObjectId } from '@pi/schema';
 import { drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import type {
   BackgroundEntry,
@@ -218,14 +219,15 @@ export class Stage {
     this.applyFinish();
   }
 
-  /** Your own model changed: the live object is made again if it is the one showing it. */
-  modelChanged(): void {
-    if (this.objectId !== 'custom' || !this.object) return;
+  /** These models of yours changed (null: first read): the live object is made again if one. */
+  modelsChanged(ids: readonly ModelId[] | null): void {
+    const id = this.objectId;
+    if (!this.object || !isModelId(id) || ids?.includes(id) === false) return;
     this.clearFinish();
     this.viewport.objectScene.remove(this.object.root);
     this.object.dispose();
     this.object = null;
-    this.setObject('custom');
+    this.setObject(id);
   }
 
   /** The strength of the object's reflection on the black hole and on its Liquid finish. */
@@ -273,8 +275,7 @@ export class Stage {
   private applyFinish(): void {
     const object = this.object;
     if (!object) return;
-    const plain = this.params.rich === 'classic' || !this.entry?.finishes;
-    const want = plain ? 'none' : this.finish;
+    const want = this.params.rich === 'classic' ? 'none' : this.finish;
     if (want === this.shown) {
       if (!this.dust) return;
       const amount = this.amount();

@@ -190,7 +190,7 @@ Not yet present, because those tests are deferred: `test:scripts`.
 `packages/*` are pure: no DOM, no Node APIs, no Three.js, no storage, no clock. Time is passed in.
 Only `services/system-helper` reads the operating system. Only `persistence/` touches
 `localStorage`. Backgrounds read `InputSource`, never DOM events. The one other store is the imported
-model's mesh and name in IndexedDB (`persistence/model-store.ts`).
+models' meshes and names in IndexedDB (`persistence/model-store.ts`).
 
 ## Testing
 

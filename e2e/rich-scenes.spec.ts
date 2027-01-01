@@ -105,6 +105,9 @@ test('Enchant greys out on another background and keeps its value', async ({ pag
 test('an enchanted background runs through reactions, level changes and a lost context', async ({
   page,
 }) => {
+  // Software WebGL on a slow machine: a small picture, and room for it.
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 800, height: 600 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await seed(page, { quality: 'high', background: 'grid', enchant: true, gravity: true });
   await page.goto('/');
@@ -226,7 +229,8 @@ const settle = (page: Page): Promise<void> =>
 
 for (const finish of ['Liquid', 'Stardust'] as const) {
   test(`${finish} draws on every object`, async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
+    await page.setViewportSize({ width: 800, height: 600 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await seed(page, { quality: 'high', background: 'tunnel', enchant: true, cubeSpin: true });
     await page.goto('/');

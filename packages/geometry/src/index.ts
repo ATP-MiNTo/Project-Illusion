@@ -25,7 +25,11 @@ export {
   GLB_MAX_BYTES,
   MODEL_MAX_TRIANGLES,
   MODEL_MAX_VERTICES,
+  MODELS_MAX,
+  MODELS_MAX_TRIANGLES,
+  modelsFull,
   checkModelMesh,
   parseGlb,
 } from './glb.ts';
 export type { GlbFailure, GlbResult, ModelMesh } from './glb.ts';
+export { sampleModelDust } from './model-dust.ts';

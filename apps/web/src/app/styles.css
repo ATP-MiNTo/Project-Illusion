@@ -539,11 +539,6 @@ button {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* With your own object there are seven. */
-.picker-row.is-object.has-custom {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-
 .picker-row.is-dragging {
   cursor: grabbing;
   user-select: none;
@@ -1817,6 +1812,15 @@ html.settings-window #app {
   cursor: not-allowed;
 }
 
+/* A model tile's right-click menu: the same look, at the pointer. */
+.model-menu {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 20;
+  min-width: 140px;
+}
+
 /* The Customise studio: wider than Home, clamped to the window. */
 .panel.is-studio {
   width: min(600px, calc(100vw - 24px));
@@ -2518,10 +2522,6 @@ html.settings-window #app {
   opacity: 1;
 }
 
-.model-dialog .update-danger {
-  margin-right: auto;
-}
-
 .model-refused {
   display: flex;
   align-items: center;
@@ -2674,10 +2674,6 @@ html.settings-dragging .shell {
   .picker-row.is-background,
   .effect-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .picker-row.is-object.has-custom {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

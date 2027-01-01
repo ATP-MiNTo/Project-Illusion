@@ -1,8 +1,10 @@
 import { buildPentagon, buildRhombus, buildSquare, buildTriangle } from '@pi/geometry';
 import type { Shape } from '@pi/geometry';
-import type { ObjectId } from '@pi/schema';
+import { isModelId } from '@pi/schema';
+import type { ModelId, ObjectId } from '@pi/schema';
 import { CubeObject } from './cube-object.ts';
-import { customMesh, customName, customState } from './custom-model.ts';
+import { customModel, customModels, modelsLoaded } from './custom-model.ts';
+import { MODEL_NAME_DEFAULT } from '../persistence/model-store.ts';
 import { MobiusObject } from './mobius-object.ts';
 import { ModelObject } from './model-object.ts';
 import { PlaceholderObject } from './placeholder-object.ts';
@@ -27,7 +29,6 @@ function shapeEntry(
     spinName: 'Wheel',
     spinLabels: WHEEL_LABELS,
     floats: true,
-    finishes: true,
     create: (env: ObjectEnv) => new ShapeObject(build(), env, full),
   };
 }
@@ -42,7 +43,6 @@ export const OBJECTS: readonly ObjectEntry[] = [
     spinName: 'Swivel',
     spinLabels: SWIVEL_LABELS,
     floats: true,
-    finishes: true,
     create: (env: ObjectEnv) => new CubeObject(env),
   },
   {
@@ -52,38 +52,55 @@ export const OBJECTS: readonly ObjectEntry[] = [
     spinName: 'Wheel',
     spinLabels: WHEEL_LABELS,
     floats: false,
-    finishes: true,
     create: (env: ObjectEnv) => new MobiusObject(env),
   },
   shapeEntry('square', 'Impossible square', buildSquare, { spinSeconds: 40 }),
   shapeEntry('pentagon', 'Impossible pentagon', buildPentagon, { spinSeconds: 52 }),
   shapeEntry('rhombus', 'Impossible rhombus', buildRhombus, {}),
-  {
-    id: 'custom',
-    // The name the person gave it, read when asked for.
-    get label(): string {
-      return customName();
-    },
-    turn: 'swivel',
-    spinName: 'Swivel',
-    spinLabels: SWIVEL_LABELS,
-    floats: true,
-    finishes: false,
-    // Nothing shows while the stored model is still being read.
-    create: (env: ObjectEnv) => {
-      const mesh = customMesh();
-      return mesh ? new ModelObject(mesh, env) : new PlaceholderObject();
-    },
-  },
 ];
 
-/** The objects that can be picked, cycled to or prepared: your own only once there is one. */
-export function availableObjects(): readonly ObjectEntry[] {
-  return customState() === 'ready' ? OBJECTS : OBJECTS.filter((o) => o.id !== 'custom');
+/** One entry per model of your own, made when first asked for and then kept. */
+const modelEntries = new Map<ModelId, ObjectEntry>();
+
+function modelEntry(id: ModelId): ObjectEntry {
+  let entry = modelEntries.get(id);
+  if (!entry) {
+    entry = {
+      id,
+      // The name the person gave it, read when asked for.
+      get label(): string {
+        return customModel(id)?.name ?? MODEL_NAME_DEFAULT;
+      },
+      turn: 'swivel',
+      spinName: 'Swivel',
+      spinLabels: SWIVEL_LABELS,
+      floats: true,
+      // Nothing shows while the stored models are still being read.
+      create: (env: ObjectEnv) => {
+        const model = customModel(id);
+        return model ? new ModelObject(model.mesh, env) : new PlaceholderObject();
+      },
+    };
+    modelEntries.set(id, entry);
+  }
+  return entry;
 }
 
-/** With no model of your own, `custom` shows the first object; the saved choice stays. */
+let listed: ReturnType<typeof customModels> | null = null;
+let available: readonly ObjectEntry[] = OBJECTS;
+
+/** The objects that can be picked, cycled to or prepared: the built-in ones, then your own. */
+export function availableObjects(): readonly ObjectEntry[] {
+  const models = customModels();
+  if (models !== listed) {
+    listed = models;
+    available = [...OBJECTS, ...models.map((m) => modelEntry(m.id))];
+  }
+  return available;
+}
+
+/** A model that is not there shows the first object; the saved choice stays. */
 export function findObject(id: ObjectId): ObjectEntry {
-  if (id === 'custom' && customState() === 'none') return OBJECTS[0] as ObjectEntry;
+  if (isModelId(id) && (!modelsLoaded() || customModel(id))) return modelEntry(id);
   return OBJECTS.find((o) => o.id === id) ?? (OBJECTS[0] as ObjectEntry);
 }

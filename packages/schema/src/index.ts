@@ -83,7 +83,8 @@ export type {
   LookKey,
   StarterLook,
 } from './looks.ts';
-export { LOOK_ID_PATTERN } from './id.ts';
+export { LOOK_ID_PATTERN, MODEL_ID_PATTERN, isModelId } from './id.ts';
+export type { ModelId } from './id.ts';
 export {
   DEFAULT_APP_PREFS,
   SAVER_AFTER_CHOICES,

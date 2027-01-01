@@ -116,8 +116,15 @@ void main() {
   }
 #ifdef SOLID
   vec3 n = normalize(mat3(uPose) * aNormal.xyz);
+#ifdef MODEL
+  // A file may wind a face inwards: take the side that is seen.
+  float seen = n.z < 0.0 ? -1.0 : 1.0;
+  n *= seen;
+  q += aNormal.xyz * 0.006 * seen;
+#else
   // Just off the surface, so the depth test keeps it.
   q += aNormal.xyz * 0.006;
+#endif
 #endif
   p = (uPose * vec4(q, 1.0)).xyz;
   float level = tone < 0.5 ? 1.0 : tone < 1.5 ? 0.42 : tone < 2.5 ? 0.14 : 0.08;
@@ -126,13 +133,22 @@ void main() {
   level = mix(0.42, 0.14, smoothstep(-0.3, 0.3, n.x));
   level = mix(level, 1.0, smoothstep(0.55, 0.85, up));
   level = mix(level, 0.08, (1.0 - smoothstep(-0.5, 0.1, up)) * 0.8);
+#ifdef MODEL
+  // The file's dark parts.
+  if (tone > 0.5 && tone < 1.5) level = 0.08;
+#else
   if (n.z < -0.05) alpha = 0.0;
+#endif
 #endif
   float shimmer = 0.8 + 0.2 * sin(p.x * 9.0 + p.y * 7.0 - uTime * ${rate(61)});
   // Bands of light that stream across the faces.
   float stream = pow(max(sin(dot(p.xy, vec2(4.1, 2.9)) - uTime * ${rate(47)}), 0.0), 6.0);
   colour = mix(uMid * 0.85, uBright * 1.05, smoothstep(0.08, 1.0, level)) * (shimmer + stream * 0.5);
   if (rim) colour = mix(uBright, uHot, 0.45) * 1.25 * shimmer;
+#ifdef MODEL
+  // The file's glowing parts.
+  if (tone > 1.5) colour = mix(uBright, uHot, 0.45) * 1.25 * shimmer;
+#endif
 #endif
 
   if (wisp) {

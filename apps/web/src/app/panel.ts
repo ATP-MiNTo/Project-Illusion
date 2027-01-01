@@ -20,7 +20,7 @@ import type { BubblePosition, FinishId, Look, LookEntry, QualityId, Spin } from 
 import type { Settings } from '@pi/schema';
 import { richMode } from '@pi/quality';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
-import { customState } from '../objects/custom-model.ts';
+import { customModels } from '../objects/custom-model.ts';
 import { availableObjects, findObject } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import { wantsStream } from '../sound/sound-controller.ts';
@@ -39,6 +39,7 @@ import { askConfirm } from './confirm-dialog.ts';
 import { applyLook, createLookVersion, currentLookId, deleteLook, listLooks } from './looks.ts';
 import { createPanelMorph } from './panel-morph.ts';
 import { createModelImport } from './model-import.ts';
+import { createModelMenu } from './model-menu.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
 import { POSITION_LABELS } from './preset-summary.ts';
@@ -737,9 +738,19 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const header = el('div', { class: 'panel-header' }, closeButton, brand, headerActions);
 
   // 4. Object picker.
-  const objectPicker = createObjectPicker(ctx.thumbs, (id) => {
-    ctx.commit({ object: id });
+  const modelMenu = createModelMenu({
+    store,
+    commit: (patch) => {
+      ctx.commit(patch);
+    },
   });
+  const objectPicker = createObjectPicker(
+    ctx.thumbs,
+    (id) => {
+      ctx.commit({ object: id });
+    },
+    modelMenu,
+  );
 
   // 5. Size slider.
   const size = createSlider({
@@ -1391,7 +1402,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     ctx.commit({ hidden: !store.get().hidden });
   });
   const modelImport = createModelImport({
-    store,
     commit: (patch) => {
       ctx.commit(patch);
     },
@@ -1930,7 +1940,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     (s) => `${s.object}|${String(s.modelRevision)}`,
     () => {
       const id = store.get().object;
-      objectPicker.setAvailable('custom', customState() === 'ready');
+      objectPicker.setModels(customModels());
       objectPicker.select(id);
       const entry = findObject(id);
       cubeSpinRow.root.hidden = entry.turn !== 'swivel';
@@ -1938,20 +1948,6 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       floatingRow.input.disabled = !entry.floats;
       floatingRow.root.classList.toggle('is-disabled', !entry.floats);
       floatingRow.root.title = entry.floats ? '' : 'The Mobius strip moves on its own';
-      for (const tile of finishTiles) {
-        tile.input.disabled = !entry.finishes;
-        tile.root.classList.toggle('is-disabled', !entry.finishes);
-        tile.root.title = entry.finishes ? '' : `Your own object can't use ${tile.name}.`;
-        // A try left open on a tile that just greyed out.
-        if (!entry.finishes && trying?.tile === tile) endTry(true);
-      }
-    },
-    { immediate: true },
-  );
-  store.subscribe(
-    (s) => s.modelName,
-    (name) => {
-      objectPicker.setLabel('custom', name);
     },
     { immediate: true },
   );
@@ -2309,7 +2305,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const belowRich = (s: Readonly<AppState>): boolean =>
     richMode(s.level) === 'classic' || s.quality === 'medium' || s.quality === 'low';
   store.subscribe(
-    (s) => s.finish !== 'none' && belowRich(s) && findObject(s.object).finishes,
+    (s) => s.finish !== 'none' && belowRich(s),
     (plain) => {
       finishNote.hidden = !plain;
     },
@@ -2318,11 +2314,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // The dust slider: shown with Stardust, working where Ultra is the level in use (the settings
   // window has no level in use, so there a saved Ultra counts).
   store.subscribe(
-    (s) =>
-      `${s.finish}|${s.quality}|${s.level}|${String(s.dustDetail)}|${String(findObject(s.object).finishes)}`,
+    (s) => `${s.finish}|${s.quality}|${s.level}|${String(s.dustDetail)}`,
     () => {
       const s = store.get();
-      const shown = s.finish === 'stardust' && findObject(s.object).finishes;
+      const shown = s.finish === 'stardust';
       const ultra = sceneless ? s.quality === 'ultra' : s.level === 'ultra';
       dust.setHidden(!shown);
       dustNote.hidden = !shown || ultra;

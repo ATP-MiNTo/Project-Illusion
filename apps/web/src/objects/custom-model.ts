@@ -1,47 +1,45 @@
 import type { ModelMesh } from '@pi/geometry';
-import { MODEL_NAME_DEFAULT, loadModel, watchModel } from '../persistence/model-store.ts';
+import type { ModelId } from '@pi/schema';
+import { loadModel, loadModels, watchModels } from '../persistence/model-store.ts';
+import type { StoredModel } from '../persistence/model-store.ts';
 import type { AppStore } from '../store/state.ts';
 
-/** `loading`: not read yet. `none`: no model (or one that cannot be read). */
-export type CustomState = 'loading' | 'none' | 'ready';
-
-/** A read that takes longer than this counts as failed, so the object is never left invisible. */
+/** A read that takes longer than this counts as failed, so no object is left invisible. */
 const READ_LIMIT_MS = 3000;
 
-let state: CustomState = 'loading';
-let mesh: ModelMesh | null = null;
-let name = MODEL_NAME_DEFAULT;
-/** Counts the changes of the shape; a new name alone leaves it. */
+/** The ids whose shape came, changed or went; null when the list was first read. */
+export type ShapeListener = (ids: readonly ModelId[] | null) => void;
+
+let loaded = false;
+/** In the order added. A new array on every change, so a caller may keep what it made from one. */
+let list: readonly StoredModel[] = [];
+const byId = new Map<ModelId, StoredModel>();
+/** Counts every change of the list, a new name too. */
 let revision = 0;
-/** The newest read or change. An older read that answers later is dropped. */
-let latest = 0;
+/** For each model changed since the start, the count at that change: an older read is dropped. */
+const changedAt = new Map<ModelId, number>();
+let clock = 0;
+const shapeListeners = new Set<ShapeListener>();
 const listeners = new Set<() => void>();
 
-export function customState(): CustomState {
-  return state;
+export function modelsLoaded(): boolean {
+  return loaded;
 }
 
-export function customMesh(): ModelMesh | null {
-  return mesh;
+export function customModels(): readonly StoredModel[] {
+  return list;
 }
 
-export function customName(): string {
-  return name;
+export function customModel(id: ModelId): StoredModel | undefined {
+  return byId.get(id);
 }
 
-function apply(next: ModelMesh | null, nextName: string): void {
-  const nextState = next ? 'ready' : 'none';
-  if (next !== mesh || nextState !== state) revision += 1;
-  mesh = next;
-  state = nextState;
-  name = nextName;
+/** Tells the watchers of `ids` (shapes, then the list). */
+function publish(ids: readonly ModelId[] | null): void {
+  list = [...byId.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  revision += 1;
+  if (ids === null || ids.length > 0) for (const listener of shapeListeners) listener(ids);
   for (const listener of listeners) listener();
-}
-
-/** The model changed in this window: a new one, a new name, or none. */
-export function setCustomModel(next: ModelMesh | null, nextName = MODEL_NAME_DEFAULT): void {
-  latest += 1;
-  apply(next, nextName);
 }
 
 function sameArray(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
@@ -59,37 +57,82 @@ function sameShape(a: ModelMesh, b: ModelMesh): boolean {
   );
 }
 
-/** Reads the stored model. A change made while it is being read wins over what was read. */
-async function read(): Promise<void> {
-  latest += 1;
-  const ticket = latest;
+function stamp(id: ModelId): number {
+  clock += 1;
+  changedAt.set(id, clock);
+  return clock;
+}
+
+/** Puts `next` under `id` (none: takes it out) and says whether the shape changed. */
+function put(id: ModelId, next: StoredModel | null): boolean {
+  const had = byId.get(id);
+  if (!next) return byId.delete(id);
+  // Only renamed: the mesh in hand stays, so nothing is rebuilt.
+  const same = had !== undefined && sameShape(had.mesh, next.mesh);
+  byId.set(id, same ? { ...next, mesh: had.mesh } : next);
+  return !same;
+}
+
+/** A model saved or renamed in this window. */
+export function setCustomModel(model: StoredModel): void {
+  stamp(model.id);
+  publish(put(model.id, model) ? [model.id] : []);
+}
+
+/** A model deleted in this window. */
+export function dropCustomModel(id: ModelId): void {
+  stamp(id);
+  publish(put(id, null) ? [id] : []);
+}
+
+/** Reads one model another window changed. A later change of it wins over what was read. */
+async function reread(id: ModelId): Promise<void> {
+  const ticket = stamp(id);
+  const stored = await loadModel(id);
+  // A failed read keeps the model that is there.
+  if (changedAt.get(id) !== ticket || stored === 'failed') return;
+  publish(put(id, stored === 'none' ? null : stored) ? [id] : []);
+}
+
+async function readList(): Promise<void> {
+  const start = clock;
   const limit = window.setTimeout(() => {
-    // Not a change: an answer that still comes is applied.
-    if (ticket === latest && state === 'loading') apply(null, MODEL_NAME_DEFAULT);
+    // Not an answer: one that still comes is applied.
+    loaded = true;
+    publish(null);
   }, READ_LIMIT_MS);
-  const stored = await loadModel();
+  const stored = await loadModels();
   window.clearTimeout(limit);
-  if (ticket !== latest) return;
-  // A failed re-read keeps the model that is showing.
-  if (stored.state === 'failed' && state !== 'loading') return;
-  if (stored.state !== 'found') {
-    apply(null, MODEL_NAME_DEFAULT);
-    return;
+  for (const model of stored ?? []) {
+    // Changed while the list was being read: the newer state stands.
+    if ((changedAt.get(model.id) ?? 0) <= start) put(model.id, model);
   }
-  // Another window only renamed it: the shape in hand stays, so nothing is rebuilt.
-  apply(mesh && sameShape(mesh, stored.mesh) ? mesh : stored.mesh, stored.name);
+  loaded = true;
+  publish(null);
+}
+
+/** Calls `listener` when a shape comes, changes or goes. */
+export function onModelShapes(listener: ShapeListener): void {
+  shapeListeners.add(listener);
 }
 
 /**
- * For each window that draws objects, once at start: reads the stored model, follows the other
- * windows, and puts every change in the store as `modelRevision` and `modelName`.
+ * For each window that draws objects, once at start: reads the stored models, follows the other
+ * windows, and counts every change in the store as `modelRevision`.
  */
-export function followCustomModel(store: AppStore): void {
+export function followCustomModels(store: AppStore): void {
   listeners.add(() => {
-    store.set({ modelRevision: revision, modelName: name });
+    store.set({ modelRevision: revision });
   });
-  watchModel(() => {
-    void read();
+  watchModels((id) => {
+    if (id !== null) {
+      void reread(id);
+      return;
+    }
+    const gone = [...byId.keys()];
+    gone.forEach(stamp);
+    byId.clear();
+    publish(gone);
   });
-  void read();
+  void readList();
 }

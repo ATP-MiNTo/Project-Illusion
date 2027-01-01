@@ -1,6 +1,11 @@
 import { expect, seedSettings, test } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
+// A slow machine must draw these in time: a small window and a fixed, light quality.
+test.use({ viewport: { width: 900, height: 640 } });
+test.describe.configure({ timeout: 90_000 });
+const FIXED = { version: 1, settings: { quality: 'medium' } };
+
 async function openMenu(page: Page): Promise<void> {
   await page.locator('button.burger').click();
   await expect(page.locator('#panel')).not.toHaveAttribute('inert', '');
@@ -10,7 +15,7 @@ const objectTile = (page: Page, id: string) =>
   page.locator(`[role=radiogroup][aria-label="Object"] button.tile[data-id="${id}"]`);
 
 test('picking an object marks its tile and survives a reload', async ({ page }) => {
-  await seedSettings(page);
+  await seedSettings(page, FIXED);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
@@ -27,7 +32,7 @@ test('picking an object marks its tile and survives a reload', async ({ page }) 
 });
 
 test('the Swivel tile shows for the cube only, in Effects', async ({ page }) => {
-  await seedSettings(page);
+  await seedSettings(page, FIXED);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
@@ -50,7 +55,7 @@ test('the Swivel tile shows for the cube only, in Effects', async ({ page }) => 
 test('the direction button sits in Motion, Object half, and turns each shape both ways', async ({
   page,
 }) => {
-  await seedSettings(page);
+  await seedSettings(page, FIXED);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
@@ -87,7 +92,7 @@ test('the direction button sits in Motion, Object half, and turns each shape bot
 test('the Wheel tile shows for the wheel shapes only, and turns the direction button off', async ({
   page,
 }) => {
-  await seedSettings(page);
+  await seedSettings(page, FIXED);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
@@ -120,7 +125,7 @@ test('the Wheel tile shows for the wheel shapes only, and turns the direction bu
 });
 
 test('the background Direction sits in Motion, Background half, not in Look', async ({ page }) => {
-  await seedSettings(page);
+  await seedSettings(page, FIXED);
   await page.goto('/');
   await openMenu(page);
   await page.locator('button.customise-btn').click();
@@ -149,7 +154,7 @@ test.describe('hover preview with motion allowed', () => {
 
   test('hovering a Scene tile in Customise animates its live canvas', async ({ page }) => {
     test.slow();
-    await seedSettings(page);
+    await seedSettings(page, FIXED);
     await page.goto('/');
     await openMenu(page);
     await page.locator('button.customise-btn').click();

@@ -192,7 +192,7 @@ sequenceDiagram
 
 - One `localStorage` entry, written when a setting changes: sliders on release, other controls on
   click. Never during a drag or in the frame loop.
-- One IndexedDB record for the imported model's mesh and name, written only on Save and removal
+- One IndexedDB record per imported model (mesh and name), written only on Save, rename and delete
   ([features/your-object.md](features/your-object.md)).
 
 ### Security

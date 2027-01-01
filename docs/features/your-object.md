@@ -4,59 +4,71 @@ Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-obj
 
 ## Purpose
 
-Import one 3D model of your own, a `.glb` file, and show it as a seventh object, "Your object". A
-fake or hostile file is kept out.
+Import 3D models of your own, `.glb` files, and show each as an object after the six built-in ones.
+A fake or hostile file is kept out.
 
 ## Data model
 
-- The object id `custom`, a normal value of the `object` setting and of a look.
-- One record in IndexedDB (database `project-illusion`, store `model`): the cleaned mesh,
-  `{ positions: Float32Array, normals: Float32Array, tones: Uint8Array, indices: Uint32Array }`,
-  centred on its bounding box with the farthest vertex at radius 1, and `name`, at most 40
-  characters, cleaned with `cleanText` on save and on every read ("Your object" when nothing is
-  left). Never the file itself or a date. It is not part of a settings export.
+- The object id `model:` and eight lower-case hex digits (random), a normal value of the `object`
+  setting and of a look. Any other shape falls back alone.
+- One record per model in IndexedDB (database `project-illusion`, version 2, store `models`, keyed
+  by the id): the cleaned mesh, `{ positions: Float32Array, normals: Float32Array,
+  tones: Uint8Array, indices: Uint32Array }`, centred on its bounding box with the farthest vertex
+  at radius 1; `name`, at most 40 characters, cleaned with `cleanText` on save and on every read
+  ("Your object" when nothing is left); and `order`, which rises with each model added. Never the
+  file itself or a date. A record that fails its checks is left out and the others still load. It is
+  not part of a settings export.
+- At most 12 models and 600,000 triangles together, checked before the name dialog opens and again
+  in the transaction that writes.
 - `tones`, per vertex, from the material: 2 light (any `emissiveFactor` part above 0.05), 1 dark
   (linear luminance of `baseColorFactor` under 0.12 and no `baseColorTexture`), else 0.
 - Limits: a file of 32 MiB, a JSON chunk of 4 MiB, 200,000 triangles and 600,000 source vertices
   counted after node instancing, 10,000 node visits, 10,000 primitive uses and a node depth of 64.
-- `modelRevision` and `modelName`: runtime state. The revision counts changes of the shape in this
-  window; a new name alone leaves it, so nothing is rebuilt or redrawn for a rename.
+- `modelRevision`: runtime state, which counts the changes of the list in this window.
 
 ## Code map
 
 - [text.ts](../../packages/schema/src/text.ts): `cleanText` and `safeName`.
+- [model-dust.ts](../../packages/geometry/src/model-dust.ts): `sampleModelDust` (pure).
 - [glb.ts](../../packages/geometry/src/glb.ts): `parseGlb` (the strict reader, pure) and
-  `checkModelMesh`.
-- [model-store.ts](../../apps/web/src/persistence/model-store.ts): the IndexedDB record and the
-  `BroadcastChannel` that tells the other windows.
-- [custom-model.ts](../../apps/web/src/objects/custom-model.ts): `loading`, `none` or `ready`, and
-  `followCustomModel`.
+  `checkModelMesh`, with the limits (`modelsFull`).
+- [model-store.ts](../../apps/web/src/persistence/model-store.ts): the IndexedDB records and the
+  `BroadcastChannel` that tells the other windows which id changed.
+- [custom-model.ts](../../apps/web/src/objects/custom-model.ts): the list in the order added,
+  `followCustomModels` and `onModelShapes`.
 - [model-object.ts](../../apps/web/src/objects/model-object.ts) and
   [placeholder-object.ts](../../apps/web/src/objects/placeholder-object.ts).
 - [model-import.ts](../../apps/web/src/app/model-import.ts): the button and the file input.
-- [model-dialog.ts](../../apps/web/src/app/model-dialog.ts): the three dialogs and the reasons.
-- [registry.ts](../../apps/web/src/objects/registry.ts): the `custom` entry, `findObject` and
+- [model-menu.ts](../../apps/web/src/app/model-menu.ts): the right-click menu, rename and delete.
+- [model-dialog.ts](../../apps/web/src/app/model-dialog.ts): the add, refused and rename dialogs and
+  the reasons.
+- [pickers.ts](../../apps/web/src/app/pickers.ts): the model tiles (`setModels`).
+- [registry.ts](../../apps/web/src/objects/registry.ts): one entry per model, `findObject` and
   `availableObjects`.
 
 ## Key flows
 
 1. Customise, Look, Shape: the import button stands right of the eye, also while the object is
-   hidden. It is named "Import your own object", or "Change your own object" when there is one.
-2. With no model it opens the file picker (`.glb`). With one it opens "Your object": the name,
-   Remove, "Choose another file", Cancel and Save (which only renames; an emptied field keeps the
-   present name).
+   hidden. It is always named "Import your own object".
+2. It opens the file picker (`.glb`).
 3. A picked file: its size is checked before it is read, then it is parsed. Nothing is stored or
    changed yet. A second file picked meanwhile is ignored.
    - Accepted: "Add your object", with an empty name field whose pale placeholder is a safe name
      made from the file name (`safeName`: "def read().glb" gives "def_read"; "Your object" when
      nothing is left), the line "The file passed the safety check." with the triangle count, Cancel
      and Save. Saving the empty field uses the placeholder's name; Enter saves. Save stores the mesh and name, then commits
-     `object: 'custom'` and `hidden: false`. If storing fails the dialog stays open and says so.
-     The dialog cannot be closed, and its buttons are off, while it is saving or removing.
+     the new id as `object`, and `hidden: false`. If storing fails the dialog stays open and says so.
+     The dialog cannot be closed, and its buttons are off, while it is saving.
    - Refused, or not readable: "This file can't be used", the file name, a short reason and one
-     sentence, Close and "Choose another file". There is no name field and no Save, and the model
-     that is there stays as it is.
-4. Remove deletes the record; a chosen `custom` becomes `triangle`.
+     sentence, Close and "Choose another file". There is no name field and no Save, and the models
+     that are there stay as they are.
+4. Right-click on a model's tile (the Menu key and Shift+F10 too) opens a menu at the pointer, or
+   at the tile for the keyboard, with Rename and Delete. It neither chooses the tile nor previews
+   it. Arrows, Home and End move in it; Escape, Tab or a click outside close it, and the panel or
+   overlay stays open. Built-in tiles have no menu.
+   - Rename: the name, Cancel and Save. An emptied field keeps the present name.
+   - Delete: "Delete <name>?", with Cancel focused. A showing model gives way to the first object.
+     The focus then goes to the chosen tile, otherwise to the next one.
 
 | Reason | Shown as |
 | --- | --- |
@@ -69,21 +81,30 @@ fake or hostile file is kept out.
 | `too-detailed` | Too detailed (triangles or vertices) |
 | `too-complex` | Too complex (JSON chunk, nodes, primitives or depth) |
 | `empty` | No 3D shape |
+| `full-count` | You already have 12 objects. Right-click one to delete it. |
+| `full-total` | Too many triangles in total (600,000). Right-click one to delete it. |
 | `unreadable` (the browser could not read the file) | Can't be read |
 
 5. Every window that draws objects (main, wallpaper, screensaver, settings, overlay) reads the
-   model once at start and follows changes: the stage makes a showing model again, and only the
-   object tile and the looks that use it are drawn again.
-6. With no model, a saved `custom` shows the first object and the saved choice stays. While the
-   model is being read nothing is drawn in its place; a read that takes over 3 s counts as failed,
-   and a later answer is still applied. The picker tile, Random, the tray's Next
-   object and the tile warm-up leave it out until it is ready.
-7. Its name is the accessible name and tooltip of its tile and the name in a preset's summary.
+   models once at start and then only the one another window changed: the stage makes it again if
+   it shows it, and only its tile and the looks that use it are drawn again. A rename rebuilds
+   nothing.
+6. A saved id with no model shows the first object and the saved choice stays; so does a look that
+   used a deleted one. While the models are being read nothing is drawn in place of a model; a read
+   that takes over 3 s counts as failed, and a later answer is still applied. Random, the tray's
+   Next object, the tile warm-up and the settings window's tiles include every model that is ready.
+7. Its name is the accessible name of its tile (the tooltip adds "Right-click to rename or
+   delete.") and the name in a preset's summary.
 8. It is drawn like the cube: same rest pose, Swivel turntable, bob, theme tones by where a surface
    faces, Rainbow, sound hue, White dwarf and Gravity, with shadow, halo and Gravity fields baked
    from its own outline. Faces seen from behind are lit like front faces. It has no travelling
-   light and takes no Liquid or Stardust: those tiles are greyed ("Your own object can't use
-   Liquid."), the saved `finish` stays and returns with another object.
+   light.
+9. It takes Liquid and Stardust ([rich-effects.md](rich-effects.md)). Liquid shades it as the cube,
+   with no travelling light and no edge lines (a model has too many small folds); dark parts keep a
+   dark base and glowing parts a bright one. Stardust scatters particles over its triangles by area,
+   each drifting inside its own triangle, with rims along feature edges: edges with one triangle, or
+   between faces more than 35 degrees apart (corners welded by position). A model with none, such as
+   a smooth ball, has no rim and its wisps leave from the surface.
 
 ## Outside calls
 
@@ -101,16 +122,18 @@ None. Nothing is fetched and the file is never sent to the helper or anywhere el
   cycle; anything over a limit; a file with no triangle that has an area.
 - Counts are checked before anything is allocated for them. The parser never throws.
 - The stored mesh is checked again on every read.
-- Reset keeps the model, as it keeps presets. Delete data removes it before the app quits.
+- Reset keeps the model, as it keeps presets. Delete data removes them all before the app quits.
 
 ## Tests
 
 - [glb.test.ts](../../packages/geometry/src/glb.test.ts): good files, hostile files and a seeded
   fuzz loop.
 - [import-object.spec.ts](../../e2e/import-object.spec.ts): the button's place, Save and Cancel,
-  the name after a reload, rename, remove, refused files and the greyed finishes.
+  two models across a reload and two windows, the menu by mouse and keyboard, the limit, refused
+  files, both finishes and the overlay.
+- [model-dust.test.ts](../../packages/geometry/src/model-dust.test.ts): the dust sampler.
 
 ## Known gaps and decisions
 
-- One model at a time. Colours and textures of the file are not used, only the three tones.
-- A settings export or preset can name `custom`, but carries no model.
+- Colours and textures of the file are not used, only the three tones.
+- A settings export or preset can name a model, but carries none.

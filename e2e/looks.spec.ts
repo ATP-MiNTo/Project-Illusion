@@ -1,8 +1,12 @@
 import { expect, seedSettings, test } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
+// A slow machine must draw these in time: a small window and a fixed, light quality.
+test.use({ viewport: { width: 900, height: 640 } });
+test.describe.configure({ timeout: 90_000 });
+
 test.beforeEach(async ({ page }) => {
-  await seedSettings(page);
+  await seedSettings(page, { version: 1, settings: { quality: 'medium' } });
   await page.goto('/');
   await page.locator('button.burger').click();
 });
@@ -189,7 +193,7 @@ test.describe('with motion allowed', () => {
     await page.locator('#view-home .look-card', { hasText: 'Focus' }).locator('.look-open').hover();
     await expect(sunday).not.toHaveClass(/is-live/);
     await expect(page.locator('#view-home .look-card.is-live')).toHaveCount(1);
-    await page.mouse.move(900, 700);
+    await page.mouse.move(880, 620);
     await expect(page.locator('#view-home .look-card.is-live')).toHaveCount(0);
   });
 });

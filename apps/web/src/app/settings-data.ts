@@ -5,7 +5,7 @@ import {
   parseSettingsImport,
 } from '@pi/schema';
 import type { ImportFailure, Settings } from '@pi/schema';
-import { removeModel } from '../persistence/model-store.ts';
+import { clearModels } from '../persistence/model-store.ts';
 import {
   clearAllStoredData,
   loadLooks,
@@ -216,7 +216,7 @@ export function createDeleteDataGroup(): {
       if (answer !== 'delete') return;
       deleteButton.disabled = true;
       clearAllStoredData();
-      await removeModel();
+      await clearModels();
       const quitting = await deleteAppData();
       status.textContent = quitting
         ? 'Your data was deleted. Project Illusion is quitting.'

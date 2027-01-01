@@ -6,10 +6,8 @@ Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7
 
 Effects drawn in depth, for a capable graphics card. Enchant is an effect of the background: Hypnotic
 tunnel, Warped grid, Op-art waves and Fraser spiral become Deep tunnel, Gravity sheet, Stardust sea and
-the Black hole, each with its own glow. Liquid and Stardust are finishes for the shape that work on all six built-in objects, not on
-your own model ([your-object.md](your-object.md)): there the saved `finish` is kept and counts as
-`none`. Below High the
-plain version shows, and the saved choice stays.
+the Black hole, each with its own glow. Liquid and Stardust are finishes for the shape that work on every object, your own model included
+([your-object.md](your-object.md)). Below High the plain version shows, and the saved choice stays.
 
 ## Data model
 
@@ -144,7 +142,8 @@ A thumbnail shows the High picture without drops, ripples, aura or reflection.
 - [object-feed.ts](../../apps/web/src/viewport/object-feed.ts) and
   [stage.ts](../../apps/web/src/viewport/stage.ts): where the object is, which version and finish
   are built, and their disposal.
-- [finish.ts](../../packages/geometry/src/finish.ts): creases, edge distances and the dust samplers.
+- [finish.ts](../../packages/geometry/src/finish.ts): creases, edge distances and the dust samplers;
+  [model-dust.ts](../../packages/geometry/src/model-dust.ts): the one for your own model.
 - [scene.ts](../../packages/colour/src/scene.ts): the five colours from one theme hue.
 - [rich.ts](../../packages/quality/src/rich.ts) and [dust.ts](../../packages/quality/src/dust.ts).
 
@@ -173,9 +172,10 @@ A thumbnail shows the High picture without drops, ripples, aura or reflection.
    tunnel the reflections are its rings, otherwise soft studio lights. It draws through the object
    layer with at least 4 samples (8 at Ultra) and its glow, from High up.
 7. Stardust hides the surface and its shadow and draws particles sampled from the shape (faces in
-   paint order, the cube's frame with its hidden parts, the Mobius strip as a flow along it) into its
-   own HDR target over a square round the object, with its own glow. The cube's frame and the strip's
-   own surface hide the particles behind them (drawn into the depth buffer only). Every 40 s it leaves
+   paint order, the cube's frame with its hidden parts, the Mobius strip as a flow along it, your own
+   model's triangles and feature edges) into its
+   own HDR target over a square round the object, with its own glow. The cube's frame, your own model
+   and the strip's own surface hide the particles behind them (drawn into the depth buffer only). Every 40 s it leaves
    for 10 s as a spiral and returns as the same shape. The Mobius strip does not take its spin here:
    it holds a pose that shows the half twist and sways slowly (5, 4 and 3 cycles of the 240 s loop
    about x, y and z), so the particles are seen streaming along it, mostly 2 double turns a loop on
@@ -228,6 +228,7 @@ None.
   [dust.test.ts](../../packages/quality/src/dust.test.ts), the governor's budget for these effects
   ([governor.test.ts](../../packages/quality/src/governor.test.ts)),
   [finish.test.ts](../../packages/geometry/src/finish.test.ts),
+  [model-dust.test.ts](../../packages/geometry/src/model-dust.test.ts),
   [scene.test.ts](../../packages/colour/src/scene.test.ts) and the new keys in the schema tests.
 - Playwright: [rich-scenes.spec.ts](../../e2e/rich-scenes.spec.ts) turns Enchant on for
   each of the four, draws the Black hole at High, Very high and Ultra, checks the Reflection slider

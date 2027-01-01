@@ -1,6 +1,6 @@
 import { deriveTheme } from '@pi/colour';
 import { DomInputSource } from '../input/input-source.ts';
-import { followCustomModel } from '../objects/custom-model.ts';
+import { followCustomModels, onModelShapes } from '../objects/custom-model.ts';
 import type { LookEntry, Settings } from '@pi/schema';
 import {
   beginWelcome,
@@ -316,16 +316,13 @@ export function startApp(
     },
     { immediate: true },
   );
-  // Your own model: read once, then followed. What shows it is made again.
-  store.subscribe(
-    (s) => s.modelRevision,
-    () => {
-      stage.modelChanged();
-      thumbs?.modelChanged();
-      updatePlacement(false);
-    },
-  );
-  followCustomModel(store);
+  // Your own models: read once, then followed. What shows one that changed is made again.
+  onModelShapes((ids) => {
+    stage.modelsChanged(ids);
+    thumbs?.modelsChanged(ids);
+    updatePlacement(false);
+  });
+  followCustomModels(store);
   // One subscription for both: a preset that changes the two builds the background once.
   store.subscribe(
     (s) => `${s.background}|${String(s.enchant)}`,

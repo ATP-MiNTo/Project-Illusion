@@ -1,5 +1,5 @@
 import { deriveTheme } from '@pi/colour';
-import type { Look } from '@pi/schema';
+import type { Look, ModelId } from '@pi/schema';
 import type { AppStore } from '../store/state.ts';
 import { ColourFx } from '../viewport/colour-fx.ts';
 import { Stage } from '../viewport/stage.ts';
@@ -97,9 +97,9 @@ export class LazyThumbs implements ThumbSource, LookThumbSource {
     this.kick();
   }
 
-  /** Your own model changed. Nothing when no renderer exists. */
-  modelChanged(): void {
-    this.runtime?.thumbs.modelChanged();
+  /** Models of yours changed. Nothing when no renderer exists. */
+  modelsChanged(ids: readonly ModelId[] | null): void {
+    this.runtime?.thumbs.modelsChanged(ids);
     this.kick();
   }
 

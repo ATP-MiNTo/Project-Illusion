@@ -17,7 +17,7 @@ import type { FinishFx } from './finish-fx.ts';
 /** The most crease pieces a flat shape may have (a test in packages/geometry holds it). */
 const MAX_CREASES = 48;
 
-export type LiquidKind = 'flat' | 'cube' | 'strip';
+export type LiquidKind = 'flat' | 'cube' | 'strip' | 'model';
 
 const TAU = Math.PI * 2;
 
@@ -34,7 +34,10 @@ varying vec3 vPos;
 attribute float aShade;
 varying float vShade;
 #endif
-#ifndef FLAT
+#ifdef MODEL
+attribute float tone;
+varying float vTone;
+#elif !defined(FLAT)
 attribute vec4 aEdge;
 varying vec4 vEdge;
 #endif
@@ -53,7 +56,9 @@ void main() {
 #else
   vNormal = normalMatrix * normal;
 #endif
-#ifndef FLAT
+#ifdef MODEL
+  vTone = tone;
+#elif !defined(FLAT)
   vEdge = aEdge;
 #endif
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -82,9 +87,13 @@ varying float vShade;
 #endif
 #ifdef CUBE
 uniform vec3 uUp;
+#ifndef MODEL
 uniform vec3 uHead;
 #endif
-#ifndef FLAT
+#endif
+#ifdef MODEL
+varying float vTone;
+#elif !defined(FLAT)
 varying vec4 vEdge;
 #endif
 
@@ -175,6 +184,11 @@ void main() {
   base = mix(base, uMid * 0.3, side * side * 0.4);
 #endif
 #endif
+#ifdef MODEL
+  // The file's dark parts stay dark and its glowing ones bright; both still reflect.
+  if (vTone > 1.5) base = mix(uBright, uHot, 0.6);
+  else if (vTone > 0.5) base = uMid * 0.3;
+#endif
   float weight = clamp(dot(base, vec3(0.333)) * 2.0, 0.0, 1.0);
   base *= 1.0 + 0.3 * clamp(screen.y - screen.x * 0.35, -1.0, 1.0);
 
@@ -193,6 +207,8 @@ void main() {
   float sheen = sin(dot(screen + wave * 0.09, vec2(5.2, 3.4)) - uTime * ${rate(33)});
   col += uHot * pow(max(sheen, 0.0), 8.0) * (0.05 + 0.2 * weight);
 
+  // Your own model has too many small folds for crease lines.
+#ifndef MODEL
 #ifdef FLAT
   float d = 10.0;
   for (int i = 0; i < ${MAX_CREASES}; i++) {
@@ -214,6 +230,7 @@ void main() {
 #ifdef CUBE
   col += uHot * (1.0 - smoothstep(0.0, 0.28, distance(vPos, uHead))) * 0.55;
 #endif
+#endif
 
   vec3 shown = pow(film(col * 0.95), vec3(1.0 / 2.2));
   // White dwarf: the whole body turns pale, keeping its shading.
@@ -226,7 +243,7 @@ void main() {
 export interface LiquidExtras {
   /** Flat shapes: the shape, for its creases. */
   readonly shape?: Shape;
-  /** The cube: its up direction in view space and the travelling light. */
+  /** The cube and your own model: the up direction in view space. The cube: its travelling light. */
   readonly up?: Vector3;
   readonly head?: Vector3;
 }
@@ -260,7 +277,13 @@ export function createLiquidMaterial(
   return new ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    defines: kind === 'flat' ? { FLAT: '' } : kind === 'cube' ? { CUBE: '' } : { STRIP: '' },
+    // Your own model is shaded as the cube, with no light to travel and no creases.
+    defines: {
+      flat: { FLAT: '' },
+      cube: { CUBE: '' },
+      strip: { STRIP: '' },
+      model: { CUBE: '', MODEL: '' },
+    }[kind],
     uniforms,
     side: kind === 'cube' ? FrontSide : DoubleSide,
     // The flat shapes paint in face order and sort with their shadow by render order.

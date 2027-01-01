@@ -5,6 +5,9 @@ import {
   MODEL_MAX_TRIANGLES,
   checkModelMesh,
   parseGlb,
+  MODELS_MAX,
+  MODELS_MAX_TRIANGLES,
+  modelsFull,
 } from './glb.ts';
 import type { GlbFailure, ModelMesh } from './glb.ts';
 
@@ -472,5 +475,15 @@ describe('checkModelMesh', () => {
       { ...mesh, tones: mesh.tones.map(() => 3) },
     ];
     for (const value of cases) expect(checkModelMesh(value)).toBeNull();
+  });
+});
+
+describe('room for another model', () => {
+  it('stops at the count and at the triangles of all together', () => {
+    expect(modelsFull([], MODELS_MAX_TRIANGLES)).toBeNull();
+    expect(modelsFull(Array<number>(MODELS_MAX - 1).fill(1), 1)).toBeNull();
+    expect(modelsFull(Array<number>(MODELS_MAX).fill(1), 1)).toBe('count');
+    expect(modelsFull([200_000, 200_000], 200_000)).toBeNull();
+    expect(modelsFull([200_000, 200_000], 200_001)).toBe('total');
   });
 });

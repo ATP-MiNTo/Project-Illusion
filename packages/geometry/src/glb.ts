@@ -17,6 +17,15 @@ export const GLB_MAX_NODE_VISITS = 10_000;
 export const GLB_MAX_NODE_DEPTH = 64;
 /** Primitives drawn over all instances: bounds the work of a file of many tiny ones. */
 export const GLB_MAX_PRIMITIVES = 10_000;
+/** The most models of your own that are kept, and the most triangles they may have together. */
+export const MODELS_MAX = 12;
+export const MODELS_MAX_TRIANGLES = 600_000;
+
+/** Why another model of `adding` triangles has no room beside the `held` ones, or null. */
+export function modelsFull(held: readonly number[], adding: number): 'count' | 'total' | null {
+  if (held.length >= MODELS_MAX) return 'count';
+  return held.reduce((sum, t) => sum + t, adding) > MODELS_MAX_TRIANGLES ? 'total' : null;
+}
 
 /** What is kept of a model: centred on its bounding box, its farthest vertex at radius 1. */
 export interface ModelMesh {

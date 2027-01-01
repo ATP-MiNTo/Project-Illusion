@@ -8,7 +8,8 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { Texture, WebGLRenderTarget } from 'three';
+import type { Matrix4, Texture, WebGLRenderTarget } from 'three';
+import { sampleModelDust } from '@pi/geometry';
 import type { ModelMesh } from '@pi/geometry';
 import {
   BAKE_STEP,
@@ -25,6 +26,9 @@ import {
   turnApart,
 } from './cube-object.ts';
 import { FX_GLSL } from '../viewport/fx-glsl.ts';
+import type { DustSource } from './finish/dust-layer.ts';
+import type { FinishFx } from './finish/finish-fx.ts';
+import { createLiquidMaterial } from './finish/liquid.ts';
 import { createShadowQuad } from './shadow.ts';
 import type { StarFx } from './star-fx.ts';
 import { StarPieces } from './star-pieces.ts';
@@ -91,7 +95,7 @@ void main() {
 
 /**
  * The person's own model: depth tested, at the cube's rest pose and turntable spin. It has no
- * travelling light and takes no finish. Its shadow, halo and Gravity field are its own outline.
+ * travelling light. Its shadow, halo and Gravity field are its own outline.
  */
 export class ModelObject implements ObjectInstance {
   readonly root = new Group();
@@ -101,6 +105,9 @@ export class ModelObject implements ObjectInstance {
   private readonly shadowOffset = new Group();
   private readonly geometry = new BufferGeometry();
   private readonly material: ShaderMaterial;
+  private readonly mesh: Mesh;
+  /** Up in view space, for the shades by where a surface points. */
+  private readonly up = new Vector3(0, Math.cos(ELEVATION), Math.sin(ELEVATION));
   /** The same mesh drawn white, for the baked silhouette, with the same tilt and turn. */
   private readonly silTilt = new Group();
   private readonly silSpinner = new Group();
@@ -122,20 +129,20 @@ export class ModelObject implements ObjectInstance {
   private bakedWideAngle = 0;
 
   constructor(
-    mesh: ModelMesh,
+    private readonly model: ModelMesh,
     private readonly env: ObjectEnv,
   ) {
-    this.geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
-    this.geometry.setAttribute('normal', new BufferAttribute(mesh.normals, 3));
-    this.geometry.setAttribute('tone', new BufferAttribute(mesh.tones, 1));
-    this.geometry.setIndex(new BufferAttribute(mesh.indices, 1));
+    this.geometry.setAttribute('position', new BufferAttribute(model.positions, 3));
+    this.geometry.setAttribute('normal', new BufferAttribute(model.normals, 3));
+    this.geometry.setAttribute('tone', new BufferAttribute(model.tones, 1));
+    this.geometry.setIndex(new BufferAttribute(model.indices, 1));
     this.material = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       uniforms: {
         uShade: { value: env.theme.shades },
         uHighlight: { value: env.theme.highlight },
-        uUp: { value: new Vector3(0, Math.cos(ELEVATION), Math.sin(ELEVATION)) },
+        uUp: { value: this.up },
         uFxStrength: env.fx.strengthObject,
         uFxHue: env.fx.hueObject,
         uFxRainbow: env.fx.rainbowObject,
@@ -144,9 +151,9 @@ export class ModelObject implements ObjectInstance {
       },
       side: DoubleSide,
     });
-    const shown = new Mesh(this.geometry, this.material);
-    shown.frustumCulled = false;
-    this.spinner.add(shown);
+    this.mesh = new Mesh(this.geometry, this.material);
+    this.mesh.frustumCulled = false;
+    this.spinner.add(this.mesh);
     this.tilt.add(this.spinner);
     this.tilt.rotation.x = ELEVATION;
     this.spinner.rotation.y = REST_YAW;
@@ -213,16 +220,34 @@ export class ModelObject implements ObjectInstance {
     return this.wideTarget;
   }
 
-  setLiquid(): void {
-    // No finish for your own model.
+  setLiquid(fx: FinishFx | null): void {
+    this.dropLiquid();
+    this.mesh.material = fx ? createLiquidMaterial(fx, 'model', { up: this.up }) : this.material;
   }
 
-  setDust(): null {
-    return null;
+  private dropLiquid(): void {
+    const current = this.mesh.material as ShaderMaterial;
+    if (current !== this.material) current.dispose();
   }
 
-  dustPose(): void {
-    // No dust, so no pose to give it.
+  setDust(on: boolean): DustSource | null {
+    this.mesh.visible = !on;
+    this.shadowQuad.visible = !on;
+    if (!on) return null;
+    const model = this.model;
+    return {
+      kind: 'model',
+      sample: (count) => sampleModelDust(model, count),
+      occluder: this.geometry,
+      up: this.up,
+    };
+  }
+
+  dustPose(out: Matrix4): void {
+    this.body.updateMatrix();
+    this.tilt.updateMatrix();
+    this.spinner.updateMatrix();
+    out.copy(this.body.matrix).multiply(this.tilt.matrix).multiply(this.spinner.matrix);
   }
 
   syncEffects(star: StarFx): void {
@@ -275,6 +300,7 @@ export class ModelObject implements ObjectInstance {
   }
 
   dispose(): void {
+    this.dropLiquid();
     this.geometry.dispose();
     this.material.dispose();
     this.silMaterial.dispose();

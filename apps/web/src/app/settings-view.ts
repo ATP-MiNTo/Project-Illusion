@@ -1,4 +1,4 @@
-import { followCustomModel } from '../objects/custom-model.ts';
+import { followCustomModels, onModelShapes } from '../objects/custom-model.ts';
 import { loadSettings, watchSettings } from '../persistence/storage.ts';
 import { SystemPoller } from '../quality/system-poller.ts';
 import { createAppStore } from '../store/state.ts';
@@ -161,13 +161,10 @@ export function startSettings(root: HTMLElement, overlay: boolean): void {
     redraw();
   });
 
-  store.subscribe(
-    (s) => s.modelRevision,
-    () => {
-      thumbs.modelChanged();
-    },
-  );
-  followCustomModel(store);
+  onModelShapes((ids) => {
+    thumbs.modelsChanged(ids);
+  });
+  followCustomModels(store);
 
   updates.start();
   onShown();

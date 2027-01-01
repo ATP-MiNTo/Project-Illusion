@@ -1,4 +1,4 @@
-import type { BackgroundId, ObjectId } from '@pi/schema';
+import type { BackgroundId, ModelId, ObjectId } from '@pi/schema';
 import { BACKGROUNDS } from '../backgrounds/registry.ts';
 import { OBJECTS } from '../objects/registry.ts';
 import type { ThumbKind } from '../viewport/thumbnails.ts';
@@ -26,10 +26,11 @@ export interface PickerHandle {
   select(id: string): void;
   /** Asks for every tile's thumbnail. Tiles not yet drawn join the queue; drawn ones stay as they are. */
   refreshImages(): void;
-  /** Shows or hides one tile. A hidden tile is not drawn. */
-  setAvailable(id: string, on: boolean): void;
-  /** Renames one tile: its accessible name and tooltip. */
-  setLabel(id: string, label: string): void;
+  /**
+   * Your own models, after the built-in tiles, in this order. A tile that stays keeps its node;
+   * the object picker only.
+   */
+  setModels(models: readonly { id: string; name: string }[]): void;
 }
 
 interface PickerOptions {
@@ -38,6 +39,8 @@ interface PickerOptions {
   readonly items: readonly { id: string; label: string }[];
   readonly thumbs: ThumbSource;
   readonly onPick: (id: string) => void;
+  /** A right-click (or the Menu key) on a model's tile. */
+  readonly onMenu?: (id: string, tile: HTMLButtonElement, e: MouseEvent) => void;
 }
 
 function createPicker(o: PickerOptions): PickerHandle {
@@ -70,7 +73,7 @@ function createPicker(o: PickerOptions): PickerHandle {
     tile.image.hidden = true;
   };
 
-  for (const item of o.items) {
+  const createTile = (item: { id: string; label: string }): Tile => {
     // Drawn by Thumbnails, pixels bottom row first: the CSS flips it, like the live preview. The
     // button's own label names the tile, so the canvas is hidden from assistive technology.
     const image = o.thumbs.canvasFor(o.kind, item.id);
@@ -95,8 +98,6 @@ function createPicker(o: PickerOptions): PickerHandle {
       live,
     );
     const tile: Tile = { id: item.id, button, image, live };
-    tiles.push(tile);
-    row.append(button);
     button.addEventListener('click', () => {
       o.onPick(item.id);
     });
@@ -112,36 +113,83 @@ function createPicker(o: PickerOptions): PickerHandle {
       }
     });
     button.addEventListener('blur', stopPreview);
+    return tile;
+  };
+
+  for (const item of o.items) {
+    const tile = createTile(item);
+    tiles.push(tile);
+    row.append(tile.button);
   }
+
+  // Arrow keys move the choice, as in any radio group.
+  row.addEventListener('keydown', (e) => {
+    const step =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0;
+    const at = tiles.findIndex((t) => t.button === e.target);
+    if (step === 0 || at < 0) return;
+    e.preventDefault();
+    const next = tiles[(at + step + tiles.length) % tiles.length];
+    next?.button.focus();
+    next?.button.click();
+  });
+
+  /** The chosen id, so a tile made later shows it. */
+  let selected = '';
+  const mark = (t: Tile): void => {
+    const on = t.id === selected;
+    t.button.setAttribute('aria-checked', String(on));
+    t.button.classList.toggle('is-selected', on);
+  };
 
   const root = el('div', { class: 'picker' }, row);
 
   return {
     root,
     select(id) {
-      for (const t of tiles) {
-        const on = t.id === id;
-        t.button.setAttribute('aria-checked', String(on));
-        t.button.classList.toggle('is-selected', on);
-      }
+      selected = id;
+      tiles.forEach(mark);
     },
     refreshImages() {
       asked = true;
-      for (const t of tiles) if (!t.button.hidden) o.thumbs.request(o.kind, t.id);
+      for (const t of tiles) o.thumbs.request(o.kind, t.id);
     },
-    setLabel(id, label) {
-      const tile = tiles.find((t) => t.id === id);
-      tile?.button.setAttribute('aria-label', label);
-      tile?.button.setAttribute('title', label);
-    },
-    setAvailable(id, on) {
-      const tile = tiles.find((t) => t.id === id);
-      if (tile?.button.hidden !== on) return;
-      if (!on && previewId === id) stopPreview();
-      tile.button.hidden = !on;
-      // An odd number of tiles needs its own columns, so none is left alone on a row.
-      row.classList.toggle(`has-${id}`, on);
-      if (on && asked) o.thumbs.request(o.kind, id);
+    setModels(models) {
+      const built = o.items.length;
+      for (let i = tiles.length - 1; i >= built; i -= 1) {
+        const t = tiles[i] as Tile;
+        if (models.some((m) => m.id === t.id)) continue;
+        if (previewId === t.id) stopPreview();
+        t.button.remove();
+        tiles.splice(i, 1);
+      }
+      models.forEach((model, i) => {
+        const at = built + i;
+        let tile = tiles.find((t) => t.id === model.id);
+        const made = !tile;
+        if (!tile) {
+          tile = createTile({ id: model.id, label: model.name });
+          const { button } = tile;
+          button.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            stopPreview();
+            o.onMenu?.(model.id, button, e);
+          });
+          tiles.splice(at, 0, tile);
+          row.insertBefore(button, row.children[at] ?? null);
+          mark(tile);
+        }
+        const title = `${model.name}. Right-click to rename or delete.`;
+        if (tile.button.title !== title) {
+          tile.button.setAttribute('aria-label', model.name);
+          tile.button.title = title;
+        }
+        if (made && asked) o.thumbs.request(o.kind, model.id);
+      });
     },
   };
 }
@@ -149,6 +197,7 @@ function createPicker(o: PickerOptions): PickerHandle {
 export function createObjectPicker(
   thumbs: ThumbSource,
   onPick: (id: ObjectId) => void,
+  onMenu: (id: ModelId, tile: HTMLButtonElement, e: MouseEvent) => void,
 ): PickerHandle {
   return createPicker({
     kind: 'object',
@@ -157,6 +206,9 @@ export function createObjectPicker(
     thumbs,
     onPick: (id) => {
       onPick(id as ObjectId);
+    },
+    onMenu: (id, tile, e) => {
+      onMenu(id as ModelId, tile, e);
     },
   });
 }

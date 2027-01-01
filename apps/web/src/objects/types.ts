@@ -91,8 +91,6 @@ export interface ObjectEntry {
   readonly spinLabels: readonly [string, string];
   /** Bobs, so the Floating setting applies. The Mobius strip moves on its own. */
   readonly floats: boolean;
-  /** Can take the Liquid and Stardust finishes. The person's own model cannot. */
-  readonly finishes: boolean;
   create(env: ObjectEnv): ObjectInstance;
 }
 
