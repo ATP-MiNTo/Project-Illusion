@@ -359,7 +359,7 @@ them while Low holds, and show a note when the saved speed is above 2.
   from `ready` or `deferred`, one at a time. This is the one exception to "no external calls": only
   the desktop app's Rust backend, through `tauri-plugin-updater`, may request one kind of thing, the
   update manifest and installer from `https://github.com/ATP-MiNTo/Project-Illusion/releases`,
-  only when the page asks and a check runs only while the `updateCheck` setting is on (the automatic check at 03:00 local time) or when the person clicks the footer pill. It installs
+  only when the page asks: a check runs while the `updateCheck` setting is on (the automatic check at 03:00 local time), when the person clicks the footer pill, opens the update dialog on a found or downloaded update, or chooses "Update now" or "Update on next start". It installs
   only an installer whose signature verifies against the public key built into the app, sends
   nothing about the user, and logs neither the notes, the address nor the key. The page gets no
   Tauri IPC permission and never reaches GitHub. The Node helper makes no such call.
@@ -466,8 +466,10 @@ CORS headers.
 
 - `GET /api/update`: the cached state, never starts a fetch.
 - `POST /api/update/check`: runs or joins the check (one shared fetch; a fetch finished under 60 s
-  ago is not repeated) and returns the state. It starts only from `idle`, `none`, `available` or
-  `error`; while a download or an install owns the state it answers from the cache.
+  ago is not repeated) and returns the state. It fetches from every state but `downloading`,
+  `installing` and a `ready` update being saved, where it answers from the state. From `ready` or
+  `deferred` only a strictly newer release changes the state (back to `available`); a failure keeps
+  an `available` offer.
 - `POST /api/update/download`: 202 `{"ok":true}` when the state was `available`. The download runs in
   the background and ends `ready`, with the verified installer held in memory; else 409
   `{"ok":false}`.
@@ -600,7 +602,7 @@ and may press the background's key reaction (see [notifications.md](features/not
   most 60 degrees a second). Both apply only while sound is fresh and that layer's colour is not
   held; otherwise they ease back to the base, and the loop sleeps once settled.
 - Updates (`apps/web/src/update`): the footer pill and the update dialogs read `GET /api/update` and
-  post `check`, `download`, `defer`, `install` and `seen`. An automatic check (at 03:00 local time, or at start when that time was missed, while the
+  post `check`, `download`, `defer`, `install` and `seen`. Opening the dialog on a found or downloaded update, and starting a download, check again. An automatic check (at 03:00 local time, or at start when that time was missed, while the
   `updateCheck` setting is on) runs from the main window only. While a download or an install runs, the
   state is read once a second, paused while the tab is hidden. Where the helper reports
   `supported: false`, nothing is shown and nothing more is asked.

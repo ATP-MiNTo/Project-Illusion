@@ -69,6 +69,7 @@ impl UpdateBackend for Unsupported {
     fn check(&self) -> BoxFut<'_, Result<Option<Release>, ()>> {
         Box::pin(async { Err(()) })
     }
+    fn accept(&self) {}
     fn download<'a>(&'a self, _progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
         Box::pin(async { Err(()) })
     }
@@ -103,7 +104,9 @@ struct Plugin {
     app: AppHandle,
     /// `plugins.updater.pubkey` of the app's config.
     pubkey: String,
-    /// The update the last check found; installed as is, so nothing is fetched twice.
+    /// The update the last check found, until the service accepts it.
+    candidate: Mutex<Option<Arc<Update>>>,
+    /// The accepted update; installed as is, so nothing is fetched twice.
     found: Mutex<Option<Arc<Update>>>,
 }
 
@@ -122,11 +125,25 @@ impl UpdateBackend for Plugin {
                 signature: u.signature.clone(),
             });
             *self
-                .found
+                .candidate
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = update.map(Arc::new);
             Ok(release)
         })
+    }
+
+    fn accept(&self) {
+        let candidate = self
+            .candidate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if candidate.is_some() {
+            *self
+                .found
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = candidate;
+        }
     }
 
     fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
@@ -170,7 +187,7 @@ impl UpdateBackend for Plugin {
 }
 
 impl Plugin {
-    /// The update the last check found.
+    /// The accepted update.
     fn found(&self) -> Option<Arc<Update>> {
         self.found
             .lock()
@@ -187,6 +204,7 @@ pub fn platform_backend(app: AppHandle, enabled: bool) -> Arc<dyn UpdateBackend>
         Arc::new(Plugin {
             app,
             pubkey,
+            candidate: Mutex::new(None),
             found: Mutex::new(None),
         })
     } else {
