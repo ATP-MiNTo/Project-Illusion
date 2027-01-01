@@ -7,12 +7,16 @@
 //! A check is single-flight: concurrent requests share one fetch, which runs as its own task so a
 //! page that leaves does not strand the state in "checking". A second fetch is refused for 60 s
 //! after the last one finished (success or failure) and the cached state answers instead. The
-//! fetch has a 20 s limit. Offline or any failure is the quiet state "error".
+//! fetch has a 20 s limit. Offline or any failure is the quiet state "error", except over an offered
+//! update: that stays offered.
 //!
 //! Phases: `idle`, `checking`, `none`, `available`, then `downloading` (mode `now` or `next`),
 //! `ready` (downloaded, in memory, mode `now`), `deferred` (saved to the app data directory for the
-//! next start, mode `next`), `installing` and `error`. A check runs only from idle, none, available
-//! and error. Download progress lives in two atomics, so a chunk takes no lock.
+//! next start, mode `next`), `installing` and `error`. A check fetches from every phase but
+//! `downloading`, `installing` and a `ready` update being saved. A `ready` or `deferred` update is
+//! replaced (back to `available`) only by a release newer than it; it keeps its phase while the
+//! fetch runs and on any other result. Download progress lives in two atomics, so a chunk takes no
+//! lock.
 //!
 //! Under HomeBase the app never installs itself, with one exception: a *managed* run (HomeBase set
 //! `HOMEBASE_DESKTOP_UPDATE=1` and gave a hub address and token, see `hub`). There "Update now"
@@ -70,11 +74,14 @@ pub trait UpdateBackend: Send + Sync {
     fn supported(&self) -> bool;
     /// One request to the release endpoint. `Ok(None)` means up to date.
     fn check(&self) -> BoxFut<'_, Result<Option<Release>, ()>>;
-    /// Downloads the release found by the last check and verifies its signature. Reports the bytes
+    /// Takes the release the last check returned as the one to download, verify and install. Until
+    /// then those keep using the one taken before, so a fetch cannot swap it under them.
+    fn accept(&self);
+    /// Downloads the accepted release and verifies its signature. Reports the bytes
     /// so far through `progress`.
     fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>>;
-    /// Whether `bytes` carry a valid signature, made with the app's updater key, for the release
-    /// found by the last check.
+    /// Whether `bytes` carry a valid signature, made with the app's updater key, for the accepted
+    /// release.
     fn verify(&self, bytes: &[u8]) -> bool;
     /// Installs the verified installer, then restarts. It returns only when that failed (or the
     /// app did not restart).
@@ -109,13 +116,9 @@ impl Phase {
         }
     }
 
-    /// The phases in which the download, the saved file or the install owns the state: a check
-    /// answers from the cache and a finishing fetch leaves them alone.
-    fn is_busy(self) -> bool {
-        matches!(
-            self,
-            Phase::Downloading | Phase::Ready | Phase::Deferred | Phase::Installing
-        )
+    /// A downloaded update is held (in memory or on disk): only a newer release replaces it.
+    fn is_held(self) -> bool {
+        matches!(self, Phase::Ready | Phase::Deferred)
     }
 }
 
@@ -164,6 +167,23 @@ struct State {
     /// True once HomeBase accepted an install request this run (an accepted run never asks
     /// again; a refusal leaves it false so a later retry sends a new request).
     hub_requested: bool,
+}
+
+impl State {
+    /// A download, a save or an install owns the state: a check answers from the cache and a
+    /// finishing fetch leaves it alone.
+    fn is_busy(&self) -> bool {
+        matches!(self.phase, Phase::Downloading | Phase::Installing)
+            || (self.phase == Phase::Ready && self.saving)
+    }
+
+    /// A check that ends with nothing to offer.
+    fn withdraw(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.latest = None;
+        self.entries = Vec::new();
+        self.raw_notes = None;
+    }
 }
 
 pub struct UpdateService {
@@ -349,8 +369,8 @@ impl UpdateService {
     }
 
     /// Runs the check, or joins the one running, or answers from the cache (a fetch finished under
-    /// 60 s ago, a download or install owns the state, or updates are not supported). Returns the
-    /// state JSON.
+    /// 60 s ago, a download, save or install owns the state, or updates are not supported).
+    /// Returns the state JSON.
     pub async fn check(self: &Arc<Self>) -> String {
         if !self.supported() {
             return self.body();
@@ -361,15 +381,15 @@ impl UpdateService {
             let fresh = state
                 .last_fetch
                 .is_some_and(|at| now.saturating_sub(at) < MIN_GAP_MS);
-            if state.phase.is_busy() || (fresh && state.inflight.is_none()) {
+            if state.is_busy() || (fresh && state.inflight.is_none()) {
                 None
             } else if let Some(rx) = state.inflight.clone() {
                 Some(rx)
             } else {
                 let (tx, rx) = watch::channel(false);
                 state.inflight = Some(rx.clone());
-                // A found update stays offered while it is looked up again.
-                if state.phase != Phase::Available {
+                // A found or downloaded update stays shown while it is looked up again.
+                if state.phase != Phase::Available && !state.phase.is_held() {
                     state.phase = Phase::Checking;
                 }
                 let service = Arc::clone(self);
@@ -395,49 +415,49 @@ impl UpdateService {
         state.inflight = None;
         state.last_fetch = Some(finished);
         // A download started while this fetch ran owns the state now.
-        if state.phase.is_busy() {
+        if state.is_busy() {
             return;
         }
+        let result = result.unwrap_or(Err(()));
+        if result.is_err() {
+            // Quiet: nothing about the answer or the address is kept.
+            eprintln!("update: check failed");
+        }
+        let held = state.phase.is_held();
         match result {
-            Ok(Ok(None)) => {
-                state.phase = Phase::None;
-                state.latest = None;
-                state.entries = Vec::new();
-                state.raw_notes = None;
-            }
-            Ok(Ok(Some(release))) => {
-                let newer =
-                    compare_versions(&release.version, self.current) == Some(Ordering::Greater);
-                if newer {
-                    state.entries = release
-                        .notes
-                        .as_deref()
-                        .map(|n| parse_notes(n, self.current, &release.version))
-                        .unwrap_or_default();
-                    state.raw_notes = release
-                        .notes
-                        .as_deref()
-                        .map(|n| bounded_notes(n).to_owned());
-                    state.signature = Some(release.signature);
-                    state.latest = Some(release.version);
-                    state.phase = Phase::Available;
-                } else {
-                    // A version that is not a plain newer x.y.z is not offered.
-                    state.phase = Phase::Error;
-                    state.latest = None;
-                    state.entries = Vec::new();
-                    state.raw_notes = None;
+            Ok(Some(release)) if is_newer(&release.version, self.current) => {
+                let offered = state.latest.as_deref().unwrap_or_default();
+                if !held || is_newer(&release.version, offered) {
+                    self.adopt(&mut state, release);
                 }
             }
-            Ok(Err(())) | Err(_) => {
-                // Quiet: nothing about the answer or the address is kept.
-                eprintln!("update: check failed");
-                state.phase = Phase::Error;
-                state.latest = None;
-                state.entries = Vec::new();
-                state.raw_notes = None;
-            }
+            // A held update stays, whatever else the answer was.
+            _ if held => {}
+            Ok(None) => state.withdraw(Phase::None),
+            // A failure, or a version that is not a plain newer x.y.z: an offer stays, else error.
+            _ if state.phase == Phase::Available => {}
+            _ => state.withdraw(Phase::Error),
         }
+    }
+
+    /// Offers a fetched release, dropping any downloaded one. Called under the state lock, so what
+    /// the backend downloads and verifies always matches the state.
+    fn adopt(&self, state: &mut State, release: Release) {
+        state.entries = release
+            .notes
+            .as_deref()
+            .map(|n| parse_notes(n, self.current, &release.version))
+            .unwrap_or_default();
+        state.raw_notes = release
+            .notes
+            .as_deref()
+            .map(|n| bounded_notes(n).to_owned());
+        state.signature = Some(release.signature);
+        state.latest = Some(release.version);
+        state.phase = Phase::Available;
+        state.mode = None;
+        state.bytes = None;
+        self.backend.accept();
     }
 
     /// "Update now": from `available`, downloads (mode now) and ends `ready`. Returns whether it
@@ -800,6 +820,11 @@ impl UpdateService {
     }
 }
 
+/// Whether `version` is a plain `x.y.z` above `than`.
+fn is_newer(version: &str, than: &str) -> bool {
+    compare_versions(version, than) == Some(Ordering::Greater)
+}
+
 /// Removes the saved update (and the Windows installer copy) when it is not newer than the running
 /// version: the install that was meant for it took. A newer one stays for the apply or the offer.
 fn clear_installed(dir: &std::path::Path, current: &str) {
@@ -829,6 +854,7 @@ mod tests {
         supported: bool,
         result: Mutex<Result<Option<Release>, ()>>,
         checks: AtomicUsize,
+        accepts: AtomicUsize,
         installs: AtomicUsize,
         /// When set, a check or an install waits for this before it answers.
         gate: Option<Arc<Notify>>,
@@ -849,6 +875,7 @@ mod tests {
                 supported: true,
                 result: Mutex::new(result),
                 checks: AtomicUsize::new(0),
+                accepts: AtomicUsize::new(0),
                 installs: AtomicUsize::new(0),
                 gate: None,
                 hang: false,
@@ -877,6 +904,9 @@ mod tests {
                 }
                 self.result.lock().unwrap().clone()
             })
+        }
+        fn accept(&self) {
+            self.accepts.fetch_add(1, AtomicOrdering::SeqCst);
         }
         fn download<'a>(&'a self, progress: &'a Progress<'a>) -> BoxFut<'a, Result<Vec<u8>, ()>> {
             self.downloads.fetch_add(1, AtomicOrdering::SeqCst);
@@ -1208,10 +1238,13 @@ mod tests {
         settle().await;
         now.fetch_add(120_000, AtomicOrdering::SeqCst);
         assert_eq!(json(&s.check().await)["state"], "downloading");
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 1);
         gate.notify_one();
         until(&s, "ready").await;
+        // A downloaded update is looked up again, and the same version leaves it ready.
         assert_eq!(json(&s.check().await)["state"], "ready");
-        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 2);
+        assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -1241,6 +1274,7 @@ mod tests {
         gate.notify_one();
         again.await.unwrap();
         assert_eq!(json(&s.body())["state"], "downloading", "not clobbered");
+        assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 1);
         dl_gate.notify_one();
         until(&s, "ready").await;
     }
@@ -1472,6 +1506,151 @@ mod tests {
         assert!(!s.defer());
         assert!(!s.install());
         assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    // ---- a newer release after one was found ----
+
+    const NEWER_NOTES: &str = "## [0.17.0] - 2027-01-09\n\n### Fixed\n\n- Newest.\n\n## [0.16.0] - 2027-01-02\n\n### Added\n\n- New.\n";
+
+    fn release_of(version: &str) -> Result<Option<Release>, ()> {
+        Ok(Some(Release {
+            version: version.into(),
+            notes: Some(NEWER_NOTES.into()),
+            signature: "bmV3".into(),
+        }))
+    }
+
+    /// Publishes `result` and checks after the 60 s gap.
+    async fn check_later(
+        s: &Arc<UpdateService>,
+        fake: &Fake,
+        now: &Arc<AtomicU64>,
+        result: Result<Option<Release>, ()>,
+    ) -> serde_json::Value {
+        *fake.result.lock().unwrap() = result;
+        now.fetch_add(MIN_GAP_MS, AtomicOrdering::SeqCst);
+        json(&s.check().await)
+    }
+
+    fn versions(v: &serde_json::Value) -> Vec<&str> {
+        let entries = v["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .map(|e| e["version"].as_str().unwrap())
+            .collect()
+    }
+
+    /// A service with 0.16.0 taken as far as `phase`.
+    async fn held_at(
+        phase: &str,
+        dir: &TempDir,
+    ) -> (Arc<UpdateService>, Arc<Fake>, Arc<AtomicU64>) {
+        let (s, fake, now) = service_in(Fake::new(release()), Some(dir.0.clone()));
+        s.check().await;
+        match phase {
+            "ready" => assert!(s.download()),
+            "deferred" => assert!(s.defer()),
+            _ => {}
+        }
+        until(&s, phase).await;
+        (s, fake, now)
+    }
+
+    #[tokio::test]
+    async fn a_newer_release_replaces_an_available_ready_or_deferred_one() {
+        for phase in ["available", "ready", "deferred"] {
+            let dir = TempDir::new();
+            let (s, fake, now) = held_at(phase, &dir).await;
+            let v = check_later(&s, &fake, &now, release_of("0.17.0")).await;
+            assert_eq!(v["state"], "available", "{phase}");
+            assert_eq!(v["latest"], "0.17.0", "{phase}");
+            assert_eq!(v["mode"], serde_json::Value::Null, "{phase}");
+            assert_eq!(versions(&v), ["0.17.0", "0.16.0"], "{phase}");
+            assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 2, "{phase}");
+            assert!(!s.install(), "the old download is dropped: {phase}");
+            assert!(s.download(), "{phase}");
+            until(&s, "ready").await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_version_none_or_a_failure_leaves_a_downloaded_update_alone() {
+        for phase in ["ready", "deferred"] {
+            let dir = TempDir::new();
+            let (s, fake, now) = held_at(phase, &dir).await;
+            let before = json(&s.body());
+            for result in [release(), release_of("0.15.5"), Ok(None), Err(())] {
+                let checks = fake.checks.load(AtomicOrdering::SeqCst);
+                let v = check_later(&s, &fake, &now, result).await;
+                assert_eq!(v, before, "{phase}");
+                assert_eq!(fake.checks.load(AtomicOrdering::SeqCst), checks + 1);
+            }
+            assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 1, "{phase}");
+            assert!(s.install(), "{phase}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_update_stays_shown_while_it_is_looked_up_again() {
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.gate = Some(Arc::clone(&gate));
+        let (s, _, now) = service(fake);
+        gate.notify_one();
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        now.fetch_add(MIN_GAP_MS, AtomicOrdering::SeqCst);
+        let again = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.check().await }
+        });
+        settle().await;
+        assert_eq!(json(&s.body())["state"], "ready");
+        gate.notify_one();
+        again.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_second_look_keeps_the_offer() {
+        let (s, fake, now) = service(Fake::new(release()));
+        s.check().await;
+        let before = json(&s.body());
+        for result in [Err(()), release_of("0.15.0"), release_of("0.17.0-rc.1")] {
+            assert_eq!(check_later(&s, &fake, &now, result).await, before);
+        }
+        assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 1);
+        // The release being gone is an answer, not a failure.
+        let v = check_later(&s, &fake, &now, Ok(None)).await;
+        assert_eq!(v["state"], "none");
+    }
+
+    #[tokio::test]
+    async fn a_fetch_that_ends_during_an_install_is_not_accepted() {
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(release());
+        fake.gate = Some(Arc::clone(&gate));
+        let (s, fake, now) = service(fake);
+        gate.notify_one();
+        s.check().await;
+        s.download();
+        until(&s, "ready").await;
+        *fake.result.lock().unwrap() = release_of("0.17.0");
+        now.fetch_add(MIN_GAP_MS, AtomicOrdering::SeqCst);
+        let again = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { s.check().await }
+        });
+        settle().await;
+        assert!(s.install());
+        // The check was first in line for the gate, the install second.
+        gate.notify_one();
+        again.await.unwrap();
+        assert_eq!(json(&s.body())["state"], "installing");
+        assert_eq!(json(&s.body())["latest"], "0.16.0");
+        assert_eq!(fake.accepts.load(AtomicOrdering::SeqCst), 1);
+        gate.notify_one();
+        until(&s, "ready").await;
     }
 
     // ---- the start-up look at a saved update ----

@@ -9,7 +9,7 @@ import {
   markSeen,
   startDownload,
 } from './update-client.ts';
-import type { UpdateEntry, UpdateSnapshot } from './update-client.ts';
+import type { UpdateEntry, UpdateMode, UpdateSnapshot } from './update-client.ts';
 
 /** After an automatic check that failed, the next try waits at least this long. */
 export const RETRY_AFTER_MS = 30 * 60 * 1000;
@@ -77,6 +77,9 @@ function sameEntries(a: readonly UpdateEntry[], b: readonly UpdateEntry[]): bool
  * `persistence/`. A check that falls due while the tab is hidden runs when it shows again, and
  * none overlaps another. Only the controller made with `schedule: true` (the main window) does
  * this; the settings window's one only reads the state and runs manual checks.
+ * A newer release may follow one already found or downloaded, so the 03:00 check runs then too,
+ * and opening the dialog on an offer runs one quiet check. "Update now" and "Update on next start"
+ * on an offer check once more before they start the download.
  * The pill's manual check runs whatever the setting says. A check puts the state at "checking"
  * while it is in flight (only from idle, none or error, so an offer never flickers) and, for a
  * manual one, flashes "Up to date" or "Couldn't check" for 3 s (one timer).
@@ -101,6 +104,11 @@ export class UpdateController implements UpdateActions {
   private retryAt = 0;
   private started = false;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeDialog: (() => void) | null = null;
+  /** Clicks that moved the state on: an answer to a request sent before one is out of date. */
+  private clicks = 0;
+  /** A download is being started, and the screen already shows it. */
+  private starting = false;
   /** Versions whose dialog already opened by itself in this page session. */
   private readonly autoShown = new Set<string>();
   private whatsNewTaken = false;
@@ -132,6 +140,12 @@ export class UpdateController implements UpdateActions {
         else this.turnedOff();
       },
     );
+    this.unsubscribeDialog = this.store.subscribe(
+      (s) => s.updateDialogOpen,
+      (open) => {
+        if (open) void this.refresh();
+      },
+    );
     if (this.schedule) this.lastCheckAt = loadUpdateCheckedAt();
     this.arm();
     // Without a schedule, or with the setting off, nothing is checked by itself, but one read of
@@ -156,6 +170,9 @@ export class UpdateController implements UpdateActions {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeDialog?.();
+    this.unsubscribeDialog = null;
+    this.starting = false;
   }
 
   checkNow(): void {
@@ -168,18 +185,7 @@ export class UpdateController implements UpdateActions {
 
   download(): void {
     if (this.store.get().updateState !== 'available') return;
-    this.store.set({
-      updateState: 'downloading',
-      updateMode: 'now',
-      updateProgress: { done: 0, total: null },
-      updateSpeed: 0,
-      updateMessage: '',
-    });
-    this.resetSpeed();
-    void startDownload().then((started) => {
-      if (started) this.pollSoon();
-      else this.notStarted();
-    });
+    void this.startNewest('now', startDownload);
   }
 
   defer(): void {
@@ -187,32 +193,53 @@ export class UpdateController implements UpdateActions {
     if (before !== 'available' && before !== 'ready') return;
     this.stopCountdown();
     if (before === 'available') {
-      this.store.set({
-        updateState: 'downloading',
-        updateMode: 'next',
-        updateProgress: { done: 0, total: null },
-        updateSpeed: 0,
-        updateMessage: '',
-      });
-      this.resetSpeed();
-    } else {
-      this.store.set({ updateMessage: '' });
+      void this.startNewest('next', deferUpdate);
+      return;
     }
+    this.clicks += 1;
+    this.store.set({ updateMessage: '' });
     void deferUpdate().then((started) => {
       if (!started) {
         this.notStarted();
         return;
       }
       // A ready update is written to disk a moment later: read the state a few times.
-      if (before === 'ready') this.deferReads = DEFER_READS;
+      this.deferReads = DEFER_READS;
       this.pollSoon();
     });
+  }
+
+  /**
+   * Shows the download at once, then checks again so that the newest release is the one
+   * downloaded (the app answers from its cache within a minute), and starts it. A check that fails
+   * does not stop the download.
+   */
+  private async startNewest(mode: UpdateMode, post: () => Promise<boolean>): Promise<void> {
+    this.clicks += 1;
+    this.starting = true;
+    this.store.set({
+      updateState: 'downloading',
+      updateMode: mode,
+      updateProgress: { done: 0, total: null },
+      updateSpeed: 0,
+      updateMessage: '',
+    });
+    this.resetSpeed();
+    await checkUpdate();
+    if (!this.started) return;
+    const started = await post();
+    if (!this.started) return;
+    this.starting = false;
+    this.clicks += 1;
+    if (started) this.pollSoon();
+    else this.notStarted();
   }
 
   install(): void {
     const before = this.store.get().updateState;
     if (before !== 'ready' && before !== 'deferred') return;
     this.stopCountdown();
+    this.clicks += 1;
     this.store.set({ updateState: 'installing', updateMessage: '' });
     void installUpdate().then((started) => {
       if (started) this.pollSoon();
@@ -223,6 +250,7 @@ export class UpdateController implements UpdateActions {
   startCountdown(): void {
     const s = this.store.get();
     if (s.updateState !== 'ready' || !s.updateInstallable || this.countdownTimer !== 0) return;
+    this.clicks += 1;
     this.store.set({ updateCountdown: COUNTDOWN_FROM, updateMessage: '' });
     this.countdownTimer = window.setInterval(() => {
       const left = (this.store.get().updateCountdown ?? 0) - 1;
@@ -297,8 +325,9 @@ export class UpdateController implements UpdateActions {
     if (now < this.retryAt || !isCheckDue(this.lastCheckAt, now)) return;
     const s = this.store.get();
     if (!s.updateCheck) return;
-    // A download, a saved update or an install owns the state; the app would not look anyway.
-    if (['downloading', 'ready', 'deferred', 'installing'].includes(s.updateState)) return;
+    // A download or an install owns the state, and a countdown must not be pulled away.
+    if (s.updateState === 'downloading' || s.updateState === 'installing') return;
+    if (s.updateCountdown !== null) return;
     this.busy = true;
     void this.check(false);
   }
@@ -309,7 +338,8 @@ export class UpdateController implements UpdateActions {
     if (quiet) this.store.set({ updateState: 'checking' });
     if (manual) this.setFlash('none');
     try {
-      const snapshot = await checkUpdate();
+      const snapshot = await this.unlessOvertaken(checkUpdate);
+      if (snapshot === undefined) return;
       if (snapshot === null && quiet) this.store.set({ updateState: 'error' });
       this.apply(snapshot, true);
       this.record(snapshot !== null && snapshot.state !== 'error', manual);
@@ -321,6 +351,39 @@ export class UpdateController implements UpdateActions {
     } finally {
       this.busy = false;
     }
+  }
+
+  /**
+   * One quiet check when the person opens the dialog on a found or downloaded update: no
+   * "checking", no flash, and the dialog follows the store. A dialog that a check or the countdown
+   * opened finds one of the two still running, and asks nothing.
+   */
+  private async refresh(): Promise<void> {
+    if (!this.started || this.busy) return;
+    const s = this.store.get();
+    const state = s.updateState;
+    if (state !== 'available' && state !== 'ready' && state !== 'deferred') return;
+    if (s.updateCountdown !== null) return;
+    this.busy = true;
+    try {
+      const snapshot = await this.unlessOvertaken(checkUpdate);
+      if (snapshot === undefined) return;
+      this.apply(snapshot, false);
+      // A version the open dialog now shows does not open it again by itself.
+      const { updateDialogOpen, updateLatest } = this.store.get();
+      if (updateDialogOpen && updateLatest !== null) this.autoShown.add(updateLatest);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** A read or a check: `undefined` when a click or `dispose` has overtaken its answer. */
+  private async unlessOvertaken(
+    request: () => Promise<UpdateSnapshot | null>,
+  ): Promise<UpdateSnapshot | null | undefined> {
+    const clicks = this.clicks;
+    const snapshot = await request();
+    return !this.started || this.starting || clicks !== this.clicks ? undefined : snapshot;
   }
 
   /**
@@ -350,7 +413,8 @@ export class UpdateController implements UpdateActions {
 
   /** One state read, for the first look, the polls and after a refused start. */
   private async sync(): Promise<void> {
-    this.apply(await getUpdate(), false);
+    const snapshot = await this.unlessOvertaken(getUpdate);
+    if (snapshot !== undefined) this.apply(snapshot, false);
   }
 
   private resetSpeed(): void {

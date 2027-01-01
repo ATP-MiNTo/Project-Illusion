@@ -8,6 +8,14 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.6.1] - 2027-01-01
+
+### Fixed
+
+- Updates: when a newer version is released after one was already found or downloaded, the app now
+  offers the newest one instead of staying on the old one. It looks again at the daily check, when
+  you open the update window and before "Update now" or "Update on next start" downloads.
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

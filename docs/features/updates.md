@@ -186,14 +186,24 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    or `deferred`. `POST /api/update/seen` clears `whatsNew` and answers 204. The page sends no body
    and no query; a POST carries `Origin`.
 2. Check: concurrent requests share one fetch, which runs as its own task (a page that leaves does
-   not strand the state). A check runs only from `idle`, `none`, `available` and `error`; in
-   `downloading`, `ready`, `deferred` and `installing` it answers from the state with no fetch. A
-   fetch finished less than 60 s ago is answered from the cache (a manual check right after a failure
-   may reuse it, which is fine). The fetch has a 20 s limit and one that ends after a download began
-   leaves it alone. It is one request for `latest.json` through the plugin, which returns the version
-   it found and its notes; the service keeps only a plain newer `x.y.z`. A failure of any kind
-   (offline, a bad answer, a version that is not a plain newer `x.y.z`) is the quiet state `error`;
-   the log says only that a check failed.
+   not strand the state). A check fetches from every state but `downloading`, `installing` and a
+   `ready` update being saved; in those it answers from the state with no fetch. A fetch finished
+   less than 60 s ago is answered from the cache (a manual check right after a failure may reuse it,
+   which is fine). The fetch has a 20 s limit and one that ends after a download, save or install
+   began leaves it alone. It is one request for `latest.json` through the plugin, which returns the
+   version it found and its notes; the service keeps only a plain newer `x.y.z`. A failure of any
+   kind (offline, a bad answer, a version that is not a plain newer `x.y.z`) is the quiet state
+   `error`, except from `available`, where the offer stays as it is; the log says only that a check
+   failed. A newer release can be published after one was found, so:
+   - `available`, `ready` and `deferred` stay visible as they are while the fetch runs.
+   - From `ready` or `deferred`, only a release strictly newer than `latest` counts: the state goes
+     back to `available` with its version and notes, `mode` is `null` and the downloaded bytes are
+     dropped. The same or an older version, no update or a failure changes nothing. A superseded
+     `pending.bin` stays on disk: the next defer overwrites it, and the next start deletes a saved
+     version that is not the one found.
+   - The backend keeps what a fetch returned aside until the service adopts it (`accept`, under the
+     state lock), so the release that is downloaded, verified and installed always matches the
+     state.
 3. Schedule (the page decides, so the setting is honoured). The automatic check is due at 03:00 in
    the computer's local time, whatever the time zone. The pure maths are in
    [check-schedule.ts](../../apps/web/src/update/check-schedule.ts) (`nextCheckAfter(t)`,
@@ -209,8 +219,8 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    page runs, one timer waits for the next 03:00; it is re-armed each time it fires and each time the
    tab shows again (after a sleep, or a clock or zone change). A check that is due while the tab is
    hidden runs when it shows; one never overlaps another; the automatic check does not run while the
-   setting is off or while a download, a saved update or an install owns the state; turning the
-   setting on checks at once if one is due. A check that got no answer or ended in `error` is not
+   setting is off or while a download, an install or a countdown is under way (a `ready` or
+   `deferred` update does not block it); turning the setting on checks at once if one is due. A check that got no answer or ended in `error` is not
    recorded, and the automatic one waits 30 minutes before its next try (it is retried at the next
    start or 03:00). The time of the last answered check (manual or automatic) is one number in
    `localStorage` under `project-illusion:update-checked-at`, written and validated only by
@@ -225,6 +235,11 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    state was quiet) and changes nothing else; the 03:00 timer still runs.
 4. Auto-open: when a check (manual or automatic) finds `available` for a version that has not opened
    the dialog in this page session, the dialog opens by itself, once per version.
+   Opening the dialog: when `updateDialogOpen` turns true on `available`, `ready` or `deferred`,
+   with no countdown and no check running, the page sends one quiet `POST /api/update/check` (no
+   `checking`, no flash, whatever `updateCheck` says, in both windows; not recorded as the last
+   check time). The title and notes follow the answer. A dialog opened by a check or by the
+   countdown sends nothing more. An answer that a click has overtaken is dropped.
 5. The pill (`button.update-pill`, in the footer before the version, hidden when unsupported):
    - `idle`, `none` or `error` with no flash: refresh icon and "Check for updates", quiet look;
      a click runs the manual check.
@@ -265,8 +280,11 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    Every view except the countdown and `installing` closes on Escape and on a click on the backdrop (a
    click whose target is the dialog itself; the padding is on an inner wrapper, so a click on it
    does not count). The pill reopens it in the matching view while downloading or deferred.
-7. Download: "Update now" sends `POST /api/update/download`: `available` to `downloading` (mode
-   `now`) to `ready`, the verified installer kept in memory. The page reads `GET /api/update` every
+7. Download: "Update now" shows `downloading` at once, sends `POST /api/update/check` so that the
+   newest release is the one downloaded (the app answers from its cache within 60 s; a failed check
+   does not stop the download), then `POST /api/update/download`: `available` to `downloading` (mode
+   `now`) to `ready`, the verified installer kept in memory. Until the start is answered, no check
+   result or state read is applied over what the click shows. The page reads `GET /api/update` every
    1 s while `downloading` or `installing` (one timer, chained after each answer, never
    overlapping, paused while the tab is hidden and resumed when it shows). Speed is an exponential
    moving average (weight 0.4) of the bytes between two reads over the time between them. The
@@ -284,8 +302,8 @@ changelog), `pub_date`, and `platforms` with `darwin-aarch64` (the `.app.tar.gz`
    `AppHandle::restart`). If it fails, the marker is removed and the state goes back to where it was
    (a saved file that is gone or does not verify is deleted and the update is offered again as
    `available`); the page shows "The update did not finish. Try again."
-10. Defer ("Update on next start"): `POST /api/update/defer` from `available` downloads (mode
-    `next`) and saves; from `ready` it saves what it holds. Saving writes `pending.bin` and
+10. Defer ("Update on next start"): from `available` the page checks first, as for "Update now";
+    `POST /api/update/defer` then downloads (mode `next`) and saves; from `ready` it saves what it holds. Saving writes `pending.bin` and
     `pending.json` (`{version, notes}`) to `<app data>/update/`, each to a temp file and renamed, and
     refuses an installer over 512 MiB. The phase becomes `deferred` and the installer leaves memory.
     A failed save goes back to `available` (from `available`) or stays `ready`.
@@ -317,7 +335,9 @@ The one exception to "no external calls", and only in the desktop app's Rust bac
 check (`https://github.com/ATP-MiNTo/Project-Illusion/releases/latest/download/latest.json`) and the
 download of the installer it names (a `releases/download` address of the same repository). They
 happen only when the page asks (a check, a download, or a deferred update's next-start look-up). A
-check runs while `updateCheck` is on (the 03:00 one) or when the person clicks the footer pill. The
+check runs while `updateCheck` is on (the 03:00 one), or when the person clicks the footer pill,
+opens the update dialog on a found or downloaded update, or chooses "Update now" or "Update on next
+start". The
 request carries no user data, only what any HTTP client sends: the plugin's User-Agent names the
 plugin and its version, and the address has no placeholder, so the app's own version and system are
 not in it. The page itself never reaches GitHub, and the Node helper makes no such call.
@@ -387,6 +407,10 @@ page. Install mode makes no network call at all.
   `a_failed_download_returns_to_available`,
   `a_check_while_a_download_owns_the_state_fetches_nothing`,
   `a_fetch_that_ends_after_a_download_started_leaves_it_alone`,
+  `a_newer_release_replaces_an_available_ready_or_deferred_one`,
+  `the_same_version_none_or_a_failure_leaves_a_downloaded_update_alone`,
+  `a_downloaded_update_stays_shown_while_it_is_looked_up_again`,
+  `a_failed_second_look_keeps_the_offer`, `a_fetch_that_ends_during_an_install_is_not_accepted`,
   `install_from_ready_runs_once_and_a_failure_returns_to_ready`,
   `defer_from_available_downloads_then_saves_for_the_next_start`,
   `defer_from_ready_saves_what_it_holds`,
@@ -447,7 +471,8 @@ page. Install mode makes no network call at all.
 
 Playwright ([update-dialog.spec.ts](../../e2e/update-dialog.spec.ts), with a mocked updater): the
 countdown button is red and reads "Cancel update" on hover, and a click cancels without an install
-request.
+request; opening the dialog from the pill shows a release published since (an auto-opened dialog
+asks nothing more); "Update now" checks again before it asks for the download.
 
 The rest of the page, the Node stub and `release-manifest.mjs` have no automated tests yet
 (TypeScript tests are deferred); `release-manifest.mjs` exports its functions so they can be tested.

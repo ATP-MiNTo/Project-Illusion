@@ -572,6 +572,7 @@ mod tests {
             let found = self.found.clone();
             Box::pin(async move { Ok(found) })
         }
+        fn accept(&self) {}
         fn download<'a>(
             &'a self,
             progress: &'a crate::update::Progress<'a>,
@@ -791,6 +792,7 @@ mod tests {
             fn check(&self) -> BoxFut<'_, Result<Option<crate::update::Release>, ()>> {
                 Box::pin(async { Ok(newer()) })
             }
+            fn accept(&self) {}
             fn download<'a>(
                 &'a self,
                 progress: &'a crate::update::Progress<'a>,
