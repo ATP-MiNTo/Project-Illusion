@@ -303,7 +303,7 @@ export function boxDustShape(mesh: FrameBoxMesh): DustShape {
 }
 
 /** A small seeded generator (Park and Miller), 0 to 1. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let s = seed;
   return () => {
     s = (s * 16807) % 2147483647;
@@ -312,7 +312,7 @@ function random(seed: number): () => number {
 }
 
 /** Which of `weights` (running totals) a number 0 to 1 falls in. */
-function pick(totals: Float64Array, r: number): number {
+export function pick(totals: Float64Array, r: number): number {
   const want = r * (totals[totals.length - 1] ?? 0);
   let low = 0;
   let high = totals.length - 1;
@@ -326,14 +326,14 @@ function pick(totals: Float64Array, r: number): number {
 
 const distance = (a: V3, b: V3): number => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 
-const RIM_SHARE = 0.3;
-const WISP_SHARE = 0.05;
-const SPARK_SHARE = 0.008;
+export const RIM_SHARE = 0.3;
+export const WISP_SHARE = 0.05;
+export const SPARK_SHARE = 0.008;
 /** How far a particle drifts in one life, along a face and along an edge. */
-const FACE_FLOW = 0.13;
-const EDGE_FLOW = 0.08;
+export const FACE_FLOW = 0.13;
+export const EDGE_FLOW = 0.08;
 /** Rim particles stray this far from their edge. */
-const RIM_SPREAD = 0.005;
+export const RIM_SPREAD = 0.005;
 
 /** Per quad: the start corner, two sides and the far edge, so a particle costs no lookups. */
 const QUAD_STRIDE = 15;
@@ -380,6 +380,47 @@ function onQuad(data: Float64Array, at: number, k: number, t: number, v: number)
 }
 
 /**
+ * Places particle `p` (an index into the flat arrays) somewhere along the edge from the point at
+ * `i` of `from` to the point at `j` of `to`, with a drift that stays on the edge. Rim particles
+ * `stray` a little from it.
+ */
+export function onEdge(
+  rand: () => number,
+  from: ArrayLike<number>,
+  i: number,
+  to: ArrayLike<number>,
+  j: number,
+  length: number,
+  stray: number,
+  position: Float32Array,
+  flow: Float32Array,
+  p: number,
+): void {
+  const t = rand();
+  const half = Math.min(EDGE_FLOW / 2 / length, t, 1 - t);
+  for (let k = 0; k < 3; k += 1) {
+    const a = from[i + k] as number;
+    const side = (to[j + k] as number) - a;
+    position[p + k] = a + side * t + (rand() - 0.5) * stray;
+    flow[p + k] = side * half * 2;
+  }
+}
+
+/** Writes one particle's tone, kind and random bytes; a few become sparks. */
+export function writeInfo(
+  rand: () => number,
+  info: Uint8Array,
+  q: number,
+  tone: number,
+  kind: number,
+): void {
+  info[q] = tone;
+  info[q + 1] = kind !== DUST_WISP && rand() < SPARK_SHARE ? DUST_SPARK : kind;
+  info[q + 2] = rand() * 256;
+  info[q + 3] = rand() * 256;
+}
+
+/**
  * Scatters `count` particles over a shape. Every particle is drawn on its own from one generator,
  * so any first part of the arrays is a fair, thinner sample of the whole. Nothing is allocated per
  * particle: the top amount is half a million.
@@ -409,30 +450,16 @@ export function sampleDust(shape: DustShape, count: number, seed = 12345): DustP
   while (n < count) {
     const roll = rand();
     const rim = roll < RIM_SHARE + WISP_SHARE;
-    let kind = roll < RIM_SHARE ? DUST_RIM : rim ? DUST_WISP : DUST_SURFACE;
-    let x: number;
-    let y: number;
-    let z: number;
-    let fx: number;
-    let fy: number;
-    let fz: number;
+    const kind = roll < RIM_SHARE ? DUST_RIM : rim ? DUST_WISP : DUST_SURFACE;
+    const p = n * 3;
     let normal: V3;
     let tone = 0;
     if (rim) {
       const index = pick(lengths, rand());
       const e = shape.edges[index] as DustEdge;
-      const k = rand();
-      const half = Math.min(EDGE_FLOW / 2 / (edgeLength[index] as number), k, 1 - k);
       const stray = kind === DUST_RIM ? RIM_SPREAD : 0;
-      const ex = e.b[0] - e.a[0];
-      const ey = e.b[1] - e.a[1];
-      const ez = e.b[2] - e.a[2];
-      x = e.a[0] + ex * k + (rand() - 0.5) * stray;
-      y = e.a[1] + ey * k + (rand() - 0.5) * stray;
-      z = e.a[2] + ez * k + (rand() - 0.5) * stray;
-      fx = ex * half * 2;
-      fy = ey * half * 2;
-      fz = ez * half * 2;
+      const length = edgeLength[index] as number;
+      onEdge(rand, e.a, 0, e.b, 0, length, stray, position, flow, p);
       normal = e.normal;
     } else {
       const index = pick(areas, rand());
@@ -441,13 +468,12 @@ export function sampleDust(shape: DustShape, count: number, seed = 12345): DustP
       const u = rand();
       const v = rand();
       const half = Math.min(FACE_FLOW / 2 / (quads[at + 12] as number), u, 1 - u);
-      x = onQuad(quads, at, 0, u, v);
-      y = onQuad(quads, at, 1, u, v);
-      z = onQuad(quads, at, 2, u, v);
+      const x = onQuad(quads, at, 0, u, v);
+      const y = onQuad(quads, at, 1, u, v);
       if (shape.covered?.(index, x, y)) continue;
-      fx = onQuad(quads, at, 0, u + half, v) - onQuad(quads, at, 0, u - half, v);
-      fy = onQuad(quads, at, 1, u + half, v) - onQuad(quads, at, 1, u - half, v);
-      fz = onQuad(quads, at, 2, u + half, v) - onQuad(quads, at, 2, u - half, v);
+      let fx = onQuad(quads, at, 0, u + half, v) - onQuad(quads, at, 0, u - half, v);
+      let fy = onQuad(quads, at, 1, u + half, v) - onQuad(quads, at, 1, u - half, v);
+      let fz = onQuad(quads, at, 2, u + half, v) - onQuad(quads, at, 2, u - half, v);
       // A drift that would end under another face stays put.
       if (
         shape.covered?.(index, x + fx / 2, y + fy / 2) ||
@@ -457,27 +483,22 @@ export function sampleDust(shape: DustShape, count: number, seed = 12345): DustP
         fy = 0;
         fz = 0;
       }
+      position[p] = x;
+      position[p + 1] = y;
+      position[p + 2] = onQuad(quads, at, 2, u, v);
+      flow[p] = fx;
+      flow[p + 1] = fy;
+      flow[p + 2] = fz;
       normal = quad.normal;
       tone = quad.tone;
     }
-    if (kind !== DUST_WISP && rand() < SPARK_SHARE) kind = DUST_SPARK;
-    const p = n * 3;
-    position[p] = x;
-    position[p + 1] = y;
-    position[p + 2] = z;
-    flow[p] = fx;
-    flow[p + 1] = fy;
-    flow[p + 2] = fz;
     const q = n * 4;
     if (normals) {
       normals[q] = normal[0] * 127;
       normals[q + 1] = normal[1] * 127;
       normals[q + 2] = normal[2] * 127;
     }
-    info[q] = tone;
-    info[q + 1] = kind;
-    info[q + 2] = rand() * 256;
-    info[q + 3] = rand() * 256;
+    writeInfo(rand, info, q, tone, kind);
     n += 1;
   }
   return { position, flow, info, ...(normals ? { normal: normals } : {}) };

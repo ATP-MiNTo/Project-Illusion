@@ -4,11 +4,13 @@ Status: Built. PRD: [5.2](../PRD.md#52-objects). Spec: [7](../TECH_SPEC.md#7-obj
 
 ## Purpose
 
-The six illusion objects in the centre of the view.
+The six illusion objects in the centre of the view, and your own imported models after them
+([your-object.md](your-object.md)).
 
 ## Data model
 
-Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhombus`. The cube's
+Registry ids in order: `triangle`, `cube`, `mobius`, `square`, `pentagon`, `rhombus`, then one
+`model:<8 hex>` per imported model (a swivel like the cube). Every entry takes the finishes. The cube's
 label is "Cube". A saved `trident` (removed in 0.5.0) falls back to `triangle`.
 Settings `objectSpeed`, `spin`, `cubeSpin`, `wheelSpin`, `floating`, `whiteDwarf`, `gravity`, `finish`, `dustDetail`, `size`, `hidden`. `triangle`, `square` and
 `pentagon` have `turn: 'wheel'` (they turn in the picture plane while `wheelSpin` is on); the cube has `turn: 'swivel'` (it turns about its vertical axis while `cubeSpin` is on); the rhombus and the Mobius strip have `turn: null` (they never turn). Every shape object is marked

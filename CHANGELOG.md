@@ -8,6 +8,23 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.6.0] - 2027-01-01
+
+### Added
+
+- Your objects: a button right of the eye under Customise, Look, Shape imports `.glb` 3D models,
+  each becoming an object after the built-in ones: up to 12, with 600,000 triangles together. Each
+  file is read by the app's own strict reader, which refuses fake, damaged, linked, compressed or
+  oversized files (32 MB, 200,000 triangles) and files with hidden extra data, and says why. A good
+  file is added only on Save, under a name suggested from the file name. Right-click a model's tile
+  (or press the Menu key or Shift+F10) to rename or delete it. Only the shapes and names are kept,
+  on this computer; nothing is fetched or sent. Liquid and Stardust work on them.
+
+### Fixed
+
+- Tests: the browser checks that timed out on a slow CI machine use a fixed quality, a smaller
+  window and longer limits.
+
 ## [1.5.1] - 2026-12-29
 
 ### Fixed

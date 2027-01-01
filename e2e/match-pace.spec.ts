@@ -114,6 +114,15 @@ async function open(page: Page, bpm: number, settings: Record<string, unknown>):
   await page.goto('/');
 }
 
+/** The same light scene with the settings left as the page saves them, across a reload. */
+async function openSeeded(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await fakeSoundAndProbe(page, 120);
+  // A fixed level: Auto steps down to Low on a slow machine, and Low turns the sound tiles off.
+  await seedSettings(page, { version: 1, settings: SCENE });
+  await page.goto('/');
+}
+
 const probe = (page: Page): Promise<Probe> =>
   page.evaluate(() => ({ ...(window as unknown as { paceProbe: Probe }).paceProbe }));
 
@@ -136,9 +145,7 @@ const tile = (page: Page) => page.locator('#sound-pace');
 test('sits between Sound level and Sound frequency, off by default, and is saved', async ({
   page,
 }) => {
-  await fakeSoundAndProbe(page, 120);
-  await seedSettings(page);
-  await page.goto('/');
+  await openSeeded(page);
   await openEffects(page);
   const names = page.getByRole('group', { name: 'Reactions' }).first().locator('.effect-name');
   await expect(names).toHaveText([
@@ -157,9 +164,7 @@ test('sits between Sound level and Sound frequency, off by default, and is saved
 });
 
 test('alone opens the stream with no sensitivity slider, and off closes it', async ({ page }) => {
-  await fakeSoundAndProbe(page, 120);
-  await seedSettings(page);
-  await page.goto('/');
+  await openSeeded(page);
   await openEffects(page);
   await tile(page).click();
   await expect.poll(async () => (await probe(page)).open).toBe(1);

@@ -68,6 +68,19 @@ describe('parseSettings', () => {
 
   it('accepts every listed id and speed and rejects others', () => {
     for (const object of OBJECT_IDS) expect(parseSettings({ object }).object).toBe(object);
+    expect(parseSettings({ object: 'model:0a1b2c3d' }).object).toBe('model:0a1b2c3d');
+    for (const object of [
+      'custom',
+      'model:',
+      'model:0a1b2c3',
+      'model:0a1b2c3d4',
+      'model:0A1B2C3D',
+      'model:0a1b2c3g',
+      ' model:0a1b2c3d',
+      'model:0a1b2c3d\n',
+    ]) {
+      expect(parseSettings({ object }).object).toBe('triangle');
+    }
     for (const background of BACKGROUND_IDS) {
       expect(parseSettings({ background }).background).toBe(background);
     }

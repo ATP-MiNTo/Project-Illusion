@@ -46,13 +46,17 @@ test('the Look tiles are drawn again after their pixels are lost and the window 
   await seedSettings(page);
   await page.goto('/?view=settings');
   await page.locator('.shell-nav-item', { hasText: 'Look' }).click();
-  const tiles = page.locator('#page-look canvas.tile-image');
+  const tiles = page.locator('#page-look .tile:not([hidden]) canvas.tile-image');
   await expect(tiles.first()).toBeAttached();
 
-  // Every tile canvas is 288 by 216 and holds an image (a lost canvas is transparent black).
+  // Every tile canvas that shows (the one for your own object is hidden without a model) is 288 by 216 and holds an image (a lost canvas is transparent black).
   const state = (): Promise<{ count: number; ready: number }> =>
     page.evaluate(() => {
-      const all = [...document.querySelectorAll<HTMLCanvasElement>('#page-look canvas.tile-image')];
+      const all = [
+        ...document.querySelectorAll<HTMLCanvasElement>(
+          '#page-look .tile:not([hidden]) canvas.tile-image',
+        ),
+      ];
       const ready = all.filter((c) => {
         if (c.width !== 288 || c.height !== 216) return false;
         const data = c.getContext('2d')?.getImageData(0, 0, 288, 216).data;
@@ -72,7 +76,9 @@ test('the Look tiles are drawn again after their pixels are lost and the window 
 
   // The browser drops the pixels (setting the width clears a canvas), and the window comes back.
   await page.evaluate(() => {
-    for (const c of document.querySelectorAll<HTMLCanvasElement>('#page-look canvas.tile-image')) {
+    for (const c of document.querySelectorAll<HTMLCanvasElement>(
+      '#page-look .tile:not([hidden]) canvas.tile-image',
+    )) {
       c.width = 288;
     }
   });

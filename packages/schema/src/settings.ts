@@ -1,9 +1,13 @@
 import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { z } from 'zod';
+import { isModelId } from './id.ts';
+import type { ModelId } from './id.ts';
 
+/** The built-in objects. */
 export const OBJECT_IDS = ['triangle', 'cube', 'mobius', 'square', 'pentagon', 'rhombus'] as const;
-export type ObjectId = (typeof OBJECT_IDS)[number];
+/** A built-in object, or one of the person's own (its mesh is kept apart from the settings). */
+export type ObjectId = (typeof OBJECT_IDS)[number] | ModelId;
 
 export const BACKGROUND_IDS = [
   'tunnel',
@@ -204,7 +208,7 @@ const speedSchema = z.number().refine((v) => (SPEEDS as readonly number[]).inclu
 
 /** One schema for each setting, by its key. The strict import check uses them as they are. */
 export const fieldSchemas = {
-  object: z.enum(OBJECT_IDS),
+  object: z.union([z.enum(OBJECT_IDS), z.custom<ModelId>(isModelId)]),
   background: z.enum(BACKGROUND_IDS),
   objectPreset: z.enum(PRESET_IDS),
   objectHue: z.number().min(0).max(360),

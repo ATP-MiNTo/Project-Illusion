@@ -42,7 +42,7 @@ export {
   isNoticeType,
 } from './notice.ts';
 export type { NoticePriority, NoticeType } from './notice.ts';
-export { cleanText } from './text.ts';
+export { cleanText, safeName } from './text.ts';
 export { STORAGE_KEY, STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';
 export {
   EXPORT_APP,
@@ -83,7 +83,8 @@ export type {
   LookKey,
   StarterLook,
 } from './looks.ts';
-export { LOOK_ID_PATTERN } from './id.ts';
+export { LOOK_ID_PATTERN, MODEL_ID_PATTERN, isModelId } from './id.ts';
+export type { ModelId } from './id.ts';
 export {
   DEFAULT_APP_PREFS,
   SAVER_AFTER_CHOICES,

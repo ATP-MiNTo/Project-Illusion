@@ -164,7 +164,11 @@ test('the global Sound sensitivity shows while a sound reaction is on', async ({
     ([key, value]) => {
       window.localStorage.setItem(key, value);
     },
-    [SETTINGS_KEY, JSON.stringify({ version: 1, settings: { soundLevel: true } })] as const,
+    // A fixed level: Auto steps down to Low on a slow machine, and Low turns the sound off.
+    [
+      SETTINGS_KEY,
+      JSON.stringify({ version: 1, settings: { quality: 'medium', soundLevel: true } }),
+    ] as const,
   );
   await page.reload();
   await page.locator('button.burger').click();
@@ -211,22 +215,42 @@ const pressAndCount = (page: Page, selector: string) =>
 const HOME = { width: 340, style: '', running: 0 };
 const STUDIO = { width: 780, style: '', running: 0 };
 
+/** Polls for what a transition ends in, with room for a slow machine. */
+const slow = expect.configure({ timeout: 25_000 });
+
 test.describe('the card resizing', () => {
-  test.use({ reducedMotion: 'no-preference' });
+  // With motion on, a slow machine paints the scene so seldom that a transition cannot end in
+  // time: a window just large enough for the wide card, and as little to draw as there is.
+  test.use({ reducedMotion: 'no-preference', viewport: { width: 820, height: 600 } });
+  test.describe.configure({ timeout: 90_000 });
 
   test.beforeEach(async ({ page }) => {
+    const settings = {
+      quality: 'low',
+      background: 'cafe',
+      backgroundSpeed: 0,
+      objectSpeed: 0,
+      hidden: true,
+    };
+    await page.addInitScript(
+      ([key, value]) => {
+        window.localStorage.setItem(key, value);
+      },
+      [SETTINGS_KEY, JSON.stringify({ version: 1, settings })] as const,
+    );
+    await page.reload();
     await page.locator('button.burger').click();
-    await expect.poll(() => card(page)).toEqual(HOME);
+    await slow.poll(() => card(page)).toEqual(HOME);
   });
 
   test('grows into Customise and shrinks back to Home', async ({ page }) => {
     expect(await pressAndCount(page, 'button.customise-btn')).toBe(1);
-    await expect.poll(async () => (await card(page)).width).toBe(STUDIO.width);
-    await expect.poll(async () => (await card(page)).running).toBe(0);
+    await slow.poll(async () => (await card(page)).width).toBe(STUDIO.width);
+    await slow.poll(async () => (await card(page)).running).toBe(0);
     expect((await card(page)).style).not.toContain('width');
     expect(await pressAndCount(page, 'button.back-btn')).toBe(1);
-    await expect.poll(async () => (await card(page)).width).toBe(HOME.width);
-    await expect.poll(async () => (await card(page)).running).toBe(0);
+    await slow.poll(async () => (await card(page)).width).toBe(HOME.width);
+    await slow.poll(async () => (await card(page)).running).toBe(0);
     expect((await card(page)).style).not.toContain('width');
   });
 
@@ -234,7 +258,7 @@ test.describe('the card resizing', () => {
     for (const s of ['button.customise-btn', 'button.back-btn', 'button.customise-btn']) {
       await pressAndCount(page, s);
     }
-    await expect.poll(async () => (await card(page)).running).toBe(0);
+    await slow.poll(async () => (await card(page)).running).toBe(0);
     expect((await card(page)).width).toBe(STUDIO.width);
     expect((await card(page)).style).not.toContain('width');
     await expect(page.locator('#view-studio')).toBeVisible();
@@ -245,17 +269,17 @@ test.describe('the card resizing', () => {
     await pressAndCount(page, 'button.back-btn');
     await page.keyboard.press('Escape');
     await expect(page.locator('#panel')).toBeHidden();
-    await expect.poll(async () => (await card(page)).running).toBe(0);
-    await expect.poll(async () => (await card(page)).style).not.toContain('width');
+    await slow.poll(async () => (await card(page)).running).toBe(0);
+    await slow.poll(async () => (await card(page)).style).not.toContain('width');
     await page.locator('button.burger').click();
-    await expect.poll(() => card(page)).toEqual(HOME);
+    await slow.poll(() => card(page)).toEqual(HOME);
   });
 
   test('a window resize while it resizes ends it at once', async ({ page }) => {
     await pressAndCount(page, 'button.customise-btn');
     await pressAndCount(page, 'button.back-btn');
     await page.setViewportSize({ width: 1000, height: 700 });
-    await expect.poll(() => card(page)).toEqual(HOME);
+    await slow.poll(() => card(page)).toEqual(HOME);
   });
 });
 

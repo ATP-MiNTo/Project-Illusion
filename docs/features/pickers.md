@@ -4,7 +4,8 @@ Status: Built. PRD: [5.4](../PRD.md#54-pickers). Spec: [7](../TECH_SPEC.md#7-obj
 
 ## Purpose
 
-Choose an object from a grid of six columns and a background from a grid of four, with 3D
+Choose an object from a grid of six columns (three in a narrow window; your own objects wrap below
+the built-in ones) and a background from a grid of four, with 3D
 thumbnails.
 
 ## Data model
@@ -52,6 +53,11 @@ Reads both registries. One small canvas per tile, owned by `Thumbnails`, holds t
    a time. It waits while the tab is hidden, skips tiles that already have an instance, does no
    drawing and no readback, stops when every instance exists or the context is lost, and starts
    again from the first tile after a context restore. The first panel open then only draws.
+
+7. Your own objects ([your-object.md](your-object.md)) have a tile each after the built-in ones, in
+   the order added, added, removed and renamed live without rebuilding the others. Their tiles have
+   the right-click menu. A changed model disposes its one instance and draws again only its tile and
+   the looks that use it (`Thumbnails.modelsChanged`). The warm-up includes every ready model.
 
 ## Outside calls
 

@@ -1812,6 +1812,15 @@ html.settings-window #app {
   cursor: not-allowed;
 }
 
+/* A model tile's right-click menu: the same look, at the pointer. */
+.model-menu {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 20;
+  min-width: 140px;
+}
+
 /* The Customise studio: wider than Home, clamped to the window. */
 .panel.is-studio {
   width: min(600px, calc(100vw - 24px));
@@ -2137,7 +2146,7 @@ html.settings-window #app {
   margin-bottom: 2px;
 }
 
-/* Heading, hint and eye button on one centre line, the eye at the far right. */
+/* Heading, hint and buttons on one centre line, the eye and any button after it at the far right. */
 .shell-page .section-head {
   justify-content: flex-start;
   gap: 8px;
@@ -2145,6 +2154,10 @@ html.settings-window #app {
 
 .shell-page .section-head > .icon-btn {
   margin-left: auto;
+}
+
+.shell-page .section-head > .icon-btn + .icon-btn {
+  margin-left: 0;
 }
 
 .shell-page .row-label {
@@ -2492,6 +2505,51 @@ html.settings-window #app {
 
 .preset-dialog .segmented-row {
   margin: 0;
+}
+
+.model-dialog {
+  width: min(480px, calc(100vw - 32px));
+  background: #181818;
+}
+
+.model-dialog .text-input {
+  width: 100%;
+}
+
+/* The suggested name: readable, and clearly paler than what is typed. */
+.model-dialog .text-input::placeholder {
+  color: #8c8c8c;
+  opacity: 1;
+}
+
+.model-refused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-refused svg {
+  flex: none;
+  color: #ff6b6b;
+}
+
+.model-file {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-reason {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.model-dialog .note:empty {
+  display: none;
 }
 
 .preset-summary {

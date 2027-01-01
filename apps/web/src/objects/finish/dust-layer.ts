@@ -31,10 +31,10 @@ import type { FinishFx } from './finish-fx.ts';
 
 /** How an object hands itself to the dust. */
 export interface DustSource {
-  readonly kind: 'flat' | 'solid' | 'strip';
+  readonly kind: 'flat' | 'solid' | 'strip' | 'model';
   /** Scatters `count` particles; any first part is a thinner sample. */
   sample(count: number): DustParticles;
-  /** The surface that hides particles behind it (the cube, the strip), and the cube's up. */
+  /** The surface that hides particles behind it (solids and the strip), and a solid's up. */
   readonly occluder?: BufferGeometry;
   readonly up?: Vector3;
 }
@@ -94,8 +94,12 @@ export class DustLayer {
     this.material = new ShaderMaterial({
       vertexShader: DUST_VERTEX,
       fragmentShader: DUST_FRAGMENT,
-      defines:
-        source.kind === 'strip' ? { STRIP: '' } : source.kind === 'solid' ? { SOLID: '' } : {},
+      defines: {
+        flat: {},
+        solid: { SOLID: '' },
+        strip: { STRIP: '' },
+        model: { SOLID: '', MODEL: '' },
+      }[source.kind],
       uniforms: {
         ...fx.palette.uniforms,
         uPose: this.pose,
@@ -116,8 +120,8 @@ export class DustLayer {
     points.frustumCulled = false;
     this.scene.add(points);
     if (source.occluder) {
-      // The strip is one sheet, seen from either side.
-      const side = source.kind === 'strip' ? DoubleSide : FrontSide;
+      // The strip is one sheet, and a file may wind its faces inwards.
+      const side = source.kind === 'solid' ? FrontSide : DoubleSide;
       this.occluder = new Mesh(source.occluder, new MeshBasicMaterial({ colorWrite: false, side }));
       this.occluder.frustumCulled = false;
       this.occluder.matrixAutoUpdate = false;

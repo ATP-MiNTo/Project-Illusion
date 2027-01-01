@@ -82,7 +82,8 @@ General has a "Settings file" row (Import…, Export, Reset):
   (the starters come back). The update check time and the welcome marker are not touched.
 - The footer sits under the side list (see [settings-overlay.md](settings-overlay.md)); the window title is "Project Illusion settings".
 - General ends with "Project Illusion" and the link `github.com/ATP-MiNTo/Project-Illusion` (a constant, `PROJECT_URL` in `shell.ts`), then Delete data. In the browser build the link is an ordinary one with `target="_blank" rel="noopener noreferrer"`; where `GET /api/app` says `desktop`, `target` and `rel` are removed and the app's navigation guard opens it in the system browser (see [desktop-app.md](desktop-app.md)).
-- Delete data removes every `project-illusion:` key (`clearAllStoredData`) and then asks
+- Delete data removes every `project-illusion:` key (`clearAllStoredData`) and the imported models
+  (`removeModel`, awaited; see [your-object.md](your-object.md)) and then asks
   Its confirmation (0.28.0) is titled "Delete all your Project Illusion data?" and lists three bullet points (settings removed, the app quits, the next start is like a new install); `askConfirm` takes an optional `list`.
   the app to remove its own files and quit. It is one row: "Your data" and "Delete data…", the status under it.
 - CPU and Memory on the Performance page (0.28.0): this window has no quality controller, so it runs
@@ -131,6 +132,9 @@ not overwriting speeds, throwing storage. Tests are not written yet (deferred by
 - An exported file from a newer release is refused, not partly read. Presets joined the file in
   0.24.0 as export version 2 (the stored settings keep version 1; the looks have their own key and
   version, see [presets.md](presets.md)).
+
+Imported models are not settings: they are IndexedDB records that a reset and an import leave
+alone ([your-object.md](your-object.md)).
 
 Settings belong to one address, so keep the port stable. The size slider accepts any value from 0.5
 to 1.5 on read, not only steps of 0.05.

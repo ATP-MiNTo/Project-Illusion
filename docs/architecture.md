@@ -192,6 +192,8 @@ sequenceDiagram
 
 - One `localStorage` entry, written when a setting changes: sliders on release, other controls on
   click. Never during a drag or in the frame loop.
+- One IndexedDB record per imported model (mesh and name), written only on Save, rename and delete
+  ([features/your-object.md](features/your-object.md)).
 
 ### Security
 
@@ -231,6 +233,7 @@ checks runs in the CI `e2e` job (see [features/testing.md](features/testing.md))
 | --- | --- | --- |
 | App shell and menu | [features/app-shell.md](features/app-shell.md) | Built |
 | Objects | [features/objects.md](features/objects.md) | Built |
+| Your object | [features/your-object.md](features/your-object.md) | Built |
 | Backgrounds | [features/backgrounds.md](features/backgrounds.md) | Built |
 | Enchant, Liquid and Stardust | [features/rich-effects.md](features/rich-effects.md) | Built |
 | Pickers | [features/pickers.md](features/pickers.md) | Built |

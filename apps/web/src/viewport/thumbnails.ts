@@ -2,11 +2,13 @@ import { OrthographicCamera, Scene, WebGLRenderTarget } from 'three';
 import { deriveTheme } from '@pi/colour';
 import type { Theme } from '@pi/colour';
 import { lookKey } from '@pi/schema';
-import type { BackgroundId, Look, ObjectId } from '@pi/schema';
+import { isModelId } from '@pi/schema';
+import type { BackgroundId, Look, ModelId, ObjectId } from '@pi/schema';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
-import { findObject, OBJECTS } from '../objects/registry.ts';
+import { customModel, customModels, modelsLoaded } from '../objects/custom-model.ts';
+import { availableObjects, findObject } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
 import { advanceHue } from './colour-fx.ts';
@@ -216,6 +218,41 @@ export class Thumbnails {
     }
   }
 
+  /**
+   * These models of yours changed (null: first read): their instances are disposed, and only the
+   * tiles that show them are due again (their object tiles, and looks that use them). The tile of
+   * a model that went is forgotten.
+   */
+  modelsChanged(ids: readonly ModelId[] | null): void {
+    const hit = (id: string): id is ModelId => isModelId(id) && ids?.includes(id) !== false;
+    for (const [key, slot] of this.slots) {
+      if (!key.startsWith('object:') || !hit(key.slice('object:'.length))) continue;
+      if (this.preview?.object === slot.object) this.stopPreview();
+      slot.object?.dispose();
+      this.slots.delete(key);
+    }
+    for (const [key, entry] of this.entries) {
+      const id = entry.kind === 'look' ? entry.look?.object : entry.id;
+      if (entry.kind === 'background' || id === undefined || !hit(id)) continue;
+      if (entry.kind === 'object' && modelsLoaded() && !customModel(id)) {
+        entry.canvas.removeEventListener('contextrestored', entry.onRestored);
+        this.entries.delete(key);
+        continue;
+      }
+      if (!entry.requested) continue;
+      entry.drawn = false;
+      this.enqueue(entry);
+    }
+    // Models that came after the warm-up began are prepared too.
+    if (this.warmActive) {
+      for (const m of customModels()) {
+        if (hit(m.id)) this.warmList.push({ kind: 'object', id: m.id });
+      }
+      this.scheduleWarm();
+    }
+    this.onDue();
+  }
+
   /** The canvas of one tile, made on first use. It is empty until the tile is drawn. */
   canvasFor(kind: ThumbKind, id: string): HTMLCanvasElement {
     return this.entryFor(kind, id).canvas;
@@ -285,6 +322,8 @@ export class Thumbnails {
     }
     if (!entry) return false;
     entry.queued = false;
+    // A tile forgotten while it waited.
+    if (this.entries.get(`${entry.kind}:${entry.id}`) !== entry) return false;
     const kind = entry.kind;
     if (kind === 'look') return this.drawLook(entry);
     const slot = this.slotFor(kind, entry.id);
@@ -606,7 +645,7 @@ export class Thumbnails {
   warmUp(): void {
     if (this.warmActive) return;
     this.warmActive = true;
-    for (const o of OBJECTS) this.warmList.push({ kind: 'object', id: o.id });
+    for (const o of availableObjects()) this.warmList.push({ kind: 'object', id: o.id });
     for (const b of BACKGROUNDS) this.warmList.push({ kind: 'background', id: b.id });
     this.scheduleWarm();
   }

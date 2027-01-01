@@ -90,6 +90,9 @@ sine of its angle.
 8. Choosing another object, or switching an effect off, disposes nothing that is still in use; a
    changed object disposes every geometry, material and render target its pieces made.
 
+Your own model takes both effects, with a halo and Gravity field baked from its own outline
+([your-object.md](your-object.md)).
+
 ## Outside calls
 
 None.

@@ -38,17 +38,17 @@ const TAU = Math.PI * 2;
  * Spin adds to the turn from this pose, so it starts without a jump.
  */
 export const ELEVATION = (24.2 * Math.PI) / 180;
-const REST_YAW = (36 * Math.PI) / 180;
-const SPIN_SECONDS = 45;
+export const REST_YAW = (36 * Math.PI) / 180;
+export const SPIN_SECONDS = 45;
 const GLOW_SECONDS = 7;
-const BOB_SECONDS = 9;
-const BOB_AMPLITUDE = 0.035;
-const FLOAT_EASE = 8;
-const SHADOW_OFFSET_X = 0.07;
-const SHADOW_OFFSET_Y = -0.1;
-const SHADOW_OPACITY = 0.5;
+export const BOB_SECONDS = 9;
+export const BOB_AMPLITUDE = 0.035;
+export const FLOAT_EASE = 8;
+export const SHADOW_OFFSET_X = 0.07;
+export const SHADOW_OFFSET_Y = -0.1;
+export const SHADOW_OPACITY = 0.5;
 /** Behind the box in its own units, so the depth test keeps the shadow under it. */
-const SHADOW_Z = -1.1;
+export const SHADOW_Z = -1.1;
 /**
  * While the box turns, the shadow is baked again from the box at its current angle, so it is the
  * real bar outline as at rest. A bake is one silhouette render and a few blur passes, so it waits
@@ -56,10 +56,10 @@ const SHADOW_Z = -1.1;
  * small bakes a second, and at the fastest speed at most one per frame. The White dwarf halo field
  * uses the same step, but only while the halo is showing.
  */
-const BAKE_STEP = (1.5 * Math.PI) / 180;
+export const BAKE_STEP = (1.5 * Math.PI) / 180;
 
 /** The shortest angle between two turns, in radians, from 0 to half a turn. */
-function turnApart(a: number, b: number): number {
+export function turnApart(a: number, b: number): number {
   const d = Math.abs(a - b) % TAU;
   return d > Math.PI ? TAU - d : d;
 }

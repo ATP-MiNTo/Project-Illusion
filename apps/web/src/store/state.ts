@@ -45,6 +45,8 @@ export interface AppState extends Settings {
   objectColourHeld: boolean;
   backgroundColourHeld: boolean;
   backgroundHeld: boolean;
+  /** Counts the changes of the person's own model, so what shows it can follow. */
+  modelRevision: number;
   level: Level;
   maxAllowed: boolean;
   maxDegraded: boolean;
@@ -133,6 +135,7 @@ export function createAppStore(settings: Settings, reducedMotion: boolean): AppS
     objectColourHeld: reducedMotion,
     backgroundColourHeld: reducedMotion,
     backgroundHeld: reducedMotion,
+    modelRevision: 0,
     level: 'high',
     maxAllowed: false,
     maxDegraded: false,
