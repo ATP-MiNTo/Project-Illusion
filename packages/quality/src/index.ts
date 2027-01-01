@@ -5,3 +5,4 @@ export { AUTO_ORDER, CALM_MS, CPU_LIMITS, LEVELS, MEMORY_LIMIT, OVERLOAD_MS } fr
 export type { Level, LevelParams, Power, PressureState, QualityMode, RichMode } from './levels.ts';
 export { frameCapFor, richActive, richMode, RICH_CAP, RICH_CAP_HIGH_RATE } from './rich.ts';
 export type { RichFps } from './rich.ts';
+export { SlowEase, SLOW_DOWN_MS, SLOW_HOLD_MS, SLOW_TARGET_FPS, SLOW_UP_MS } from './slow-ease.ts';

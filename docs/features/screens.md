@@ -91,8 +91,8 @@ there.
    thread. `n` outside the list, the main screen, window mode, no place to save, or span on without
    `canSpan` answer 409 and do not use up the one-second gap. The look id is not checked against
    the saved presets here (the app does not know them); the page falls back, see 5.
-4. Monitors change: the one polling thread (background mode only, every 2 s) reads the monitor list
-   once per tick and compares a fingerprint of the keys and rectangles with the one the windows were
+4. Monitors change: the one polling thread (background mode only) reads the monitor list
+   every 2 s and compares a fingerprint of the keys and rectangles with the one the windows were
    built for. Only when it differs does it queue a rebuild. Windows attach again after an Explorer
    restart for every window in one call; while paused the windows other than `main` are attached
    but kept hidden (`attach_all` takes a show flag per window).
@@ -136,7 +136,7 @@ own routes only.
 - No request data reaches a command line: nothing here runs a command. Keys are never in a URL.
   Nothing about screens is logged.
 - The main screen is always "same" and cannot be changed.
-- At most one polling thread, one monitor read for each tick, and none outside background mode.
+- At most one polling thread, one monitor read every 2 s, and none outside background mode.
 - Only `main` opens the app stream. A secondary window commits nothing and writes no storage.
 - The page validates every address value; the app builds the addresses itself.
 
@@ -159,7 +159,8 @@ attach and the monitor reads are not unit-tested; the Windows code compiles with
   several windows, a monitor unplugged while running, mixed scaling).
 - The pause rule hides the other windows for a full-screen app even when the "Pause for a
   full-screen app" setting is off (the app does not know the setting). The `covered` and
-  full-screen readings are still taken on the primary screen only.
+  full-screen readings are still taken on the primary screen only, and only the main wallpaper
+  slows down when it is covered.
 - A screen is told apart by its name and size, so a monitor swapped for an identical one keeps the
   choice, and two identical monitors are told apart by their order only.
 - Span is Windows only. On macOS each screen has its own window.

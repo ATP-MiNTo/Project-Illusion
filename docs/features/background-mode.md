@@ -46,7 +46,8 @@ mode there (the tray, the shortcut and the settings window still work).
   window plan), see [screens.md](screens.md).
 - [desktop/layout.rs](../../src-tauri/src/desktop/layout.rs): the pure decisions, tested everywhere:
   the rectangle in the parent's coordinates, the desktop layout from the windows that exist, what
-  the full-screen, locked and covered readings mean.
+  the full-screen, locked and covered readings mean (on Windows, what is left of the work area and
+  which window classes are the shell's).
 - [desktop/win32.rs](../../src-tauri/src/desktop/win32.rs) (Windows): the wallpaper attach and the
   three readings.
 - [desktop/macos.rs](../../src-tauri/src/desktop/macos.rs) (macOS): the window level and the three
@@ -86,25 +87,49 @@ mode there (the tray, the shortcut and the settings window still work).
    icons), the collection behaviour is can join all Spaces, stationary and ignores cycle, mouse
    events are ignored, the frame is the window's own display, and the activation policy is Accessory (no
    Dock icon). Window mode sets it back to Regular.
-4. Polling (background mode only, one thread, every 2 s, the next wait starts after a reading ends):
+4. Polling (background mode only, one thread, every 0.5 s on Windows and 2 s on macOS, the next
+   wait starts after a reading ends):
    `fullscreenApp` (Windows: `SHQueryUserNotificationState` is busy, a full-screen Direct3D app or
    presentation mode; macOS: a layer-0 window of another process whose bounds equal a display's),
    `locked` (Windows: the input desktop cannot be opened or is not `Default`; macOS:
-   `CGSSessionScreenIsLocked`) and `covered` (Windows: the foreground window is not the shell, is not
-   minimised and covers the primary work area; macOS: a layer-0 window of another process fills at
-   least 85% of the main display). Window titles are never read. On Windows each poll also checks
-   the parent is still valid and attaches again if Explorer restarted. A change goes to the stream.
-   Each tick also reads the monitor list once and compares a fingerprint with the one the windows
-   were built for; a change queues one rebuild of the wallpaper windows (see [screens.md](screens.md)).
+   `CGSSessionScreenIsLocked`) and `covered` (Windows: no part of the primary work area is visible,
+   see below; macOS: a layer-0 window of another process fills at least 85% of the main display).
+   Window titles are never read. A change goes to the stream.
+   Every 2 s (every fourth reading on Windows) each poll also, on Windows, checks the parent is
+   still valid and attaches again if Explorer restarted, and reads the monitor list once and
+   compares a fingerprint with the one the windows were built for; a change queues one rebuild of
+   the wallpaper windows (see [screens.md](screens.md)).
    The thread stops when the mode leaves background and when the app exits.
+
+   Windows `covered`, whichever window has the focus: one `EnumWindows` pass takes each window's
+   rectangle away from the primary work area (`Uncovered` in `layout.rs`); covered when nothing is
+   left, and the pass stops there. An empty work area is never covered. Each rectangle is the drawn
+   frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, else `GetWindowRect`, which includes the invisible resize
+   borders), grown by 4 px on each edge so snapped windows and rounded borders leave no sliver.
+   Skipped: not visible; minimised; this app's own; `WS_EX_TRANSPARENT`, `WS_EX_TOOLWINDOW` or
+   `WS_EX_NOACTIVATE`; a `WS_EX_LAYERED` window unless `GetLayeredWindowAttributes` reads it and it
+   has no colour key and no alpha below 255; cloaked (another virtual desktop, a suspended Store
+   app); and the shell's classes (exact names): `Progman`, `WorkerW`, `Shell_TrayWnd`,
+   `Shell_SecondaryTrayWnd`, `XamlExplorerHostIslandWindow` (Windows 11 Alt+Tab, Task View, snap),
+   `MultitaskingViewFrame` (Windows 10), `TaskSwitcherWnd` (classic), `ForegroundStaging` and
+   `Windows.UI.Core.CoreWindow` (Start, Search, notifications). A Store app's window is
+   `ApplicationFrameWindow` and counts.
 5. The main window opens `GET /api/app/stream` in both modes (since 0.24.0; before that only the
    wallpaper did, so the tray's Next object and Next background did nothing in window mode; the
    settings window never opens it). In window mode it carries only commands; the pause plan below is
    the wallpaper's alone. The wallpaper page applies it. `WallpaperController` stops the
    frame loop while locked, while the tray's Pause is on, while a full-screen app runs and
    `bgPauseFullscreen` is on, or on battery with `bgPauseBattery` on; it starts it again with a new
-   clock and one redraw. While a window covers the desktop with `bgSlowCovered` on (and not paused)
-   the frame rate is held at 10 fps on top of the quality cap. Sound capture stops while paused.
+   clock and one redraw. While windows cover the desktop with `bgSlowCovered` on (and not paused)
+   the frame rate eases down to 10 fps (`SlowEase` in `packages/quality`, stepped by the frame loop
+   on every animation frame). The cover must first last 2 s without a break (so Alt+Tab or an app
+   opened and closed again changes nothing), then the cap falls over 2 s; once the desktop shows,
+   or the setting is turned off, it comes back over 1 s. The fall and the rise are smooth, between
+   the quality cap (or the display's rate when there is none) and 10 fps, and a change of
+   direction goes on from where it is; a cover that returns during the rise waits its 2 s again
+   while the rate keeps rising. Motion runs at the same speed throughout. Pause and resume are
+   immediate, and the time paused counts for neither the wait nor the easing. Only the main
+   wallpaper slows; the other screens' windows have no app stream and are not slowed. Sound capture stops while paused.
    Cursor and keyboard reactions are off (the saved settings are not changed) and their tiles are hidden in the menu. Auto quality never
    goes above High, or Medium with three or more wallpaper windows (Very high and Ultra are for a window
    you watch). While the main wallpaper is paused, locked or has a full-screen app over it, the
@@ -142,7 +167,7 @@ mode there (the tray, the shortcut and the settings window still work).
 None new. The page calls the app's own `/api/app` routes. The wallpaper attach, the readings and the
 tray are in-process system calls (Windows: `FindWindowW`, `SendMessageTimeoutW`, `EnumWindows`,
 `SetParent`, `SetWindowPos`, `SHQueryUserNotificationState`, `OpenInputDesktop`,
-`GetForegroundWindow`; macOS: `CGWindowListCopyWindowInfo`, `CGSessionCopyCurrentDictionary`,
+`GetWindowThreadProcessId`, `GetLayeredWindowAttributes`, `DwmGetWindowAttribute`; macOS: `CGWindowListCopyWindowInfo`, `CGSessionCopyCurrentDictionary`,
 `CGDisplayBounds`). No shell, no child process, no file besides `app.json`, nothing logged.
 
 ## Rules and invariants
@@ -166,9 +191,11 @@ read-modify-write), the start mode, the choices (rate limit per group, unavailab
 no data folder), delete-data's path rule, an old start-at-sign-in entry's `--autostart`, the state body, the switch rules (unavailable, same
 mode, the 2 s gap), the stream (state first, changes only, commands, 20 lines, one at a time,
 heartbeat, dispose), the router for the `/api/app` routes, the guard (every route, methods, order,
-exact paths), and the pure layout decisions. The screens are in [screens.md](screens.md). The Windows code compiles with
+exact paths), and the pure layout decisions (the work area taken away window by window, and the shell classes). The slow ease is tested in
+`packages/quality` (hold, brief cover, down and up times, reversal, top rate at or below 10, uneven
+steps). The screens are in [screens.md](screens.md). The Windows code compiles with
 `cargo clippy --target x86_64-pc-windows-msvc` from Linux; the macOS code is not checked there. The
-TypeScript side has no tests yet (deferred).
+page side of background mode has no tests yet (deferred).
 
 ## Known gaps and decisions
 
@@ -176,6 +203,9 @@ TypeScript side has no tests yet (deferred).
 - The screensaver (0.26.0, [screensaver.md](screensaver.md)) works in both modes. While it shows, the main wallpaper pauses (`saver` in the state) and the other wallpaper windows hide.
 - The Windows attach, the detection and the macOS window level are not verified on a real machine.
   Windows 11 24H2 is the layout most likely to need a fix.
+- The Windows `covered` reading of 1.5.1 (the shell class names, the frame and layered-window
+  checks) is only compiled and unit tested, not verified on a real machine. A shell window of a
+  class not in the list would count as covering; the 2 s wait hides a short one.
 - The wallpaper covers every screen since 0.25.0; `covered` and the pause readings still look at the primary screen only (see [screens.md](screens.md)).
 - On Windows the window does not ignore the cursor itself: it sits below the icons, which cover the
   desktop, so the icons receive the clicks.

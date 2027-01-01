@@ -11,34 +11,40 @@
 //! `SHELLDLL_DefView` (the icons) and above that `WorkerW` (the wallpaper). Which layout is in
 //! use is decided from the windows that exist, not from a build number.
 
-use super::layout::{self, Attach, DesktopWindows, Rect};
+use super::layout::{self, Attach, DesktopWindows, Rect, Uncovered};
 use crate::appmode::Detected;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS,
     DESKTOP_SWITCHDESKTOP, UOI_NAME,
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetParent,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
-    SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW,
-    GWL_STYLE, HWND_TOP, HWND_TOPMOST, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
-    SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_CAPTION, WS_CHILD, WS_POPUP, WS_VISIBLE,
+    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetLayeredWindowAttributes, GetParent,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    IsWindow, IsWindowVisible, SendMessageTimeoutW, SetParent, SetWindowLongPtrW, SetWindowPos,
+    SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, HWND_TOP, HWND_TOPMOST,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, SMTO_NORMAL, SM_CXSCREEN,
+    SM_CYSCREEN, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_CAPTION, WS_CHILD,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 
 /// The parent the windows were last attached to (one for all of them), so a poll can tell it has
 /// gone (Explorer restarted).
 static PARENT: AtomicIsize = AtomicIsize::new(0);
 
-/// How far a maximised window's frame reaches past the work area.
-const COVER_TOLERANCE: i32 = 12;
+/// How far each window is grown on every edge when it is taken off the work area.
+const COVER_TOLERANCE: i32 = 4;
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
@@ -257,37 +263,123 @@ fn locked() -> bool {
     }
 }
 
-/// The foreground window, when it is an ordinary window that covers the primary monitor's work
-/// area (not the shell, not minimised).
-fn covered() -> bool {
-    // SAFETY: handle reads and one system query into a local.
+/// The primary monitor's work area.
+fn work_area() -> Option<Rect> {
+    let mut work = RECT::default();
+    // SAFETY: `work` is the out parameter this query fills.
     unsafe {
-        let front = GetForegroundWindow();
-        if front.0.is_null() || !IsWindowVisible(front).as_bool() || IsIconic(front).as_bool() {
-            return false;
-        }
-        if matches!(
-            class_name(front).as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        ) {
-            return false;
-        }
-        let Some(window) = window_rect(front) else {
-            return false;
-        };
-        let mut work = RECT::default();
-        if SystemParametersInfoW(
+        SystemParametersInfoW(
             SPI_GETWORKAREA,
             0,
             Some(&mut work as *mut RECT as *mut c_void),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
-        .is_err()
-        {
-            return false;
-        }
-        layout::covers(window, rect_of(work), COVER_TOLERANCE)
+        .ok()?;
     }
+    Some(rect_of(work))
+}
+
+/// Whether a layered window hides what is behind it: no whole-window alpha below 255 and no
+/// colour key. A window that draws its own per-pixel alpha gives no attributes and does not count.
+fn layered_is_opaque(h: HWND) -> bool {
+    let mut alpha = 0u8;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+    // SAFETY: the two out parameters are locals.
+    let read = unsafe { GetLayeredWindowAttributes(h, None, Some(&mut alpha), Some(&mut flags)) };
+    read.is_ok() && (flags & LWA_COLORKEY).0 == 0 && ((flags & LWA_ALPHA).0 == 0 || alpha == 255)
+}
+
+/// Not shown although visible: on another virtual desktop, or a suspended Store app.
+fn cloaked(h: HWND) -> bool {
+    let mut value = 0u32;
+    // SAFETY: `value` is a local of the size given.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            h,
+            DWMWA_CLOAKED,
+            (&mut value as *mut u32).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    read.is_ok() && value != 0
+}
+
+/// The rectangle of the window as drawn. `GetWindowRect` also counts the invisible resize borders,
+/// so it is only the fallback.
+fn frame_rect(h: HWND) -> Option<Rect> {
+    let mut r = RECT::default();
+    // SAFETY: `r` is a local of the size given.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut r as *mut RECT).cast::<c_void>(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+    };
+    if read.is_ok() {
+        Some(rect_of(r))
+    } else {
+        window_rect(h)
+    }
+}
+
+/// The rectangle a top-level window hides the desktop with, or none when it does not: not shown,
+/// this app's own (the settings window can be see-through), click-through, a tool or
+/// non-activating window, translucent, cloaked or part of the shell. The cheap checks come first.
+fn hiding_rect(h: HWND, own_process: u32) -> Option<Rect> {
+    // SAFETY: handle reads, and one out parameter that is a local.
+    let style = unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        let mut process = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut process));
+        if process == own_process {
+            return None;
+        }
+        GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
+    };
+    if style & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+        || (style & WS_EX_LAYERED.0 != 0 && !layered_is_opaque(h))
+        || layout::is_shell_surface(&class_name(h))
+        || cloaked(h)
+    {
+        return None;
+    }
+    frame_rect(h)
+}
+
+struct Cover {
+    left: Uncovered,
+    own_process: u32,
+}
+
+unsafe extern "system" fn each_window(top: HWND, state: LPARAM) -> windows::core::BOOL {
+    // SAFETY: `state` is the `Cover` that `covered` passed and still owns.
+    let cover = unsafe { &mut *(state.0 as *mut Cover) };
+    if let Some(window) = hiding_rect(top, cover.own_process) {
+        cover.left.subtract(window, COVER_TOLERANCE);
+    }
+    // Stop as soon as nothing of the work area is left.
+    (!cover.left.is_covered()).into()
+}
+
+/// Whether no part of the primary monitor's work area is visible: the ordinary opaque windows,
+/// whichever has the focus, leave nothing of it.
+fn covered() -> bool {
+    let Some(work) = work_area() else {
+        return false;
+    };
+    let mut cover = Cover {
+        left: Uncovered::new(work),
+        // SAFETY: a query with no arguments.
+        own_process: unsafe { GetCurrentProcessId() },
+    };
+    // SAFETY: `cover` outlives the call, which runs the callback on this thread only. Stopping
+    // early reports an error, so the result is not read.
+    let _ = unsafe { EnumWindows(Some(each_window), LPARAM(&mut cover as *mut Cover as isize)) };
+    cover.left.is_covered()
 }
 
 /// One reading of the three things the wallpaper polls.

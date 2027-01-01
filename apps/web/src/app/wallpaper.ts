@@ -7,8 +7,6 @@ import type { FrameLoop } from '../viewport/loop.ts';
 import { AppStream } from './app-client.ts';
 import type { AppCommand, AppEvent } from './app-client.ts';
 
-/** The frame rate while a window covers the desktop and "Slow down" is on. */
-export const SLOW_FPS = 10;
 const BACKOFF_START_MS = 2000;
 const BACKOFF_MAX_MS = 30_000;
 
@@ -27,14 +25,14 @@ export interface WallpaperInputs {
 export interface WallpaperPlan {
   /** The frame loop is stopped. */
   readonly paused: boolean;
-  /** The frame rate is held low (never while paused). */
+  /** The frame rate eases down (never while paused). */
   readonly slow: boolean;
 }
 
 /**
  * What the wallpaper does with what the app reports and the settings. Always paused while the
  * screen is locked, the screensaver shows or the tray's Pause is on; paused for a full-screen app or on battery only when
- * those settings are on; slowed while a window covers the desktop when that setting is on.
+ * those settings are on; slowed while windows cover the desktop when that setting is on.
  */
 export function planWallpaper(i: WallpaperInputs): WallpaperPlan {
   const paused =
@@ -68,7 +66,7 @@ export function nextInOrder<T extends string>(ids: readonly T[], current: T): T 
 
 /**
  * Stops the frame loop while the plan says paused and starts it again (with a fresh clock and one
- * redraw) when it no longer does; holds the frame rate low while the plan says slow. Changes only
+ * redraw) when it no longer does; tells the loop whether to slow down. Changes only
  * on a change of the plan, never per frame.
  */
 export class WallpaperController {
@@ -97,7 +95,7 @@ export class WallpaperController {
   private apply(): void {
     const plan = planWallpaper(inputsOf(this.store.get()));
     this.store.set({ wallPaused: plan.paused });
-    this.loop.setSlowCap(plan.slow ? SLOW_FPS : 0);
+    this.loop.setSlow(plan.slow);
     if (plan.paused) {
       if (this.running) {
         this.running = false;
