@@ -5,6 +5,7 @@ import {
   parseSettingsImport,
 } from '@pi/schema';
 import type { ImportFailure, Settings } from '@pi/schema';
+import { removeModel } from '../persistence/model-store.ts';
 import {
   clearAllStoredData,
   loadLooks,
@@ -191,7 +192,7 @@ export function createSettingsDataGroup(ctx: SettingsDataContext): HTMLElement {
 
 /**
  * The "Your data" row of the General page: "Delete data…" removes every key this app keeps in the
- * page, then asks the app to remove its own files and quit. The next start is like a new install.
+ * page and your own model, then asks the app to remove its own files and quit. The next start is like a new install.
  * Shown only when the page runs in the desktop app (the app tells it so).
  */
 export function createDeleteDataGroup(): {
@@ -215,6 +216,7 @@ export function createDeleteDataGroup(): {
       if (answer !== 'delete') return;
       deleteButton.disabled = true;
       clearAllStoredData();
+      await removeModel();
       const quitting = await deleteAppData();
       status.textContent = quitting
         ? 'Your data was deleted. Project Illusion is quitting.'

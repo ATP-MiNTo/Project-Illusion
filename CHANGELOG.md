@@ -8,6 +8,17 @@ root. Every merged change bumps `VERSION` and adds a dated entry for that versio
 number, and a breaking change (settings, stored data or the HomeBase contract no longer
 compatible) the major number.
 
+## [1.6.0] - 2027-01-01
+
+### Added
+
+- Your object: a button right of the eye under Customise, Look, Shape imports one `.glb` 3D model,
+  which becomes a seventh object. It is read by the app's own strict reader, which refuses fake,
+  damaged, linked, compressed or oversized files (32 MB, 200,000 triangles) and files with hidden
+  extra data, and says why. A good file is added only on Save, under a name you can change,
+  suggested from the file name. Only its shape and that name are kept, on this computer; nothing
+  is fetched or sent. It takes no Liquid or Stardust.
+
 ## [1.5.1] - 2026-12-29
 
 ### Fixed

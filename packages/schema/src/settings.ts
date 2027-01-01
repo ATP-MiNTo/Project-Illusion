@@ -2,7 +2,16 @@ import { PRESETS, PRESET_IDS } from '@pi/colour';
 import type { PresetId } from '@pi/colour';
 import { z } from 'zod';
 
-export const OBJECT_IDS = ['triangle', 'cube', 'mobius', 'square', 'pentagon', 'rhombus'] as const;
+/** `custom` is the person's own imported model; its mesh is kept apart from the settings. */
+export const OBJECT_IDS = [
+  'triangle',
+  'cube',
+  'mobius',
+  'square',
+  'pentagon',
+  'rhombus',
+  'custom',
+] as const;
 export type ObjectId = (typeof OBJECT_IDS)[number];
 
 export const BACKGROUND_IDS = [

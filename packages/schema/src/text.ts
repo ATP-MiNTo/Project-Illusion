@@ -30,3 +30,30 @@ export function cleanText(value: unknown, max = DEFAULT_MAX): string | null {
   if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
   return out === '' ? null : out;
 }
+
+/** Letters, their marks, numbers and "-" stay in a safe name. */
+const UNSAFE_RUN = /[^\p{L}\p{M}\p{N}-]+/gu;
+/** A mark with nothing to sit on, such as the one that follows an emoji. */
+const LOOSE_MARKS = /(?<![\p{L}\p{M}\p{N}])\p{M}+/gu;
+const EDGES = /^[_-]+|[_-]+$/g;
+
+/**
+ * A name suggested from a file name: `def read().glb` gives `def_read`. At most `max` characters,
+ * or null when nothing is left.
+ */
+export function safeName(value: unknown, max: number): string | null {
+  const clean = cleanText(value, Math.max(DEFAULT_MAX, max * 4));
+  if (clean === null) return null;
+  let out = clean
+    .replace(/\.glb$/i, '')
+    .normalize('NFC')
+    .replace(LOOSE_MARKS, '')
+    .replace(UNSAFE_RUN, '_')
+    .replace(EDGES, '')
+    .slice(0, max);
+  // Do not end on half of a surrogate pair.
+  const last = out.charCodeAt(out.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+  out = out.replace(EDGES, '');
+  return out === '' ? null : out;
+}

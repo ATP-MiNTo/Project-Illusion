@@ -218,6 +218,16 @@ export class Stage {
     this.applyFinish();
   }
 
+  /** Your own model changed: the live object is made again if it is the one showing it. */
+  modelChanged(): void {
+    if (this.objectId !== 'custom' || !this.object) return;
+    this.clearFinish();
+    this.viewport.objectScene.remove(this.object.root);
+    this.object.dispose();
+    this.object = null;
+    this.setObject('custom');
+  }
+
   /** The strength of the object's reflection on the black hole and on its Liquid finish. */
   setReflection(amount: number): void {
     this.reflectionAmount = Math.min(1, Math.max(0, amount));
@@ -263,7 +273,8 @@ export class Stage {
   private applyFinish(): void {
     const object = this.object;
     if (!object) return;
-    const want = this.params.rich === 'classic' ? 'none' : this.finish;
+    const plain = this.params.rich === 'classic' || !this.entry?.finishes;
+    const want = plain ? 'none' : this.finish;
     if (want === this.shown) {
       if (!this.dust) return;
       const amount = this.amount();

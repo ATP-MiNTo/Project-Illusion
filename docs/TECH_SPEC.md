@@ -92,6 +92,9 @@ default without discarding the rest. Every read from storage is validated. Slide
 (the `change` event at drag end), not on `input`; buttons and other controls save on click. A drag
 previews live without a storage write.
 
+The one other store is a single IndexedDB record, the imported model's cleaned mesh and name
+([features/your-object.md](features/your-object.md)).
+
 | Field | Values | Default |
 |---|---|---|
 | `object` | object id | `triangle` |
@@ -198,6 +201,8 @@ them while Low holds, and show a note when the saved speed is above 2.
   `position.y`), so it never fights the spin. `Floating` off eases its amount to 0 in about half a
   second and the phase carries on when it comes back.
 - Every spinning shape fits the view at all angles.
+- The imported model (`custom`) is read by `parseGlb` in `packages/geometry`, a strict reader of
+  the untrusted file with fixed limits; no glTF loader is used and nothing is fetched.
 - One answer to "does this object turn now": `canSpin(entry, { cubeSpin, wheelSpin })` in `objects/types.ts`
   (`ObjectEntry.turn`: `swivel` for the cube, `wheel` for the three wheel shapes, none for the rhombus and the Mobius strip). The direction button
   and the object (through `ObjectFrame.canSpin`) both read it. A cube that stops keeps its angle. The cube is real 3D geometry

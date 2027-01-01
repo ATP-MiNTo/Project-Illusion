@@ -6,7 +6,7 @@ import type { BackgroundId, Look, ObjectId } from '@pi/schema';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
 import type { BackgroundFrame, BackgroundInstance } from '../backgrounds/types.ts';
 import { NullInput } from '../input/input-source.ts';
-import { findObject, OBJECTS } from '../objects/registry.ts';
+import { availableObjects, findObject } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import type { ObjectFrame, ObjectInstance } from '../objects/types.ts';
 import { advanceHue } from './colour-fx.ts';
@@ -214,6 +214,30 @@ export class Thumbnails {
       this.warmNext = 0;
       this.scheduleWarm();
     }
+  }
+
+  /**
+   * Your own model changed: its one instance is disposed, and only the tiles that show it are due
+   * again (the object tile, and looks that use it).
+   */
+  modelChanged(): void {
+    const key = 'object:custom';
+    const slot = this.slots.get(key);
+    if (slot) {
+      if (this.preview?.object === slot.object) this.stopPreview();
+      slot.object?.dispose();
+      this.slots.delete(key);
+    }
+    for (const entry of this.entries.values()) {
+      const uses =
+        entry.kind === 'look'
+          ? entry.look?.object === 'custom'
+          : entry.kind === 'object' && entry.id === 'custom';
+      if (!uses || !entry.requested) continue;
+      entry.drawn = false;
+      this.enqueue(entry);
+    }
+    this.onDue();
   }
 
   /** The canvas of one tile, made on first use. It is empty until the tile is drawn. */
@@ -606,7 +630,7 @@ export class Thumbnails {
   warmUp(): void {
     if (this.warmActive) return;
     this.warmActive = true;
-    for (const o of OBJECTS) this.warmList.push({ kind: 'object', id: o.id });
+    for (const o of availableObjects()) this.warmList.push({ kind: 'object', id: o.id });
     for (const b of BACKGROUNDS) this.warmList.push({ kind: 'background', id: b.id });
     this.scheduleWarm();
   }

@@ -42,7 +42,7 @@ export {
   isNoticeType,
 } from './notice.ts';
 export type { NoticePriority, NoticeType } from './notice.ts';
-export { cleanText } from './text.ts';
+export { cleanText, safeName } from './text.ts';
 export { STORAGE_KEY, STORAGE_VERSION, parseStored, serialiseSettings } from './storage.ts';
 export {
   EXPORT_APP,

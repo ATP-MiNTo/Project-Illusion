@@ -6,7 +6,9 @@ Status: Built. PRD: [5.3](../PRD.md#53-backgrounds). Spec: [7](../TECH_SPEC.md#7
 
 Effects drawn in depth, for a capable graphics card. Enchant is an effect of the background: Hypnotic
 tunnel, Warped grid, Op-art waves and Fraser spiral become Deep tunnel, Gravity sheet, Stardust sea and
-the Black hole, each with its own glow. Liquid and Stardust are finishes for the shape that work on all six objects. Below High the
+the Black hole, each with its own glow. Liquid and Stardust are finishes for the shape that work on all six built-in objects, not on
+your own model ([your-object.md](your-object.md)): there the saved `finish` is kept and counts as
+`none`. Below High the
 plain version shows, and the saved choice stays.
 
 ## Data model

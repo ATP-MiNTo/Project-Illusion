@@ -26,6 +26,10 @@ export interface PickerHandle {
   select(id: string): void;
   /** Asks for every tile's thumbnail. Tiles not yet drawn join the queue; drawn ones stay as they are. */
   refreshImages(): void;
+  /** Shows or hides one tile. A hidden tile is not drawn. */
+  setAvailable(id: string, on: boolean): void;
+  /** Renames one tile: its accessible name and tooltip. */
+  setLabel(id: string, label: string): void;
 }
 
 interface PickerOptions {
@@ -43,6 +47,8 @@ function createPicker(o: PickerOptions): PickerHandle {
   });
   const tiles: Tile[] = [];
   let previewId: string | null = null;
+  /** The tiles' images have been asked for at least once. */
+  let asked = false;
 
   const stopPreview = (): void => {
     if (previewId === null) return;
@@ -120,7 +126,22 @@ function createPicker(o: PickerOptions): PickerHandle {
       }
     },
     refreshImages() {
-      for (const t of tiles) o.thumbs.request(o.kind, t.id);
+      asked = true;
+      for (const t of tiles) if (!t.button.hidden) o.thumbs.request(o.kind, t.id);
+    },
+    setLabel(id, label) {
+      const tile = tiles.find((t) => t.id === id);
+      tile?.button.setAttribute('aria-label', label);
+      tile?.button.setAttribute('title', label);
+    },
+    setAvailable(id, on) {
+      const tile = tiles.find((t) => t.id === id);
+      if (tile?.button.hidden !== on) return;
+      if (!on && previewId === id) stopPreview();
+      tile.button.hidden = !on;
+      // An odd number of tiles needs its own columns, so none is left alone on a row.
+      row.classList.toggle(`has-${id}`, on);
+      if (on && asked) o.thumbs.request(o.kind, id);
     },
   };
 }

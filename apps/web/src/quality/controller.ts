@@ -7,6 +7,7 @@ import type { AppStore } from '../store/state.ts';
 import type { FrameLoop } from '../viewport/loop.ts';
 import type { Stage } from '../viewport/stage.ts';
 import type { Viewport } from '../viewport/viewport.ts';
+import { findObject } from '../objects/registry.ts';
 
 interface PressureRecord {
   state: PressureState;
@@ -52,7 +53,7 @@ export class QualityController {
     // Enchant and the finishes have their own frame cap, and the governor's budget follows it.
     this.store.subscribe(
       (s) =>
-        `${s.background}|${String(s.enchant)}|${s.finish}|${String(s.hidden)}|${String(effectiveRichFps(s))}`,
+        `${s.background}|${String(s.enchant)}|${s.finish}|${s.object}|${String(s.modelRevision)}|${String(s.hidden)}|${String(effectiveRichFps(s))}`,
       () => {
         this.apply();
       },
@@ -84,7 +85,11 @@ export class QualityController {
   private apply(nowMs: number = performance.now()): void {
     const g = this.governor;
     const s = this.store.get();
-    const rich = richActive(drawsEnchanted(s.background, s.enchant), s.finish !== 'none', s.hidden);
+    const rich = richActive(
+      drawsEnchanted(s.background, s.enchant),
+      s.finish !== 'none' && findObject(s.object).finishes,
+      s.hidden,
+    );
     const richChanged = rich !== this.rich;
     this.rich = rich;
     g.setRichActive(rich);

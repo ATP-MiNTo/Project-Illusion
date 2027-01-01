@@ -152,6 +152,9 @@ Not yet present, because those tests are deferred: `test:scripts`.
   The screensaver adds one idle thread, only while it is on or previewing, that reads the idle time
   (`GetLastInputInfo` on Windows, Core Graphics on macOS) with in-process calls, no shell and no
   child, and one full-screen window (`saver`) on the primary screen; it never holds the system awake.
+- An imported `.glb` stays on this computer: read only by the app's own strict parser
+  (`packages/geometry/src/glb.ts`, no glTF loader), nothing in it is fetched, and it is never sent to
+  the helper or anywhere.
 - No `innerHTML` with variable content. No third-party scripts, fonts or CDNs at runtime.
 - The desktop app opens one outside address in the person's browser: the About page's link to
   `https://github.com/ATP-MiNTo/Project-Illusion` (a constant). The page has no IPC, so its
@@ -186,7 +189,8 @@ Not yet present, because those tests are deferred: `test:scripts`.
 
 `packages/*` are pure: no DOM, no Node APIs, no Three.js, no storage, no clock. Time is passed in.
 Only `services/system-helper` reads the operating system. Only `persistence/` touches
-`localStorage`. Backgrounds read `InputSource`, never DOM events.
+`localStorage`. Backgrounds read `InputSource`, never DOM events. The one other store is the imported
+model's mesh and name in IndexedDB (`persistence/model-store.ts`).
 
 ## Testing
 

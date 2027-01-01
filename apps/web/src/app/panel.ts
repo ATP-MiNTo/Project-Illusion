@@ -20,7 +20,8 @@ import type { BubblePosition, FinishId, Look, LookEntry, QualityId, Spin } from 
 import type { Settings } from '@pi/schema';
 import { richMode } from '@pi/quality';
 import { BACKGROUNDS, drawsEnchanted, findBackground } from '../backgrounds/registry.ts';
-import { OBJECTS } from '../objects/registry.ts';
+import { customState } from '../objects/custom-model.ts';
+import { availableObjects, findObject } from '../objects/registry.ts';
 import { canSpin } from '../objects/types.ts';
 import { wantsStream } from '../sound/sound-controller.ts';
 import type { AppState, AppStore, ColourLayer } from '../store/state.ts';
@@ -37,6 +38,7 @@ import type { IconName } from './dom.ts';
 import { askConfirm } from './confirm-dialog.ts';
 import { applyLook, createLookVersion, currentLookId, deleteLook, listLooks } from './looks.ts';
 import { createPanelMorph } from './panel-morph.ts';
+import { createModelImport } from './model-import.ts';
 import { createBackgroundPicker, createObjectPicker } from './pickers.ts';
 import type { ThumbSource } from './pickers.ts';
 import { POSITION_LABELS } from './preset-summary.ts';
@@ -1388,7 +1390,13 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   visibilityButton.addEventListener('click', () => {
     ctx.commit({ hidden: !store.get().hidden });
   });
-  // The heading row holds the hint and the eye button.
+  const modelImport = createModelImport({
+    store,
+    commit: (patch) => {
+      ctx.commit(patch);
+    },
+  });
+  // The heading row holds the hint, the eye button and the import button.
   const shapeGroup = el(
     'section',
     { class: 'section', attrs: { 'aria-labelledby': 'shape-heading' } },
@@ -1398,8 +1406,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
       el('h2', { class: 'section-title', text: 'Shape', attrs: { id: 'shape-heading' } }),
       objectHiddenNote,
       visibilityButton,
+      modelImport.button,
     ),
     objectCollapse,
+    modelImport.input,
   );
   const sceneGroup = group('Scene', 'scene-heading', backgroundPicker.root);
   const colourGroup = group('Colour', 'colour-heading', colour);
@@ -1660,7 +1670,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   surpriseButton.addEventListener('click', () => {
     const s = store.get();
     ctx.commit({
-      object: pickOther(OBJECTS, s.object).id,
+      object: pickOther(availableObjects(), s.object).id,
       background: pickOther(BACKGROUNDS, s.background).id,
       objectHue: Math.floor(Math.random() * 361),
       backgroundHue: Math.floor(Math.random() * 361),
@@ -1915,28 +1925,44 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // The saved looks: the card of the look the settings hold shows as pressed. The selector
   // compares the look's fields and builds no text, so other changes cost a short loop.
   store.subscribe(createLookVersion(), markHomeActive);
+  // What the object allows follows the choice, and your own model coming or going.
   store.subscribe(
-    (s) => s.object,
-    (id) => {
+    (s) => `${s.object}|${String(s.modelRevision)}`,
+    () => {
+      const id = store.get().object;
+      objectPicker.setAvailable('custom', customState() === 'ready');
       objectPicker.select(id);
-      const entry = OBJECTS.find((o) => o.id === id);
-      cubeSpinRow.root.hidden = entry?.turn !== 'swivel';
-      wheelSpinRow.root.hidden = entry?.turn !== 'wheel';
-      const floats = entry?.floats ?? false;
-      floatingRow.input.disabled = !floats;
-      floatingRow.root.classList.toggle('is-disabled', !floats);
-      floatingRow.root.title = floats ? '' : 'The Mobius strip moves on its own';
+      const entry = findObject(id);
+      cubeSpinRow.root.hidden = entry.turn !== 'swivel';
+      wheelSpinRow.root.hidden = entry.turn !== 'wheel';
+      floatingRow.input.disabled = !entry.floats;
+      floatingRow.root.classList.toggle('is-disabled', !entry.floats);
+      floatingRow.root.title = entry.floats ? '' : 'The Mobius strip moves on its own';
+      for (const tile of finishTiles) {
+        tile.input.disabled = !entry.finishes;
+        tile.root.classList.toggle('is-disabled', !entry.finishes);
+        tile.root.title = entry.finishes ? '' : `Your own object can't use ${tile.name}.`;
+        // A try left open on a tile that just greyed out.
+        if (!entry.finishes && trying?.tile === tile) endTry(true);
+      }
+    },
+    { immediate: true },
+  );
+  store.subscribe(
+    (s) => s.modelName,
+    (name) => {
+      objectPicker.setLabel('custom', name);
     },
     { immediate: true },
   );
   // The direction button and the motion read the same answer: `canSpin`.
   store.subscribe(
-    (s) => `${s.object}|${String(s.cubeSpin)}|${String(s.wheelSpin)}`,
+    (s) => `${s.object}|${String(s.cubeSpin)}|${String(s.wheelSpin)}|${String(s.modelRevision)}`,
     () => {
       const s = store.get();
-      const entry = OBJECTS.find((o) => o.id === s.object);
-      const spins = entry ? canSpin(entry, s) : false;
-      rotation.root.hidden = !entry?.turn;
+      const entry = findObject(s.object);
+      const spins = canSpin(entry, s);
+      rotation.root.hidden = !entry.turn;
       for (const id of ['cw', 'ccw'] as const) {
         rotation.setDisabled(id, !spins, 'This object does not turn');
       }
@@ -2241,11 +2267,10 @@ export function createPanel(ctx: PanelContext): PanelHandle {
     { immediate: true },
   );
   store.subscribe(
-    (s) => `${s.spin}|${s.object}`,
+    (s) => `${s.spin}|${s.object}|${String(s.modelRevision)}`,
     () => {
       const s = store.get();
-      const entry = OBJECTS.find((o) => o.id === s.object) ?? OBJECTS[0];
-      if (!entry) return;
+      const entry = findObject(s.object);
       rotation.setName(entry.spinName);
       rotation.setItems([
         { id: 'cw', label: entry.spinLabels[0] },
@@ -2284,7 +2309,7 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   const belowRich = (s: Readonly<AppState>): boolean =>
     richMode(s.level) === 'classic' || s.quality === 'medium' || s.quality === 'low';
   store.subscribe(
-    (s) => s.finish !== 'none' && belowRich(s),
+    (s) => s.finish !== 'none' && belowRich(s) && findObject(s.object).finishes,
     (plain) => {
       finishNote.hidden = !plain;
     },
@@ -2293,10 +2318,11 @@ export function createPanel(ctx: PanelContext): PanelHandle {
   // The dust slider: shown with Stardust, working where Ultra is the level in use (the settings
   // window has no level in use, so there a saved Ultra counts).
   store.subscribe(
-    (s) => `${s.finish}|${s.quality}|${s.level}|${String(s.dustDetail)}`,
+    (s) =>
+      `${s.finish}|${s.quality}|${s.level}|${String(s.dustDetail)}|${String(findObject(s.object).finishes)}`,
     () => {
       const s = store.get();
-      const shown = s.finish === 'stardust';
+      const shown = s.finish === 'stardust' && findObject(s.object).finishes;
       const ultra = sceneless ? s.quality === 'ultra' : s.level === 'ultra';
       dust.setHidden(!shown);
       dustNote.hidden = !shown || ultra;

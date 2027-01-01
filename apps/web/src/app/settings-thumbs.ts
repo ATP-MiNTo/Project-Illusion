@@ -97,6 +97,12 @@ export class LazyThumbs implements ThumbSource, LookThumbSource {
     this.kick();
   }
 
+  /** Your own model changed. Nothing when no renderer exists. */
+  modelChanged(): void {
+    this.runtime?.thumbs.modelChanged();
+    this.kick();
+  }
+
   /**
    * Every requested tile is drawn again, once (one per frame), the old image staying until then:
    * the window was shown or focused and the browser may have dropped the canvases' pixels. A

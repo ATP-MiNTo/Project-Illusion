@@ -1,6 +1,7 @@
-import { BACKGROUND_IDS, OBJECT_IDS } from '@pi/schema';
+import { BACKGROUND_IDS } from '@pi/schema';
 import type { BackgroundId, ObjectId } from '@pi/schema';
 import type { Power } from '@pi/quality';
+import { availableObjects } from '../objects/registry.ts';
 import type { QualityController } from '../quality/controller.ts';
 import type { AppState, AppStore } from '../store/state.ts';
 import type { FrameLoop } from '../viewport/loop.ts';
@@ -182,6 +183,11 @@ export function commandPatch(
   s: Readonly<AppState>,
 ): { object: ObjectId } | { background: BackgroundId } {
   return command === 'next-object'
-    ? { object: nextInOrder(OBJECT_IDS, s.object) }
+    ? {
+        object: nextInOrder(
+          availableObjects().map((o) => o.id),
+          s.object,
+        ),
+      }
     : { background: nextInOrder(BACKGROUND_IDS, s.background) };
 }

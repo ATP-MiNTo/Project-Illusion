@@ -21,3 +21,11 @@ export {
   shapeCreases,
 } from './finish.ts';
 export type { DustEdge, DustParticles, DustQuad, DustShape, Segment } from './finish.ts';
+export {
+  GLB_MAX_BYTES,
+  MODEL_MAX_TRIANGLES,
+  MODEL_MAX_VERTICES,
+  checkModelMesh,
+  parseGlb,
+} from './glb.ts';
+export type { GlbFailure, GlbResult, ModelMesh } from './glb.ts';

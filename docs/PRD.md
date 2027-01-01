@@ -62,7 +62,7 @@ choice is a segmented control whose selector can be dragged; it applies on relea
 
 - Presets: the saved presets and "Save as new preset", which opens a dialog with a name, "Picture
   only" or "Every setting", and a list of what will be saved (see [presets.md](features/presets.md))
-- Look, Shape: the object grid (six columns), Size and the eye button on the Shape heading (hide or show the object)
+- Look, Shape: the object grid (six columns, seven with your own object), Size, and on the Shape heading the eye button (hide or show the object) and right of it the import button (section 5.2)
 - Look, Scene: the background grid (8, four columns)
 - Look, Colour: an "Object | Background | Both" selector (default Both), 4 presets, a hue slider and a
   strength slider that edit the selected layer or both (section 5.5)
@@ -139,7 +139,7 @@ when the pointer leaves. Keyboard off means key presses are not read.
 
 ### 5.2 Objects
 
-Six objects in picker order. All have thickness, shading and shadow, never flat.
+Six objects in picker order, and a seventh of your own once imported. All have thickness, shading and shadow, never flat.
 
 | Object | Motion |
 |---|---|
@@ -149,6 +149,7 @@ Six objects in picker order. All have thickness, shading and shadow, never flat.
 | Impossible (Penrose) square, diamond orientation | Spins like a wheel |
 | Impossible (Penrose) pentagon | Spins like a wheel |
 | Impossible rhombus, shallow isometric frame | Fixed view |
+| Your object (an imported `.glb`) | Turns like the cube while Swivel is on |
 
 The endless triangle, impossible square and impossible pentagon can spin clockwise (default) or
 counter-clockwise. The cube turns about its vertical axis (its direction button is named "Swivel" and reads "Left to right" or "Right to left"; for the shapes the button is named "Wheel", 1.1.0), at the object's motion speed, while its "Swivel"
@@ -182,6 +183,13 @@ Mobius strip then holds a gently swaying pose instead of turning, so the flow sh
 most one is on, on every object. Both need High or above, below which the plain shape shows. At Ultra
 a "Dust" slider goes from fewer, larger to more, finer particles. Details:
 [Enchant, Liquid and Stardust](features/rich-effects.md).
+
+Your object: the import button takes one `.glb` model from this computer. It is read by the app's
+own strict reader, which refuses fake, damaged, linked, compressed or oversized files (32 MB,
+200,000 triangles) and files with hidden extra data, and says why; nothing is fetched or sent. A
+good file is added only on Save, under a name of your own that can be changed later. Only its shape
+and that name are kept, shaded in the theme tones.
+It takes no Liquid or Stardust. Details: [Your object](features/your-object.md).
 
 The square, pentagon and rhombus must match the line topology of the owner's drawing. The owner
 attaches it to the build session. It is not stored in the repo because it carries a stock image
